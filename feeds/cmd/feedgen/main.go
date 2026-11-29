@@ -1,5 +1,5 @@
 // Command feedgen aggregates public proxy sources, deduplicates nodes,
-// signs feed.v1.json with Ed25519, and outputs the 5-minute feed bundle.
+// signs feed.v1.json with Ed25519, and outputs the signed feed bundle.
 package main
 
 import (

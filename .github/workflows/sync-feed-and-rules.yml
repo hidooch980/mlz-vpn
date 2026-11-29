@@ -1,4 +1,7 @@
-name: Sync Signed 5-Min Feed & Iran Rules
+# Scheduled every 5 minutes, but GitHub runs scheduled workflows best-effort;
+# observed gaps between runs are often several hours. This workflow only
+# regenerates the signed feed; Iran rule-sets are pinned in release.yml.
+name: Sync Signed Feed
 
 on:
   schedule:
@@ -35,6 +38,6 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add feeds/feed.v1.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore(feed): sync 5-minute signed feed"
+            git commit -m "chore(feed): sync signed feed"
             git push
           fi

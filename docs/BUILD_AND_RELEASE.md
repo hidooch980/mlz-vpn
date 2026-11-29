@@ -119,7 +119,8 @@ workflow `.github/workflows/release.yml` با push تگ `v*` اجرا می‌ش�
 اگر Secretهای اندروید موجود نباشند، job اندروید باید متوقف شود؛ انتشار APK با امضای debug مجاز نیست.
 
 ## فید و مانیفست
-- `feeds/feed.v1.json` هر ۵ دقیقه با workflow `sync-feed-and-rules.yml` و کلید `MLZ_FEED_PRIVKEY` امضا می‌شود.
+- `feeds/feed.v1.json` با workflow `sync-feed-and-rules.yml` (نام: «Sync Signed Feed») و کلید `MLZ_FEED_PRIVKEY` امضا می‌شود. این workflow هر ۵ دقیقه زمان‌بندی شده، اما GitHub اجرای زمان‌بندی‌شده را best-effort انجام می‌دهد و فاصلهٔ واقعی اجراها چند ساعت دیده شده است. این workflow قوانین ایران (`.srs`) را همگام نمی‌کند؛ قوانین در `release.yml` و `rules/sync_rules.ps1` از یک commit مشخص با SHA-256 ثابت دریافت می‌شوند.
+- Release فقط پس از موفقیت کامل CI (`ci-engine.yml` به‌صورت reusable workflow) ساخته و منتشر می‌شود.
 - `version.json` در انتشار با `feeds/cmd/signmanifest` امضا می‌شود و شامل `android_arm64`، `android_armv7`، `android_x86_64`، `windows_x64` و `windows_x64_setup` است.
 - کلاینت هر دو را با کلید عمومی داخل باینری بررسی می‌کند؛ امضای نامعتبر، فید قدیمی‌تر از TTL یا rollback رد می‌شود.
 - نصب‌کنندهٔ ویندوز و APKها باید با کلید یکسان نسخه‌های قبلی امضا شوند؛ در غیر این صورت به‌روزرسانی درجا توسط سیستم‌عامل رد می‌شود.
