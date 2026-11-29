@@ -104,6 +104,9 @@ type StatusSnapshot struct {
 	// (warp | psiphon | tor); empty while on a feed server.
 	Fallback         model.CoreKind `json:"fallback,omitempty"`
 	FallbackStatusFA string         `json:"fallback_status_fa,omitempty"`
+	// Countries is the ordered country picker: measured countries by best
+	// ping, then by server count, with flag-less servers grouped last.
+	Countries []probe.CountrySummary `json:"countries,omitempty"`
 }
 
 // Orchestrator owns the complete VPN runtime state machine.
@@ -143,6 +146,11 @@ type Orchestrator struct {
 	fallbackRoute    fallback.Route
 	fallbackKind     model.CoreKind
 	fallbackStatusFA string
+	// history is the per-endpoint EWMA success/failure record used by the
+	// automatic priority; lastDelays holds the last probe round (NodeKey -> ms)
+	// for the country picker.
+	history    *probe.History
+	lastDelays map[string]int
 }
 
 // New constructs an Orchestrator with defaults and embedded dependencies.
@@ -157,7 +165,12 @@ func New(cfg Config, runner CoreRunner) *Orchestrator {
 		cfg.ClashAPIPort = 9090
 	}
 	ip, ips := lan.DetectLANAddresses()
+	historyPath := ""
+	if cfg.CacheDir != "" {
+		historyPath = filepath.Join(cfg.CacheDir, "node-history.json")
+	}
 	o := &Orchestrator{
+		history:    probe.NewHistory(historyPath),
 		cfg:        cfg,
 		fetcher:    subscription.NewFetcher(withFeedState(cfg)),
 		sidecars:   cores.NewManager(cfg.CacheDir, cfg.AndroidLibDir, cfg.IsElevated),
@@ -210,7 +223,7 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 	o.mu.RLock()
 	defer o.mu.RUnlock()
 
-	_, lastSync := o.fetcher.CachedNodes()
+	cached, lastSync := o.fetcher.CachedNodes()
 	lastSyncUnix := int64(0)
 	if !lastSync.IsZero() {
 		lastSyncUnix = lastSync.Unix()
@@ -239,7 +252,63 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 		KillSwitchActive: o.lockdownActive,
 		Fallback:         o.fallbackKind,
 		FallbackStatusFA: o.fallbackStatusFA,
+		Countries:        probe.SummarizeCountries(platformNodes(cached), o.lastDelays),
 	}
+}
+
+// platformNodes drops nodes the current platform cannot run (Android ships
+// only the sing-box dataplane), so picker counts match what can connect.
+func platformNodes(nodes []model.Node) []model.Node {
+	if runtime.GOOS != "android" {
+		return nodes
+	}
+	out := make([]model.Node, 0, len(nodes))
+	for _, n := range nodes {
+		if n.Engine == "" || n.Engine == model.CoreSingBox {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// rankForConnect probes candidates, learns from the round (history, measured
+// delays, network conditions) and returns them in automatic-priority order.
+func (o *Orchestrator) rankForConnect(ctx context.Context, nodes []model.Node, mode model.EngineMode, country model.CountryPreference, dialer probe.NodeDialer) []probe.ProbeResult {
+	udpCh := make(chan bool, 1)
+	go func() {
+		udpCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		udpCh <- o.prober.TestUDPReachable(udpCtx)
+	}()
+	all := probe.ProbeNodes(ctx, nodes, mode, country, dialer)
+	udpOK := <-udpCh
+
+	delays := make(map[string]int, len(all))
+	for _, r := range all {
+		ok := r.Err == nil && r.RealDelayMS > 0
+		o.history.RecordProbe(r.Node, ok, r.RealDelayMS)
+		if ok {
+			delays[probe.NodeKey(r.Node)] = r.RealDelayMS
+		} else {
+			delays[probe.NodeKey(r.Node)] = 0
+		}
+	}
+	o.mu.Lock()
+	if o.lastDelays == nil {
+		o.lastDelays = make(map[string]int, len(delays))
+	}
+	for k, v := range delays {
+		o.lastDelays[k] = v
+	}
+	o.mu.Unlock()
+
+	return probe.PreferVerifiedTLS(probe.Prioritize(all, probe.PriorityInput{
+		Mode:        mode,
+		History:     o.history,
+		Conditions:  probe.InferNetworkConditions(all, &udpOK),
+		AutoCountry: country.Auto || country.Code == "",
+		Now:         time.Now(),
+	}))
 }
 
 // StartBackgroundSync runs the 5-minute feed refresh loop (backing off to 15m in battery saver).
@@ -347,7 +416,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	dialer := o.dialer
 	o.mu.RUnlock()
 
-	ranked := probe.RankNodes(ctx, nodes, req.EngineMode, req.Country, dialer)
+	ranked := o.rankForConnect(ctx, nodes, req.EngineMode, req.Country, dialer)
 	if len(ranked) == 0 {
 		// Automatic self-healing attempt before failing.
 		o.mu.Lock()
@@ -356,7 +425,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		_, healAction := diagnostics.RunDiagnostics(ctx, o.prober)
 		healMode := o.resilientEngineMode(healAction.RecommendedMode)
 		if healMode != "" && healMode != req.EngineMode {
-			ranked = probe.RankNodes(ctx, nodes, healMode, req.Country, dialer)
+			ranked = o.rankForConnect(ctx, nodes, healMode, req.Country, dialer)
 		}
 		if len(ranked) == 0 {
 			return nil, "هیچ سرور در دسترسی پیدا نشد؛ اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.", errors.New("all candidate nodes unreachable")
@@ -377,7 +446,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		ranked = filtered
 	}
 
-	// Try a wider, endpoint-diverse shortlist. RankNodes can only measure raw TCP
+	// Try a wider, endpoint-diverse shortlist. Probing can only measure raw TCP
 	// reachability on Android (there is no temporary local core prober), so the
 	// highest-scoring four nodes are often alive at the TCP layer but unable to
 	// carry the actual proxy protocol. Retrying more distinct endpoints is the
@@ -389,20 +458,25 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		candidate := attempts[i]
 		if err := o.startCoresForNode(ctx, candidate.Node, req); err != nil {
 			lastErr = err
+			o.history.RecordConnect(candidate.Node, false, 0)
 			o.stopCores()
 			continue
 		}
 		delay, err := o.verifyTunnel(ctx, 6*time.Second)
 		if err != nil {
 			lastErr = err
+			o.history.RecordConnect(candidate.Node, false, 0)
 			o.stopCores()
 			continue
 		}
 		if delay > 0 {
 			attempts[i].RealDelayMS = delay
 		}
+		o.history.RecordConnect(candidate.Node, true, attempts[i].RealDelayMS)
+		_ = o.history.Save()
 		return &attempts[i], "", nil
 	}
+	_ = o.history.Save()
 	msg := fmt.Sprintf("هیچ‌کدام از %d مسیر برتر اتصال سالم برقرار نکردند؛ ممکن است سرورها در شبکهٔ شما مسدود یا خاموش باشند. فید را تازه کنید یا حالت هسته/کشور را تغییر دهید.", len(attempts))
 	if lastErr != nil && !strings.Contains(strings.ToLower(lastErr.Error()), "health check") {
 		msg = "راه‌اندازی هستهٔ اتصال ناموفق بود: " + trimConnectionError(lastErr.Error())

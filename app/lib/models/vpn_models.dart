@@ -30,68 +30,156 @@ enum TunnelModeOption {
   const TunnelModeOption(this.wireValue, this.labelFA);
 }
 
+/// Groups shown as sections in the mode/core picker, in display order.
+enum EngineModeGroup {
+  recommended('پیشنهادی', ''),
+  singBox('هسته sing-box',
+      'VLESS-Reality • Hysteria2 • TUIC • Trojan • Shadowsocks'),
+  xray('هسته Xray (فقط ویندوز)', 'XHTTP • TLS Fragment'),
+  sidecars('تونل‌های جانبی (فقط ویندوز)', 'برای شبکه‌های خیلی محدود');
+
+  final String titleFA;
+  final String protocolsHint;
+  const EngineModeGroup(this.titleFA, this.protocolsHint);
+}
+
+/// Connection modes in picker order: Auto first, then sing-box protocols,
+/// then Windows-only Xray and sidecar strategies.
 enum EngineModeOption {
-  auto(
-      'auto', 'اتوماتیک هوشمند', 'انتخاب هوشمند بهترین سرور و مسیر (پیشنهادی)'),
+  auto('auto', 'اتوماتیک هوشمند',
+      'بهترین سرور با پینگ واقعی، سابقهٔ پایداری و پروتکل مقاوم (پیشنهادی)',
+      EngineModeGroup.recommended),
   singboxFast('singbox_fast', 'سرعت و گیمینگ',
-      'هسته sing-box: Hysteria2 / TUIC / WireGuard'),
-  xrayAntiDpi(
-      'xray_antidpi', 'ضدفیلتر Xray', 'هسته Xray-core: XHTTP + TLS Fragment'),
-  sidecarModern('sidecar_modern', 'تونل‌های مقاوم مدرن',
-      'AmneziaWG • usque MASQUE • Naive • Cloak'),
-  sidecarEmergency('sidecar_emergency', 'شبکه‌های اضطراری',
-      'Lyrebird (Snowflake) • Tor/Arti • Psiphon • Lantern'),
-  dpiDesync('dpi_desync', 'شکن DPI و پورت بسته',
-      'ByeDPI • SpoofDPI • dnstt (تونل DNS) • Brook/Gost'),
+      'کمترین پینگ؛ Hysteria2 و TUIC فقط وقتی UDP باز است',
+      EngineModeGroup.singBox),
   batterySaver('battery_saver', 'صرفه‌جویی باتری',
-      'تک‌هسته کم‌مصرف + کاهش تست پس‌زمینه');
+      'تک‌هسته کم‌مصرف و تست پس‌زمینهٔ کمتر', EngineModeGroup.singBox),
+  xrayAntiDpi('xray_antidpi', 'ضدفیلتر Xray',
+      'XHTTP و Reality با TLS Fragment در برابر فیلتر SNI', EngineModeGroup.xray),
+  sidecarModern('sidecar_modern', 'تونل‌های مقاوم مدرن',
+      'AmneziaWG • usque MASQUE • Naive • Cloak', EngineModeGroup.sidecars),
+  dpiDesync('dpi_desync', 'شکن DPI و پورت بسته',
+      'ByeDPI • SpoofDPI • dnstt (تونل DNS) • Brook/Gost',
+      EngineModeGroup.sidecars),
+  sidecarEmergency('sidecar_emergency', 'شبکه‌های اضطراری',
+      'Lyrebird (Snowflake) • Tor/Arti • Psiphon • Lantern',
+      EngineModeGroup.sidecars);
 
   final String wireValue;
   final String titleFA;
   final String subtitleFA;
-  const EngineModeOption(this.wireValue, this.titleFA, this.subtitleFA);
+  final EngineModeGroup group;
+  const EngineModeOption(
+      this.wireValue, this.titleFA, this.subtitleFA, this.group);
 
   /// Android ships only the sing-box/libbox dataplane; Xray and process
   /// sidecars are desktop-only and must not be offered as working modes.
   bool get supportedOnAndroid =>
-      this == EngineModeOption.auto ||
-      this == EngineModeOption.singboxFast ||
-      this == EngineModeOption.batterySaver;
+      group == EngineModeGroup.recommended || group == EngineModeGroup.singBox;
+
+  /// Modes grouped in display order. Windows-only groups are kept on Android
+  /// (shown disabled) so both platforms present the same list.
+  static List<MapEntry<EngineModeGroup, List<EngineModeOption>>> grouped() {
+    return [
+      for (final g in EngineModeGroup.values)
+        MapEntry(g, values.where((m) => m.group == g).toList(growable: false)),
+    ].where((e) => e.value.isNotEmpty).toList(growable: false);
+  }
 }
 
 class CountryChoice {
-  final String code; // "auto" or ISO 2-letter code
+  static const autoCode = 'auto';
+  static const unknownCode = 'unknown';
+
+  final String code; // "auto", "unknown" or ISO 2-letter code
   final String nameFA;
   final String flag;
-  final String hintPing;
+  final int serverCount;
+  final int healthyCount;
+
+  /// Best Real Delay measured by the engine in its last probe round; 0 = not measured.
+  final int bestPingMs;
 
   const CountryChoice({
     required this.code,
     required this.nameFA,
     required this.flag,
-    required this.hintPing,
+    this.serverCount = 0,
+    this.healthyCount = 0,
+    this.bestPingMs = 0,
   });
 
-  bool get isAuto => code == 'auto';
+  bool get isAuto => code == autoCode;
+  bool get isUnknown => code == unknownCode;
 
+  /// Ping label for the picker (LTR). Never shows invented numbers.
+  String get pingLabel {
+    if (isAuto) return 'خودکار';
+    return bestPingMs > 0 ? '$bestPingMs ms' : '—';
+  }
+
+  /// Short Persian detail line: server count and how many answered.
+  String get detailFA {
+    if (isAuto) return 'بر اساس پینگ واقعی، پایداری و پروتکل مقاوم';
+    if (serverCount == 0) return 'هنوز سروری از فید دریافت نشده';
+    final healthy = healthyCount > 0 ? ' • $healthyCount سالم' : '';
+    return '$serverCount سرور$healthy';
+  }
+
+  static const auto = CountryChoice(
+      code: autoCode, nameFA: 'اتوماتیک (بهترین کشور)', flag: '🌐');
+
+  factory CountryChoice.fromSummary(Map<String, dynamic> j) {
+    final code = ((j['code'] as String?) ?? '').trim();
+    return CountryChoice(
+      code: code.isEmpty ? unknownCode : code,
+      nameFA: (j['name_fa'] as String?) ?? code,
+      flag: (j['flag'] as String?) ?? '',
+      serverCount: (j['server_count'] as num?)?.toInt() ?? 0,
+      healthyCount: (j['healthy_count'] as num?)?.toInt() ?? 0,
+      bestPingMs: (j['best_ping_ms'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// Parses the engine's `countries` status field (null when absent).
+  static List<CountryChoice>? listFromStatus(Object? raw) {
+    if (raw is! List) return null;
+    return raw
+        .whereType<Map>()
+        .map((e) => CountryChoice.fromSummary(e.cast<String, dynamic>()))
+        .toList(growable: false);
+  }
+
+  /// Picker order: Auto first; countries with a measured ping by best ping;
+  /// then unmeasured countries by server count; flag-less servers last.
+  /// Mirrors the engine's ordering so the list is stable even if an older
+  /// engine sends rows unsorted.
+  static List<CountryChoice> pickerOrder(List<CountryChoice> fromEngine) {
+    final rows = fromEngine.where((c) => !c.isAuto).toList();
+    rows.sort((a, b) {
+      if (a.isUnknown != b.isUnknown) return a.isUnknown ? 1 : -1;
+      final am = a.bestPingMs > 0, bm = b.bestPingMs > 0;
+      if (am != bm) return am ? -1 : 1;
+      if (a.bestPingMs != b.bestPingMs) return a.bestPingMs - b.bestPingMs;
+      if (a.serverCount != b.serverCount) {
+        return b.serverCount - a.serverCount;
+      }
+      return a.code.compareTo(b.code);
+    });
+    return [auto, ...(rows.isEmpty ? presets.skip(1) : rows)];
+  }
+
+  /// Shown only until the engine reports real countries from the feed.
   static const presets = <CountryChoice>[
-    CountryChoice(
-        code: 'auto',
-        nameFA: 'اتوماتیک (بهترین کشور)',
-        flag: '🌐',
-        hintPing: 'خودکار'),
-    CountryChoice(code: 'DE', nameFA: 'آلمان', flag: '🇩🇪', hintPing: '42 ms'),
-    CountryChoice(code: 'NL', nameFA: 'هلند', flag: '🇳🇱', hintPing: '45 ms'),
-    CountryChoice(
-        code: 'FI', nameFA: 'فنلاند', flag: '🇫🇮', hintPing: '49 ms'),
-    CountryChoice(
-        code: 'FR', nameFA: 'فرانسه', flag: '🇫🇷', hintPing: '54 ms'),
-    CountryChoice(code: 'CH', nameFA: 'سوئیس', flag: '🇨🇭', hintPing: '58 ms'),
-    CountryChoice(
-        code: 'GB', nameFA: 'انگلیس', flag: '🇬🇧', hintPing: '63 ms'),
-    CountryChoice(
-        code: 'US', nameFA: 'آمریکا', flag: '🇺🇸', hintPing: '128 ms'),
-    CountryChoice(code: 'TR', nameFA: 'ترکیه', flag: '🇹🇷', hintPing: '38 ms'),
+    auto,
+    CountryChoice(code: 'DE', nameFA: 'آلمان', flag: '🇩🇪'),
+    CountryChoice(code: 'NL', nameFA: 'هلند', flag: '🇳🇱'),
+    CountryChoice(code: 'FI', nameFA: 'فنلاند', flag: '🇫🇮'),
+    CountryChoice(code: 'TR', nameFA: 'ترکیه', flag: '🇹🇷'),
+    CountryChoice(code: 'AE', nameFA: 'امارات', flag: '🇦🇪'),
+    CountryChoice(code: 'FR', nameFA: 'فرانسه', flag: '🇫🇷'),
+    CountryChoice(code: 'GB', nameFA: 'انگلیس', flag: '🇬🇧'),
+    CountryChoice(code: 'US', nameFA: 'آمریکا', flag: '🇺🇸'),
   ];
 }
 

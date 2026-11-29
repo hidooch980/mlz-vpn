@@ -13,6 +13,9 @@ class MlzAppState {
   final TunnelModeOption tunnelMode;
   final EngineModeOption engineMode;
   final CountryChoice country;
+
+  /// Country rows reported by the engine (server count + measured ping).
+  final List<CountryChoice> countries;
   final bool batterySaver;
   final bool killSwitch;
   final bool appLockEnabled;
@@ -45,11 +48,8 @@ class MlzAppState {
     this.themeMode = ThemeMode.system,
     this.tunnelMode = TunnelModeOption.tun,
     this.engineMode = EngineModeOption.auto,
-    this.country = const CountryChoice(
-        code: 'auto',
-        nameFA: 'اتوماتیک (بهترین کشور)',
-        flag: '🌐',
-        hintPing: 'خودکار'),
+    this.country = CountryChoice.auto,
+    this.countries = const [],
     this.batterySaver = true,
     this.killSwitch = true,
     this.appLockEnabled = false,
@@ -90,6 +90,7 @@ class MlzAppState {
     TunnelModeOption? tunnelMode,
     EngineModeOption? engineMode,
     CountryChoice? country,
+    List<CountryChoice>? countries,
     bool? batterySaver,
     bool? killSwitch,
     bool? appLockEnabled,
@@ -120,6 +121,7 @@ class MlzAppState {
       tunnelMode: tunnelMode ?? this.tunnelMode,
       engineMode: engineMode ?? this.engineMode,
       country: country ?? this.country,
+      countries: countries ?? this.countries,
       batterySaver: batterySaver ?? this.batterySaver,
       killSwitch: killSwitch ?? this.killSwitch,
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
@@ -324,7 +326,10 @@ class VpnController extends StateNotifier<MlzAppState> {
     final keepError = st == VpnConnectionState.error &&
         (serverError == null || serverError.isEmpty);
 
+    final countries = CountryChoice.listFromStatus(snap['countries']);
     state = state.copyWith(
+      countries: countries,
+      country: countries == null ? null : _refreshSelected(countries),
       connState: st,
       realDelayMs:
           (stats['real_delay_ms'] as num?)?.toInt() ?? state.realDelayMs,
@@ -352,6 +357,31 @@ class VpnController extends StateNotifier<MlzAppState> {
       _ipAutoTested = true;
       unawaited(testIpRectangle());
     }
+  }
+
+  /// Keeps the selected country's counts/ping in sync with fresh engine rows.
+  CountryChoice _refreshSelected(List<CountryChoice> rows) {
+    if (state.country.isAuto) return state.country;
+    for (final row in rows) {
+      if (row.code == state.country.code) return row;
+    }
+    return state.country;
+  }
+
+  /// Picker rows in display order (Auto first, unknown last).
+  List<CountryChoice> get countryPickerRows =>
+      CountryChoice.pickerOrder(state.countries);
+
+  /// Pulls fresh country rows when the picker opens while disconnected (the
+  /// telemetry poll only runs during a session). Failures keep the old rows.
+  Future<void> refreshCountries() async {
+    try {
+      final snap = await _bridge.getStatus();
+      final rows = CountryChoice.listFromStatus(snap['countries']);
+      if (rows != null) {
+        state = state.copyWith(countries: rows, country: _refreshSelected(rows));
+      }
+    } catch (_) {}
   }
 
   /// Triggered when the user clicks on the IP display rectangle.

@@ -5,11 +5,11 @@ package probe
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -71,8 +71,20 @@ type ProbeResult struct {
 }
 
 // RankNodes tests candidate nodes using a bounded worker pool (<= 6 concurrent probes)
-// and sorts reachable nodes according to the user's selected mode and country preference.
+// and orders reachable nodes with Prioritize (no history, neutral network
+// conditions). The orchestrator calls ProbeNodes and Prioritize directly so it
+// can feed in connection history and measured network conditions.
 func RankNodes(ctx context.Context, nodes []model.Node, mode model.EngineMode, country model.CountryPreference, dialer NodeDialer) []ProbeResult {
+	return PreferVerifiedTLS(Prioritize(ProbeNodes(ctx, nodes, mode, country, dialer), PriorityInput{
+		Mode:        mode,
+		AutoCountry: country.Auto || country.Code == "",
+	}))
+}
+
+// ProbeNodes measures every candidate (after mode/country filtering) with a
+// bounded worker pool and returns all results in candidate order, including
+// failures (Err != nil), so callers can learn from what did not answer.
+func ProbeNodes(ctx context.Context, nodes []model.Node, mode model.EngineMode, country model.CountryPreference, dialer NodeDialer) []ProbeResult {
 	candidates := filterCandidates(nodes, mode, country)
 	if len(candidates) == 0 {
 		return nil
@@ -101,41 +113,26 @@ func RankNodes(ctx context.Context, nodes []model.Node, mode model.EngineMode, c
 			if err != nil {
 				ms, err = dialer.ProbeGenerate204(probeCtx, node, FallbackProbeURL)
 			}
-			if err != nil || ms <= 0 {
+			if err == nil && ms <= 0 {
+				err = errors.New("no delay measured")
+			}
+			if err != nil {
 				results[idx] = ProbeResult{Node: node, Err: err}
 				return
 			}
-
-			score := computeScore(node, ms, mode)
 			node.RealDelay = ms
-			node.Score = score
-			results[idx] = ProbeResult{
-				Node:        node,
-				RealDelayMS: ms,
-				SuccessRate: 1.0,
-				FinalScore:  score,
-			}
+			results[idx] = ProbeResult{Node: node, RealDelayMS: ms, SuccessRate: 1.0}
 		}(i, n)
 	}
 	wg.Wait()
-
-	healthy := make([]ProbeResult, 0, len(results))
-	for _, r := range results {
-		if r.Err == nil && r.RealDelayMS > 0 {
-			healthy = append(healthy, r)
-		}
-	}
-	sort.Slice(healthy, func(i, j int) bool {
-		return healthy[i].FinalScore > healthy[j].FinalScore
-	})
-	return preferVerifiedTLS(healthy)
+	return results
 }
 
-// preferVerifiedTLS drops healthy nodes that disable TLS certificate
+// PreferVerifiedTLS drops healthy nodes that disable TLS certificate
 // verification whenever at least one verified node is healthy. Insecure nodes
 // are only returned (still sorted by score) as a last resort when nothing
 // else is reachable.
-func preferVerifiedTLS(sorted []ProbeResult) []ProbeResult {
+func PreferVerifiedTLS(sorted []ProbeResult) []ProbeResult {
 	secure := make([]ProbeResult, 0, len(sorted))
 	for _, r := range sorted {
 		if !parser.IsInsecureTLS(r.Node) {
@@ -158,8 +155,9 @@ func filterCandidates(nodes []model.Node, mode model.EngineMode, country model.C
 		return byMode
 	}
 	byCountry := make([]model.Node, 0, len(byMode))
+	unknown := strings.EqualFold(country.Code, UnknownCountryCode)
 	for _, n := range byMode {
-		if strings.EqualFold(n.Region, country.Code) {
+		if (unknown && FlagEmoji(n.Region) == "") || strings.EqualFold(n.Region, country.Code) {
 			byCountry = append(byCountry, n)
 		}
 	}
@@ -180,30 +178,6 @@ func filterByEngineMode(nodes []model.Node, mode model.EngineMode) []model.Node 
 		filtered = append(filtered, n)
 	}
 	return filtered
-}
-
-func computeScore(node model.Node, delayMS int, mode model.EngineMode) float64 {
-	normLatency := 1.0 - float64(delayMS)/1500.0
-	if normLatency < 0 {
-		normLatency = 0
-	}
-	weight := node.Weight
-	if weight <= 0 || weight > 1 {
-		weight = 0.75
-	}
-
-	switch mode {
-	case model.EngineModeSingBoxFast:
-		return 0.65*normLatency + 0.35*weight
-	case model.EngineModeXrayAntiDPI:
-		bonus := 0.10
-		if node.Engine == model.CoreXray {
-			bonus = 0.25
-		}
-		return 0.45*normLatency + 0.30*weight + bonus
-	default:
-		return 0.55*normLatency + 0.45*weight
-	}
 }
 
 // RunIPHealthCheck executes the user-triggered check when clicking the IP rectangle.
