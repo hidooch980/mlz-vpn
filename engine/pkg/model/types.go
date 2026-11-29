@@ -64,6 +64,10 @@ const (
 	CoreUDP2Raw    CoreKind = "udp2raw"
 	CoreGoodbyeDPI CoreKind = "goodbyedpi"
 	CoreZapret     CoreKind = "zapret"
+
+	// Emergency fallback transports (see package fallback).
+	CoreWARP CoreKind = "warp"
+	CoreTor  CoreKind = "tor"
 )
 
 // CountryPreference specifies automatic selection or a target ISO 3166-1 alpha-2 code.
