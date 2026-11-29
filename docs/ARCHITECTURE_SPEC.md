@@ -42,6 +42,8 @@
 1. **رابط کاربری (`mlz-vpn.exe`):** همیشه با دسترسی کاربر عادی اجرا می‌شود.
 2. **حالت Proxy سبک (بدون ادمین):** `mlz-engine.exe --mode=proxy` بدون UAC اجرا شده و `HKCU Internet Settings` را امن مدیریت می‌کند.
 3. **حالت TUN امن (درخواست ادمین هنگام اتصال):** هنگام کلیک روی دایره اتصال، `ShellExecuteExW("runas")` فرآیند `mlz-engine.exe --mode=tun --pipe=\\.\pipe\mlz-<id> --token=<secret>` را بالا می‌آورد و با قطع اتصال/خروج، `Wintun`، Routeها و Rule موقت فایروال را پاکسازی کرده و بسته می‌شود.
+4. **اعتماد در حالت ادمین:** برنامه per-machine در `Program Files` نصب می‌شود. موتور TUN هسته‌ها و سایدکارها را فقط از پوشهٔ نصب بارگذاری می‌کند (نه `PATH` و نه کش کاربر)، SHA-256 هسته‌ها را با مقادیر جاسازی‌شده هنگام build بررسی می‌کند، دانلود سایدکار را رد می‌کند و پیکربندی‌ها را در `<نصب>\runtime` می‌نویسد.
+5. **TUN دوپشته و Kill Switch:** رابط TUN آدرس IPv4 و IPv6 دارد و با `auto_route` و `strict_route` همهٔ ترافیک هر دو خانواده را می‌گیرد. اگر Kill Switch روشن باشد (پیش‌فرض)، یک watchdog هر ثانیه زنده‌بودن sing-box را بررسی می‌کند و پس از دو بار عدم پاسخ، پیکربندی lockdown (TUN دوپشته با `strict_route` که فقط شبکهٔ محلی را مستقیم می‌گذارد و بقیه را reject می‌کند) را بالا می‌آورد تا کاربر دوباره وصل شود یا قطع کند. در حین تلاش دوباره برای اتصال، lockdown برای probe سرورها برداشته می‌شود. در اندروید از تنظیم سیستمی «Always-on VPN / Block connections without VPN» استفاده کنید.
 
 ### ب) Android: مدل `VpnService` + `libbox` داخل `gomobile`
 1. `MlzVpnService` (`VpnService`) فایل دیسکریپتور `tunFd` و `SocketProtector` (`VpnService.protect`) را به `mlz-core.aar` می‌دهد.
