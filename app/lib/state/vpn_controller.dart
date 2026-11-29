@@ -36,6 +36,10 @@ class MlzAppState {
   final String appVersion;
   final String? errorMessageFA;
 
+  /// Persian status of the emergency fallback (WARP / Psiphon / Tor) that is
+  /// active or being tried; null while connected through a feed server.
+  final String? fallbackStatusFA;
+
   const MlzAppState({
     this.connState = VpnConnectionState.disconnected,
     this.themeMode = ThemeMode.system,
@@ -75,6 +79,7 @@ class MlzAppState {
     this.availableUpdate,
     this.appVersion = '1.0.0',
     this.errorMessageFA,
+    this.fallbackStatusFA,
   });
 
   static const Object _unset = Object();
@@ -107,6 +112,7 @@ class MlzAppState {
     Object? availableUpdate = _unset,
     String? appVersion,
     Object? errorMessageFA = _unset,
+    Object? fallbackStatusFA = _unset,
   }) {
     return MlzAppState(
       connState: connState ?? this.connState,
@@ -144,6 +150,9 @@ class MlzAppState {
       errorMessageFA: identical(errorMessageFA, _unset)
           ? this.errorMessageFA
           : errorMessageFA as String?,
+      fallbackStatusFA: identical(fallbackStatusFA, _unset)
+          ? this.fallbackStatusFA
+          : fallbackStatusFA as String?,
     );
   }
 }
@@ -215,7 +224,20 @@ class VpnController extends StateNotifier<MlzAppState> {
     state = state.copyWith(
         connState: VpnConnectionState.connecting,
         errorMessageFA: null,
+        fallbackStatusFA: null,
         lastIpTest: null);
+    // While the engine walks feed servers and then the emergency chain
+    // (WARP -> Psiphon -> Tor), surface which fallback is being tried.
+    final progressTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (state.connState != VpnConnectionState.connecting) return;
+      try {
+        final snap = await _bridge.getStatus();
+        final status = fallbackStatusFromSnapshot(snap);
+        if (state.connState == VpnConnectionState.connecting) {
+          state = state.copyWith(fallbackStatusFA: status);
+        }
+      } catch (_) {}
+    });
     try {
       final snap = await _bridge.connect(
         tunnelMode: state.tunnelMode,
@@ -224,13 +246,16 @@ class VpnController extends StateNotifier<MlzAppState> {
         batterySaver: state.batterySaver,
         killSwitch: state.killSwitch,
       );
+      progressTimer.cancel();
       _applySnapshot(snap);
       _startTelemetryPoll();
     } catch (e) {
+      progressTimer.cancel();
       _ipAutoTested = false;
       state = state.copyWith(
         connState: VpnConnectionState.error,
         errorMessageFA: _cleanError(e),
+        fallbackStatusFA: null,
         lastIpTest: null,
       );
       // Automatic invisible diagnosis after a failed connection: the report is
@@ -269,6 +294,7 @@ class VpnController extends StateNotifier<MlzAppState> {
         uploadBps: 0,
         downloadBps: 0,
         errorMessageFA: null,
+        fallbackStatusFA: null,
       );
     }
   }
@@ -315,6 +341,10 @@ class VpnController extends StateNotifier<MlzAppState> {
       errorMessageFA: keepError
           ? state.errorMessageFA
           : (serverError == null || serverError.isEmpty ? null : serverError),
+      fallbackStatusFA: st == VpnConnectionState.connected ||
+              st == VpnConnectionState.connecting
+          ? fallbackStatusFromSnapshot(snap)
+          : null,
     );
     if (st == VpnConnectionState.connected &&
         !_ipAutoTested &&
@@ -607,4 +637,10 @@ class VpnController extends StateNotifier<MlzAppState> {
     _bridge.dispose();
     super.dispose();
   }
+}
+
+/// Extracts the engine's Persian fallback status (`fallback_status_fa`).
+String? fallbackStatusFromSnapshot(Map<String, dynamic> snap) {
+  final raw = (snap['fallback_status_fa'] as String?)?.trim();
+  return (raw == null || raw.isEmpty) ? null : raw;
 }
