@@ -26,6 +26,17 @@ env:
   IRAN_RULES_COMMIT: '2cc0db37bb3c10e2ac98af7001fa66f5404fc55a'
   GEOSITE_IR_SHA256: '59ad4f15d78b27017315da1de79ebb3250ad1ba7a870b2424319285f7864cbe0'
   GEOIP_IR_SHA256: '6232647dadcaad527f749c9684222b0377521a1295b8370b821cb5ea3704e32d'
+  # Emergency fallback sidecars (Windows only). Psiphon's console client is
+  # published as a binary in Psiphon-Labs/psiphon-tunnel-core-binaries, so it
+  # is pinned to a commit. tor.exe and lyrebird.exe (obfs4 + Snowflake) come
+  # from the pinned Tor expert bundle; their extracted digests are pinned too
+  # and compiled into mlz-engine.exe, which refuses to run anything else.
+  PSIPHON_BINARIES_COMMIT: 'ef9ab04f41a2a127976e02ea5f70a813b9ae1446'
+  PSIPHON_WINDOWS_SHA256: 'ca9cb3ab5a9131c8c686da47027bb967d0dc5b8ea20ab9cfea10d4ebf4424f22'
+  TOR_EXPERT_BUNDLE_VERSION: '16.0.3'
+  TOR_EXPERT_BUNDLE_WINDOWS_SHA256: 'b70cabe2b93b5b1fd144466e42afaabe7a1a470228912657b3b5776e9cb7a9f1'
+  TOR_EXE_SHA256: 'a6fddb8087ece9e931b565a7289ed9e4da593c4d76db2ce16406884e83dd82b9'
+  LYREBIRD_EXE_SHA256: 'a4db7e0d98079297231b804dee9f530face815bc1127b19636a158eef77a417c'
 
 jobs:
   # Run the full CI suite (Go tests on Linux/Windows, sing-box/Xray config
@@ -69,6 +80,34 @@ jobs:
           New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -Name AllowDevelopmentWithoutDevLicense -Value 1 -PropertyType DWORD -Force | Out-Null
           flutter config --enable-windows-desktop
 
+      - name: Download pinned fallback sidecars (Psiphon, Tor, lyrebird)
+        shell: pwsh
+        run: |
+          $fbDir = "$env:RUNNER_TEMP\fallback"
+          New-Item -ItemType Directory -Force -Path $fbDir | Out-Null
+
+          $psUrl = "https://raw.githubusercontent.com/Psiphon-Labs/psiphon-tunnel-core-binaries/$env:PSIPHON_BINARIES_COMMIT/windows/psiphon-tunnel-core-i686.exe"
+          Invoke-WebRequest -UseBasicParsing -Uri $psUrl -OutFile "$fbDir\psiphon-tunnel-core.exe"
+          $psHash = (Get-FileHash "$fbDir\psiphon-tunnel-core.exe" -Algorithm SHA256).Hash.ToLower()
+          if ($psHash -ne $env:PSIPHON_WINDOWS_SHA256) { throw "Psiphon checksum mismatch: $psHash" }
+
+          $torUrl = "https://archive.torproject.org/tor-package-archive/torbrowser/$env:TOR_EXPERT_BUNDLE_VERSION/tor-expert-bundle-windows-x86_64-$env:TOR_EXPERT_BUNDLE_VERSION.tar.gz"
+          Invoke-WebRequest -UseBasicParsing -Uri $torUrl -OutFile "$env:RUNNER_TEMP\tor.tar.gz"
+          $torTarHash = (Get-FileHash "$env:RUNNER_TEMP\tor.tar.gz" -Algorithm SHA256).Hash.ToLower()
+          if ($torTarHash -ne $env:TOR_EXPERT_BUNDLE_WINDOWS_SHA256) { throw "Tor expert bundle checksum mismatch: $torTarHash" }
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\tor" | Out-Null
+          # Use Windows' bsdtar explicitly: Git's GNU tar treats "C:" as a remote host.
+          & "$env:SystemRoot\System32\tar.exe" -xzf "$env:RUNNER_TEMP\tor.tar.gz" -C "$env:RUNNER_TEMP\tor"
+          if ($LASTEXITCODE -ne 0) { throw "tar failed to extract the Tor expert bundle" }
+          Copy-Item "$env:RUNNER_TEMP\tor\tor\tor.exe" "$fbDir\tor.exe" -Force
+          Copy-Item "$env:RUNNER_TEMP\tor\tor\pluggable_transports\lyrebird.exe" "$fbDir\lyrebird.exe" -Force
+
+          $pins = @{ 'tor.exe' = $env:TOR_EXE_SHA256; 'lyrebird.exe' = $env:LYREBIRD_EXE_SHA256; 'psiphon-tunnel-core.exe' = $env:PSIPHON_WINDOWS_SHA256 }
+          foreach ($pin in $pins.GetEnumerator()) {
+            $h = (Get-FileHash (Join-Path $fbDir $pin.Key) -Algorithm SHA256).Hash.ToLower()
+            if ($h -ne $pin.Value) { throw "$($pin.Key) checksum mismatch: $h" }
+          }
+
       - name: Build Windows Flutter Release
         working-directory: app
         shell: pwsh
@@ -106,15 +145,22 @@ jobs:
           if (-not $xr) { throw "xray.exe missing from $xrUrl" }
           Copy-Item $xr.FullName "$coresDir\xray.exe" -Force
 
+          foreach ($fb in 'psiphon-tunnel-core.exe', 'tor.exe', 'lyrebird.exe') {
+            Copy-Item "$env:RUNNER_TEMP\fallback\$fb" "$coresDir\$fb" -Force
+          }
+
           # The elevated (TUN) engine refuses to launch a core whose SHA-256
           # differs from the digest embedded here, so build it after the cores
           # are bundled.
           $sbExeSha = (Get-FileHash "$coresDir\sing-box.exe" -Algorithm SHA256).Hash.ToLower()
           $xrExeSha = (Get-FileHash "$coresDir\xray.exe" -Algorithm SHA256).Hash.ToLower()
           Write-Host "sing-box.exe sha256=$sbExeSha xray.exe sha256=$xrExeSha"
+          # Fallback sidecars are verified against digests embedded in the engine.
+          $pkg = 'github.com/mlz-vpn/mlz-vpn/engine/pkg/cores'
+          $pinFlags = "-X $pkg.pinnedPsiphonSHA256=$env:PSIPHON_WINDOWS_SHA256 -X $pkg.pinnedTorSHA256=$env:TOR_EXE_SHA256 -X $pkg.pinnedLyrebirdSHA256=$env:LYREBIRD_EXE_SHA256"
           Push-Location engine
           New-Item -ItemType Directory -Force -Path bin | Out-Null
-          go build -trimpath -ldflags="-s -w -H=windowsgui -X main.version=$env:APP_VERSION -X main.buildNumber=$env:APP_BUILD -X main.singBoxSHA256=$sbExeSha -X main.xraySHA256=$xrExeSha" -o bin\mlz-engine.exe .\cmd\mlz-engine
+          go build -trimpath -ldflags="-s -w -H=windowsgui -X main.version=$env:APP_VERSION -X main.buildNumber=$env:APP_BUILD -X main.singBoxSHA256=$sbExeSha -X main.xraySHA256=$xrExeSha $pinFlags" -o bin\mlz-engine.exe .\cmd\mlz-engine
           if ($LASTEXITCODE -ne 0) { throw "mlz-engine build failed" }
           Pop-Location
           Copy-Item "engine\bin\mlz-engine.exe" "$relDir\mlz-engine.exe" -Force
@@ -276,6 +322,7 @@ jobs:
             "min_supported_version": "1.0.0",
             "released_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
             "changelog_fa": [
+              "اتصال اضطراری خودکار: اگر هیچ سرور فید کار نکند، برنامه به‌ترتیب Cloudflare WARP، سایفون و Tor (پل Snowflake/obfs4) را امتحان می‌کند",
               "عیب‌یابی دیگر وقتی اتصال ناموفق بوده نمی‌گوید «ابتدا وصل شوید»؛ علت واقعی آخرین شکست و تعداد مسیرهای آزمایش‌شده را نشان می‌دهد",
               "دکمهٔ «تلاش دوباره برای اتصال» در صفحهٔ عیب‌یابی، اتصال را از مسیر واقعی VpnService تازه می‌کند",
               "اتصال در شبکه‌های سخت‌گیر: تا ۸ مسیر یکتا و متفاوت آزمایش می‌شود، نه فقط ۴ مسیر برتر",
