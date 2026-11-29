@@ -113,6 +113,9 @@ type Manager struct {
 	active     map[model.CoreKind]SidecarInstance
 	httpClient *http.Client
 	isElevated bool
+	// sidecarDir holds Tier 2/3 binaries. When elevated it is the install
+	// directory (admin-only), never the per-user cache.
+	sidecarDir string
 }
 
 // NewManager initializes a modular sidecar manager.
@@ -124,7 +127,18 @@ func NewManager(cacheDir, androidNativeLibDir string, isElevated bool) *Manager 
 		active:     make(map[model.CoreKind]SidecarInstance),
 		httpClient: &http.Client{Timeout: 45 * time.Second},
 		isElevated: isElevated,
+		sidecarDir: sidecarDirFor(cacheDir, isElevated),
 	}
+}
+
+func sidecarDirFor(cacheDir string, isElevated bool) string {
+	if isElevated && runtime.GOOS != "android" {
+		if dir, err := InstallDir(); err == nil {
+			return filepath.Join(dir, "sidecars")
+		}
+		return ""
+	}
+	return filepath.Join(cacheDir, "sidecars")
 }
 
 // Descriptor returns metadata for a given CoreKind.
@@ -161,7 +175,10 @@ func (m *Manager) ResolveBinaryPath(kind model.CoreKind) (string, error) {
 	if runtime.GOOS == "windows" && name != "" {
 		name += ".exe"
 	}
-	p := filepath.Join(m.cacheDir, "sidecars", name)
+	if m.sidecarDir == "" {
+		return "", fmt.Errorf("sidecar %s: no trusted sidecar directory", kind)
+	}
+	p := filepath.Join(m.sidecarDir, name)
 	if _, err := os.Stat(p); err != nil {
 		return "", fmt.Errorf("sidecar binary %s not installed at %s: %w", kind, p, err)
 	}
@@ -176,6 +193,11 @@ func (m *Manager) EnsureBinaryDownloaded(ctx context.Context, kind model.CoreKin
 	if existing, err := m.ResolveBinaryPath(kind); err == nil {
 		return existing, nil
 	}
+	if m.isElevated {
+		// An elevated engine must not fetch and later execute binaries; ship
+		// them in the per-machine install instead.
+		return "", fmt.Errorf("on-demand sidecar download for %s is disabled in elevated mode", kind)
+	}
 	desc, ok := m.catalog[kind]
 	if !ok {
 		return "", fmt.Errorf("unknown sidecar: %s", kind)
@@ -184,7 +206,7 @@ func (m *Manager) EnsureBinaryDownloaded(ctx context.Context, kind model.CoreKin
 		return "", errors.New("missing download URL or SHA-256 digest for on-demand sidecar")
 	}
 
-	targetDir := filepath.Join(m.cacheDir, "sidecars")
+	targetDir := m.sidecarDir
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		return "", err
 	}

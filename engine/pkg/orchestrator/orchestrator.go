@@ -47,11 +47,16 @@ type Config struct {
 	RuleSetDir      string
 	AndroidLibDir   string
 	IsElevated      bool
-	FeedSource      subscription.FeedSourceConfig
-	ManifestURLs    []string
-	LocalMixedPort  int
-	LANSharePort    int
-	ClashAPIPort    int
+	// UpdateDir overrides where verified update installers are saved
+	// (default CacheDir/updates). The elevated Windows engine points it at
+	// the admin-only install dir so the file it verified cannot be swapped
+	// before the UAC-launched installer runs.
+	UpdateDir      string
+	FeedSource     subscription.FeedSourceConfig
+	ManifestURLs   []string
+	LocalMixedPort int
+	LANSharePort   int
+	ClashAPIPort   int
 
 	// DisableHealthCheck is used by tests and by runners that expose no Clash API.
 	DisableHealthCheck bool
@@ -951,10 +956,14 @@ func (o *Orchestrator) DownloadAppUpdate(ctx context.Context, assetKey string) (
 		port = o.cfg.LocalMixedPort
 	}
 	cacheDir := o.cfg.CacheDir
+	updateDir := o.cfg.UpdateDir
 	o.mu.RUnlock()
 
 	if cacheDir == "" {
 		cacheDir = os.TempDir()
+	}
+	if updateDir == "" {
+		updateDir = filepath.Join(cacheDir, "updates")
 	}
 	return updater.DownloadVerifiedUpdate(ctx, updater.VerifiedDownloadOptions{
 		CurrentBuild:    o.cfg.CurrentBuild,
@@ -962,7 +971,7 @@ func (o *Orchestrator) DownloadAppUpdate(ctx context.Context, assetKey string) (
 		ManifestURLs:    o.cfg.ManifestURLs,
 		PublicKeyBase64: o.cfg.UpdatePublicKey,
 		AssetKey:        assetKey,
-		DestDir:         filepath.Join(cacheDir, "updates"),
+		DestDir:         updateDir,
 		LocalProxyPort:  port,
 	})
 }

@@ -3,6 +3,11 @@ ManifestDPIAware true
 
 ; -----------------------------------------------------------------------------
 ; MLZ VPN Windows installer (NSIS 3.x)
+; Per-machine install into Program Files (admin-only ACLs). The UAC-elevated
+; TUN engine loads sing-box/xray from $INSTDIR\cores and verifies their
+; embedded SHA-256, so a standard user process must not be able to replace
+; those files. A legacy per-user install (%LOCALAPPDATA%\Programs\MLZ VPN) of
+; the same account is removed on upgrade.
 ; -----------------------------------------------------------------------------
 ; Build with scripts/build_windows_installer.ps1, which supplies:
 ;   APP_VERSION   semantic version from app/pubspec.yaml (e.g. 1.0.0)
@@ -45,9 +50,10 @@ OutFile "${OUTPUT_FILE}"
 Icon "${APP_ICON}"
 UninstallIcon "${APP_ICON}"
 BrandingText "${APP_NAME} ${APP_VERSION}"
-InstallDir "$LOCALAPPDATA\Programs\${APP_NAME}"
-InstallDirRegKey HKCU "Software\${APP_NAME}" "InstallDir"
-RequestExecutionLevel user
+!define LEGACY_DIR_KEY "Software\${APP_NAME}"
+InstallDir "$PROGRAMFILES64\${APP_NAME}"
+InstallDirRegKey HKLM "Software\${APP_NAME}" "InstallDir"
+RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 
@@ -61,15 +67,20 @@ VIAddVersionKey /LANG=0 "LegalCopyright" "MIT License"
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!include "LogicLib.nsh"
+!include "x64.nsh"
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "${APP_ICON}"
 !define MUI_UNICON "${APP_ICON}"
 !define MUI_WELCOMEPAGE_TITLE "نصب ${APP_NAME}"
-!define MUI_WELCOMEPAGE_TEXT "این برنامه نسخهٔ رایگان و متن‌باز ${APP_NAME} را روی ویندوز نصب می‌کند.$\r$\n$\r$\nاتصال TUN در زمان استفاده درخواست دسترسی Administrator (UAC) می‌دهد؛ حالت پروکسی بدون UAC کار می‌کند."
+!define MUI_WELCOMEPAGE_TEXT "این برنامه نسخهٔ رایگان و متن‌باز ${APP_NAME} را برای همهٔ کاربران در Program Files نصب می‌کند (نیاز به دسترسی Administrator).$\r$\n$\r$\nاتصال TUN در زمان استفاده درخواست UAC می‌دهد؛ حالت پروکسی بدون UAC کار می‌کند."
 !define MUI_FINISHPAGE_TITLE "${APP_NAME} نصب شد"
 !define MUI_FINISHPAGE_TEXT "می‌توانید همین حالا برنامه را اجرا کنید. برای اتصال TUN، ویندوز درخواست UAC نمایش می‌دهد."
-!define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
+; The installer runs elevated; launch the app through Explorer so it starts
+; with the user's normal (non-admin) token instead of inheriting elevation.
+!define MUI_FINISHPAGE_RUN ""
+!define MUI_FINISHPAGE_RUN_FUNCTION LaunchAppUnelevated
 !define MUI_FINISHPAGE_RUN_TEXT "اجرای ${APP_NAME}"
 !define MUI_FINISHPAGE_NOREBOOTSUPPORT
 
@@ -85,15 +96,72 @@ VIAddVersionKey /LANG=0 "LegalCopyright" "MIT License"
 
 !insertmacro MUI_LANGUAGE "Farsi"
 
+Function .onInit
+  ${If} ${RunningX64}
+    SetRegView 64
+  ${EndIf}
+  UserInfo::GetAccountType
+  Pop $0
+  ${If} $0 != "admin"
+    MessageBox MB_ICONSTOP "نصب ${APP_NAME} به دسترسی Administrator نیاز دارد."
+    SetErrorLevel 740
+    Quit
+  ${EndIf}
+FunctionEnd
+
+Function un.onInit
+  ${If} ${RunningX64}
+    SetRegView 64
+  ${EndIf}
+FunctionEnd
+
+Function LaunchAppUnelevated
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APP_EXE}"'
+FunctionEnd
+
+; Remove a legacy per-user install of the current account (earlier
+; installers used %LOCALAPPDATA%\Programs\MLZ VPN + HKCU). Only a directory
+; that is named "MLZ VPN" and contains our uninstaller is deleted.
+Function RemoveLegacyPerUserInstall
+  ; $LOCALAPPDATA/$SMPROGRAMS/$DESKTOP must refer to the user's own folders.
+  SetShellVarContext current
+  ReadRegStr $0 HKCU "${LEGACY_DIR_KEY}" "InstallDir"
+  ${If} $0 == ""
+    StrCpy $0 "$LOCALAPPDATA\Programs\${APP_NAME}"
+  ${EndIf}
+  ${If} $0 == $INSTDIR
+    SetShellVarContext all
+    Return
+  ${EndIf}
+  ${GetFileName} "$0" $1
+  ${If} $1 == "${APP_NAME}"
+  ${AndIf} ${FileExists} "$0\Uninstall.exe"
+    DetailPrint "Removing legacy per-user install: $0"
+    RMDir /r "$0"
+  ${EndIf}
+  Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk"
+  RMDir "$SMPROGRAMS\${APP_NAME}"
+  Delete "$DESKTOP\${APP_NAME}.lnk"
+  DeleteRegKey HKCU "${UNINST_KEY}"
+  DeleteRegKey HKCU "${LEGACY_DIR_KEY}"
+  SetShellVarContext all
+FunctionEnd
+
 Section "برنامهٔ اصلی (الزامی)" SEC_MAIN
   SectionIn RO
-  SetShellVarContext current
+  SetShellVarContext all
 
   ; Stop an old build before replacing its executables. Ignore failures when
   ; the app is not running.
   nsExec::ExecToLog "taskkill /F /IM ${APP_EXE}"
   nsExec::ExecToLog "taskkill /F /IM ${APP_ENGINE}"
   Sleep 500
+
+  Call RemoveLegacyPerUserInstall
+
+  ; Never reuse generated configs or downloaded installers across versions.
+  RMDir /r "$INSTDIR\runtime"
 
   SetOutPath "$INSTDIR"
   File /r "${SOURCE_DIR}\*"
@@ -103,26 +171,26 @@ Section "برنامهٔ اصلی (الزامی)" SEC_MAIN
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0 SW_SHOWNORMAL "" "${APP_NAME}"
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk" "$INSTDIR\Uninstall.exe"
 
-  WriteRegStr HKCU "Software\${APP_NAME}" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${APP_VERSION}"
-  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${APP_PUBLISHER}"
-  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "${APP_URL}"
-  WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${APP_EXE},0"
-  WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
-  WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" "$\"$INSTDIR\Uninstall.exe$\" /S"
-  WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
-  WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+  WriteRegStr HKLM "Software\${APP_NAME}" "InstallDir" "$INSTDIR"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${APP_VERSION}"
+  WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${APP_PUBLISHER}"
+  WriteRegStr HKLM "${UNINST_KEY}" "URLInfoAbout" "${APP_URL}"
+  WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${APP_EXE},0"
+  WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
+  WriteRegStr HKLM "${UNINST_KEY}" "QuietUninstallString" "$\"$INSTDIR\Uninstall.exe$\" /S"
+  WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
+  WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
 SectionEnd
 
 Section /o "میان‌بر روی دسکتاپ" SEC_DESKTOP
-  SetShellVarContext current
+  SetShellVarContext all
   CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0 SW_SHOWNORMAL "" "${APP_NAME}"
 SectionEnd
 
 Section "Uninstall"
-  SetShellVarContext current
+  SetShellVarContext all
   nsExec::ExecToLog "taskkill /F /IM ${APP_EXE}"
   nsExec::ExecToLog "taskkill /F /IM ${APP_ENGINE}"
   Sleep 500
@@ -132,8 +200,8 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\${APP_NAME}"
   Delete "$DESKTOP\${APP_NAME}.lnk"
 
-  DeleteRegKey HKCU "${UNINST_KEY}"
-  DeleteRegKey HKCU "Software\${APP_NAME}"
+  DeleteRegKey HKLM "${UNINST_KEY}"
+  DeleteRegKey HKLM "Software\${APP_NAME}"
 
   RMDir /r "$INSTDIR"
 SectionEnd

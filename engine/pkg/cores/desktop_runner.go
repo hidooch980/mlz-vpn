@@ -21,7 +21,13 @@ type DesktopRunner struct {
 	binDir    string
 	configDir string
 	singBox   *coreProcess
-	xray      *coreProcess
+
+	// Elevated runners only load cores from installDir and verify them
+	// against expectedSHA256 (see NewElevatedDesktopRunner).
+	elevated       bool
+	installDir     string
+	expectedSHA256 map[string]string
+	xray           *coreProcess
 }
 
 // NewDesktopRunner initializes a process-backed runner storing generated configs under configDir
@@ -319,6 +325,9 @@ readyLoop:
 }
 
 func (r *DesktopRunner) resolveCoreBinary(base string) (string, error) {
+	if r.elevated {
+		return r.resolveTrustedCoreBinary(base)
+	}
 	name := base
 	if runtime.GOOS == "windows" {
 		name += ".exe"

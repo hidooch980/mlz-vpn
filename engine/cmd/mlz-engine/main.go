@@ -16,7 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mlz-vpn/mlz-vpn/engine/pkg/cores"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/ipc"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/orchestrator"
@@ -49,7 +48,7 @@ func main() {
 	flag.Parse()
 
 	elevated := *modeFlag == string(model.TunnelModeTUN)
-	runner := cores.NewDesktopRunner(filepath.Join(*cacheDir, "cores"), filepath.Join(*cacheDir, "configs"))
+	runner, updateDir := newRunner(elevated, *cacheDir)
 
 	build, err := strconv.Atoi(buildNumber)
 	if err != nil || build <= 0 {
@@ -63,6 +62,7 @@ func main() {
 		CacheDir:        *cacheDir,
 		RuleSetDir:      *ruleDir,
 		IsElevated:      elevated,
+		UpdateDir:       updateDir,
 		LocalMixedPort:  10809,
 		LANSharePort:    10808,
 		ClashAPIPort:    9090,
