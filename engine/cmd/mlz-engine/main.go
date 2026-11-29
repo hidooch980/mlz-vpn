@@ -30,6 +30,13 @@ var (
 
 	// MLZ release signing public key (same Ed25519 identity as the signed feed).
 	updatePublicKey = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
+
+	// manifestURLs lists where the signed version.json is published. Only the
+	// GitHub release asset exists; version.json is not committed to main, so a
+	// raw.githubusercontent.com/.../main/version.json fallback always 404s.
+	manifestURLs = []string{
+		"https://github.com/hidooch980/mlz-vpn/releases/latest/download/version.json",
+	}
 )
 
 func main() {
@@ -67,10 +74,7 @@ func main() {
 				"https://cdn.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
 			},
 		},
-		ManifestURLs: []string{
-			"https://github.com/hidooch980/mlz-vpn/releases/latest/download/version.json",
-			"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/version.json",
-		},
+		ManifestURLs: manifestURLs,
 	}, runner)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
