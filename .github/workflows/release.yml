@@ -17,9 +17,25 @@ permissions:
 env:
   SING_BOX_VERSION: '1.14.4'
   XRAY_VERSION: 'v26.11.9'
+  # Pinned SHA-256 of the exact upstream artifacts bundled into the release.
+  # Bump these together with the versions above.
+  SING_BOX_WINDOWS_SHA256: '99185d75d314a07dbba4a130c8ad986cbeb629a07927975636b341ca61f991df'
+  XRAY_WINDOWS_SHA256: '1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d'
+  # Iran rule-sets pinned to a Chocolate4U/Iran-sing-box-rules commit
+  # (rule-set branch, 2026-11-28) instead of the moving branch head.
+  IRAN_RULES_COMMIT: '2cc0db37bb3c10e2ac98af7001fa66f5404fc55a'
+  GEOSITE_IR_SHA256: '59ad4f15d78b27017315da1de79ebb3250ad1ba7a870b2424319285f7864cbe0'
+  GEOIP_IR_SHA256: '6232647dadcaad527f749c9684222b0377521a1295b8370b821cb5ea3704e32d'
 
 jobs:
+  # Run the full CI suite (Go tests on Linux/Windows, sing-box/Xray config
+  # validation, Flutter analyze/test) for the release commit; nothing is
+  # built or published unless it passes.
+  ci:
+    uses: ./.github/workflows/ci-engine.yml
+
   build-windows:
+    needs: ci
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -78,6 +94,8 @@ jobs:
 
           $sbUrl = "https://github.com/SagerNet/sing-box/releases/download/v$env:SING_BOX_VERSION/sing-box-$env:SING_BOX_VERSION-windows-amd64.zip"
           Invoke-WebRequest -UseBasicParsing -Uri $sbUrl -OutFile "$env:RUNNER_TEMP\sing-box.zip"
+          $sbActual = (Get-FileHash "$env:RUNNER_TEMP\sing-box.zip" -Algorithm SHA256).Hash.ToLower()
+          if ($sbActual -ne $env:SING_BOX_WINDOWS_SHA256) { throw "sing-box checksum mismatch: $sbActual" }
           Expand-Archive "$env:RUNNER_TEMP\sing-box.zip" -DestinationPath "$env:RUNNER_TEMP\sing-box" -Force
           $sb = Get-ChildItem "$env:RUNNER_TEMP\sing-box" -Recurse -Filter "sing-box.exe" | Select-Object -First 1
           if (-not $sb) { throw "sing-box.exe missing from $sbUrl" }
@@ -90,13 +108,20 @@ jobs:
           $expected = ($dgst -split "\r?\n" | Where-Object { $_ -match '^SHA2-256=' } | Select-Object -First 1) -replace '^SHA2-256=\s*', ''
           $actual = (Get-FileHash "$env:RUNNER_TEMP\xray.zip" -Algorithm SHA256).Hash.ToLower()
           if (-not $expected -or $actual -ne $expected.ToLower()) { throw "Xray checksum mismatch" }
+          if ($actual -ne $env:XRAY_WINDOWS_SHA256) { throw "Xray checksum does not match the pinned value: $actual" }
           Expand-Archive "$env:RUNNER_TEMP\xray.zip" -DestinationPath "$env:RUNNER_TEMP\xray" -Force
           $xr = Get-ChildItem "$env:RUNNER_TEMP\xray" -Recurse -Filter "xray.exe" | Select-Object -First 1
           if (-not $xr) { throw "xray.exe missing from $xrUrl" }
           Copy-Item $xr.FullName "$coresDir\xray.exe" -Force
 
-          Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/rule-set/geosite-ir.srs" -OutFile "$rulesDir\geosite-ir.srs"
-          Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/rule-set/geoip-ir.srs" -OutFile "$rulesDir\geoip-ir.srs"
+          $rulesBase = "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/$env:IRAN_RULES_COMMIT"
+          $pinnedRules = @{ 'geosite-ir.srs' = $env:GEOSITE_IR_SHA256; 'geoip-ir.srs' = $env:GEOIP_IR_SHA256 }
+          foreach ($rule in $pinnedRules.GetEnumerator()) {
+            $dest = Join-Path $rulesDir $rule.Key
+            Invoke-WebRequest -UseBasicParsing -Uri "$rulesBase/$($rule.Key)" -OutFile $dest
+            $ruleHash = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower()
+            if ($ruleHash -ne $rule.Value) { throw "$($rule.Key) checksum mismatch: $ruleHash" }
+          }
           Get-ChildItem $coresDir, $rulesDir | ForEach-Object { if ($_.Length -le 0) { throw "Empty artifact: $($_.FullName)" } }
 
           New-Item -ItemType Directory -Force -Path "dist\windows-x64" | Out-Null
@@ -123,6 +148,7 @@ jobs:
             dist/windows-x64/mlz-vpn-windows-x64-setup.exe
 
   build-android:
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

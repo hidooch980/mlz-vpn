@@ -8,6 +8,8 @@ on:
       - 'rules/**'
   pull_request:
     branches: [ main ]
+  # release.yml calls this workflow so a tag is only built after CI passes.
+  workflow_call:
 
 jobs:
   go-engine-test:
@@ -48,9 +50,11 @@ jobs:
       - name: Download pinned sing-box and Xray
         run: |
           curl -fsSL -o /tmp/sb.tar.gz "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-linux-amd64.tar.gz"
+          echo "699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968  /tmp/sb.tar.gz" | sha256sum -c -
           tar -xzf /tmp/sb.tar.gz -C /tmp
           sudo install -m 0755 /tmp/sing-box-1.14.4-linux-amd64/sing-box /usr/local/bin/sing-box
           curl -fsSL -o /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip"
+          echo "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82  /tmp/xray.zip" | sha256sum -c -
           unzip -q /tmp/xray.zip -d /tmp/xray
           sudo install -m 0755 /tmp/xray/xray /usr/local/bin/xray
       - name: Validate generated sing-box and Xray configs
