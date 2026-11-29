@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,5 +37,28 @@ func TestBuildAndSignFeedFillsRegionFromFlag(t *testing.T) {
 	}
 	if payload.Nodes[0].Region != "DE" || payload.Nodes[1].Region != "" {
 		t.Fatalf("unexpected regions: %q, %q", payload.Nodes[0].Region, payload.Nodes[1].Region)
+	}
+}
+
+func TestAppendUniqueVerifiedNodesDropsInsecureAndCaps(t *testing.T) {
+	nodes := parser.ParseSubscriptionText(strings.Join([]string{
+		"hysteria2://pw@a.example.com:443?insecure=1#bad",
+		"hysteria2://pw@b.example.com:443?insecure=0&sni=b.example.com#ok",
+		"hysteria2://pw@b.example.com:443?sni=b.example.com#dup",
+		"trojan://pw@c.example.com:443?allowInsecure=1#bad2",
+		"vless://11111111-1111-1111-1111-111111111111@d.example.com:443?security=tls&sni=d.example.com#ok2",
+		"vless://11111111-1111-1111-1111-111111111111@e.example.com:443?security=tls&sni=e.example.com#over-limit",
+	}, "\n"))
+	seen := map[string]struct{}{}
+	got, dropped := appendUniqueVerifiedNodes(nil, seen, nodes, 2)
+	if dropped != 2 {
+		t.Fatalf("expected 2 insecure nodes dropped, got %d", dropped)
+	}
+	if len(got) != 2 || got[0].Address != "b.example.com" || got[1].Address != "d.example.com" {
+		t.Fatalf("unexpected kept nodes: %+v", got)
+	}
+	got, _ = appendUniqueVerifiedNodes(got, seen, nodes, 2)
+	if len(got) != 2 {
+		t.Fatalf("limit must hold across sources, got %d", len(got))
 	}
 }
