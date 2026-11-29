@@ -16,6 +16,7 @@ import (
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/cores"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/diagnostics"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/fallback"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/lan"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/probe"
@@ -61,6 +62,13 @@ type Config struct {
 	// DisableHealthCheck is used by tests and by runners that expose no Clash API.
 	DisableHealthCheck bool
 	HealthCheckTimeout time.Duration
+
+	// DisableFallback turns off the emergency WARP -> Psiphon -> Tor chain
+	// that is tried automatically when no feed server works.
+	DisableFallback bool
+	// FallbackBinaries overrides where the Psiphon/Tor sidecars are found
+	// (tests); nil means the hash-pinned <exe dir>/cores release layout.
+	FallbackBinaries *cores.FallbackBinaries
 }
 
 // ConnectRequest carries the user's zero-config mode and country selections.
@@ -92,6 +100,10 @@ type StatusSnapshot struct {
 	// true while the block-all lockdown core is holding traffic.
 	KillSwitch       bool `json:"kill_switch"`
 	KillSwitchActive bool `json:"kill_switch_active"`
+	// Fallback names the emergency transport in use or being tried
+	// (warp | psiphon | tor); empty while on a feed server.
+	Fallback         model.CoreKind `json:"fallback,omitempty"`
+	FallbackStatusFA string         `json:"fallback_status_fa,omitempty"`
 }
 
 // Orchestrator owns the complete VPN runtime state machine.
@@ -126,6 +138,11 @@ type Orchestrator struct {
 	killSwitch       bool
 	killSwitchCancel context.CancelFunc
 	lockdownActive   bool
+	fallbacks        []fallback.Transport
+	activeFallback   fallback.Transport
+	fallbackRoute    fallback.Route
+	fallbackKind     model.CoreKind
+	fallbackStatusFA string
 }
 
 // New constructs an Orchestrator with defaults and embedded dependencies.
@@ -140,7 +157,7 @@ func New(cfg Config, runner CoreRunner) *Orchestrator {
 		cfg.ClashAPIPort = 9090
 	}
 	ip, ips := lan.DetectLANAddresses()
-	return &Orchestrator{
+	o := &Orchestrator{
 		cfg:        cfg,
 		fetcher:    subscription.NewFetcher(withFeedState(cfg)),
 		sidecars:   cores.NewManager(cfg.CacheDir, cfg.AndroidLibDir, cfg.IsElevated),
@@ -159,6 +176,22 @@ func New(cfg Config, runner CoreRunner) *Orchestrator {
 			Port:         cfg.LANSharePort,
 		},
 	}
+	if !cfg.DisableFallback {
+		bins := cores.DefaultFallbackBinaries()
+		if cfg.FallbackBinaries != nil {
+			bins = *cfg.FallbackBinaries
+		}
+		stateDir := cfg.CacheDir
+		if stateDir == "" {
+			stateDir = filepath.Join(os.TempDir(), "mlz-vpn")
+		}
+		o.fallbacks = fallback.DefaultChain(fallback.ChainConfig{
+			StateDir: filepath.Join(stateDir, "fallback"),
+			Android:  runtime.GOOS == "android" || cfg.AndroidLibDir != "",
+			Binaries: bins,
+		})
+	}
+	return o
 }
 
 func withFeedState(cfg Config) subscription.FeedSourceConfig {
@@ -204,6 +237,8 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 
 		KillSwitch:       o.killSwitch,
 		KillSwitchActive: o.lockdownActive,
+		Fallback:         o.fallbackKind,
+		FallbackStatusFA: o.fallbackStatusFA,
 	}
 }
 
@@ -239,8 +274,10 @@ func (o *Orchestrator) SyncFeed(ctx context.Context, force bool) (bool, error) {
 }
 
 // Connect selects the optimal node using Real Delay, starts Xray/Sidecars if needed,
-// and launches sing-box as the master TUN/DNS router. Up to three top-ranked nodes
-// are attempted; a node is only accepted after the core health check passes.
+// and launches sing-box as the master TUN/DNS router. Up to eight distinct
+// top-ranked nodes are attempted; a node is only accepted after the core
+// health check passes. When no feed server works (or the feed is empty), the
+// emergency chain WARP -> Psiphon -> Tor is tried automatically.
 func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
 	// A new connection replaces any watchdog or kill-switch lockdown. Server
 	// probing needs the network, so the lockdown is lifted for the attempt.
@@ -259,6 +296,8 @@ func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
 	// Do not leave a previous session's exit IP on screen while reconnecting.
 	o.lastIPTest = nil
 	o.mu.Unlock()
+	// A reconnect always starts from the feed servers again.
+	o.stopFallback()
 
 	if runtime.GOOS == "android" {
 		switch req.EngineMode {
@@ -269,12 +308,27 @@ func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
 		}
 	}
 
+	chosen, feedMsgFA, feedErr := o.connectFeedServers(ctx, req)
+	if chosen != nil {
+		return o.finishConnect(req, &chosen.Node, chosen.Node.Engine, chosen.RealDelayMS, nil)
+	}
+	if fbErr := o.connectFallbackChain(ctx, req); fbErr == nil {
+		return nil
+	} else if len(o.fallbacks) > 0 {
+		feedMsgFA += " مسیرهای اضطراری (WARP، سایفون و Tor) هم وصل نشدند: " + trimConnectionError(fbErr.Error())
+	}
+	o.failWith(feedMsgFA)
+	return feedErr
+}
+
+// connectFeedServers tries the signed feed's servers. On failure it returns
+// the error and the Persian message that would be shown if no fallback works.
+func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectRequest) (*probe.ProbeResult, string, error) {
 	// Refresh cached feed opportunistically if stale, falling back to seeds cleanly.
 	_, _ = o.fetcher.SyncIfDue(ctx, false, req.BatterySaver, 0)
 	nodes, _ := o.fetcher.CachedNodes()
 	if len(nodes) == 0 {
-		o.failWith("هیچ سروری در مخزن آفلاین و فید پیدا نشد؛ اتصال اینترنت را بررسی کنید.")
-		return errors.New("no candidate nodes")
+		return nil, "هیچ سروری در مخزن آفلاین و فید پیدا نشد؛ اتصال اینترنت را بررسی کنید.", errors.New("no candidate nodes")
 	}
 
 	// Protocol-aware local core probing gives true end-to-end Real Delay.
@@ -305,8 +359,7 @@ func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
 			ranked = probe.RankNodes(ctx, nodes, healMode, req.Country, dialer)
 		}
 		if len(ranked) == 0 {
-			o.failWith("هیچ سرور در دسترسی پیدا نشد؛ اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.")
-			return errors.New("all candidate nodes unreachable")
+			return nil, "هیچ سرور در دسترسی پیدا نشد؛ اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.", errors.New("all candidate nodes unreachable")
 		}
 	}
 
@@ -319,8 +372,7 @@ func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
 			filtered = append(filtered, candidate)
 		}
 		if len(filtered) == 0 {
-			o.failWith("در اندروید فقط سرورهای سازگار با sing-box پشتیبانی می‌شوند؛ سرور دیگری انتخاب کنید یا فید را تازه کنید.")
-			return errors.New("no sing-box compatible nodes for android")
+			return nil, "در اندروید فقط سرورهای سازگار با sing-box پشتیبانی می‌شوند؛ سرور دیگری انتخاب کنید یا فید را تازه کنید.", errors.New("no sing-box compatible nodes for android")
 		}
 		ranked = filtered
 	}
@@ -332,7 +384,6 @@ func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
 	// difference between "no server worked" and a usable connection on hostile
 	// networks.
 	attempts := shortlistConnectionAttempts(ranked, 8)
-	var chosen *probe.ProbeResult
 	var lastErr error
 	for i := range attempts {
 		candidate := attempts[i]
@@ -341,44 +392,61 @@ func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
 			o.stopCores()
 			continue
 		}
-		if !o.cfg.DisableHealthCheck && o.cfg.ClashAPIPort > 0 {
-			if err := o.waitClashReady(ctx); err != nil {
-				lastErr = err
-				o.stopCores()
-				continue
-			}
-			probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-			clashClient := cores.NewClashClient(fmt.Sprintf("http://127.0.0.1:%d", o.cfg.ClashAPIPort), o.clashSecret)
-			delay, err := clashClient.TestDelay(probeCtx, "proxy-out", probe.DefaultProbeURL, 6*time.Second)
-			if err != nil {
-				delay, err = clashClient.TestDelay(probeCtx, "proxy-out", probe.FallbackProbeURL, 6*time.Second)
-			}
-			cancel()
-			if err != nil {
-				lastErr = fmt.Errorf("server failed end-to-end health check: %w", err)
-				o.stopCores()
-				continue
-			}
+		delay, err := o.verifyTunnel(ctx, 6*time.Second)
+		if err != nil {
+			lastErr = err
+			o.stopCores()
+			continue
+		}
+		if delay > 0 {
 			attempts[i].RealDelayMS = delay
 		}
-		chosen = &attempts[i]
-		break
+		return &attempts[i], "", nil
 	}
-	if chosen == nil {
-		msg := fmt.Sprintf("هیچ‌کدام از %d مسیر برتر اتصال سالم برقرار نکردند؛ ممکن است سرورها در شبکهٔ شما مسدود یا خاموش باشند. فید را تازه کنید یا حالت هسته/کشور را تغییر دهید.", len(attempts))
-		if lastErr != nil && !strings.Contains(strings.ToLower(lastErr.Error()), "health check") {
-			msg = "راه‌اندازی هستهٔ اتصال ناموفق بود: " + trimConnectionError(lastErr.Error())
-		}
-		o.failWith(msg)
-		if lastErr != nil {
-			return lastErr
-		}
-		return errors.New("failed to start any candidate node")
+	msg := fmt.Sprintf("هیچ‌کدام از %d مسیر برتر اتصال سالم برقرار نکردند؛ ممکن است سرورها در شبکهٔ شما مسدود یا خاموش باشند. فید را تازه کنید یا حالت هسته/کشور را تغییر دهید.", len(attempts))
+	if lastErr != nil && !strings.Contains(strings.ToLower(lastErr.Error()), "health check") {
+		msg = "راه‌اندازی هستهٔ اتصال ناموفق بود: " + trimConnectionError(lastErr.Error())
 	}
+	if lastErr == nil {
+		lastErr = errors.New("failed to start any candidate node")
+	}
+	return nil, msg, lastErr
+}
 
+// verifyTunnel waits for the Clash API and measures end-to-end delay through
+// proxy-out. It returns 0 without probing when health checks are disabled.
+func (o *Orchestrator) verifyTunnel(ctx context.Context, perProbe time.Duration) (int, error) {
+	if o.cfg.DisableHealthCheck || o.cfg.ClashAPIPort <= 0 {
+		return 0, nil
+	}
+	if err := o.waitClashReady(ctx); err != nil {
+		return 0, err
+	}
+	o.mu.RLock()
+	secret := o.clashSecret
+	o.mu.RUnlock()
+	probeCtx, cancel := context.WithTimeout(ctx, perProbe+2*time.Second)
+	defer cancel()
+	clashClient := cores.NewClashClient(fmt.Sprintf("http://127.0.0.1:%d", o.cfg.ClashAPIPort), secret)
+	delay, err := clashClient.TestDelay(probeCtx, "proxy-out", probe.DefaultProbeURL, perProbe)
+	if err != nil {
+		delay, err = clashClient.TestDelay(probeCtx, "proxy-out", probe.FallbackProbeURL, perProbe)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("server failed end-to-end health check: %w", err)
+	}
+	return delay, nil
+}
+
+// finishConnect applies the system proxy (Proxy mode), publishes the
+// connected state and starts telemetry. fb is non-nil for emergency routes.
+func (o *Orchestrator) finishConnect(req ConnectRequest, node *model.Node, core model.CoreKind, delayMS int, fb fallback.Transport) error {
 	if req.TunnelMode == model.TunnelModeProxy {
 		if err := ApplySystemProxy(o.cfg.LocalMixedPort); err != nil {
 			o.stopCores()
+			if fb != nil {
+				fb.Stop()
+			}
 			o.failWith(fmt.Sprintf("تنظیم پراکسی سیستم ناموفق بود: %v", err))
 			return err
 		}
@@ -389,9 +457,17 @@ func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
 
 	o.mu.Lock()
 	o.state = model.StateConnected
-	o.activeNode = &chosen.Node
-	o.activeCore = chosen.Node.Engine
-	o.stats.RealDelayMS = chosen.RealDelayMS
+	o.activeNode = node
+	o.activeCore = core
+	o.activeFallback = fb
+	if fb != nil {
+		o.fallbackKind = fb.Kind()
+		o.fallbackStatusFA = fallback.ActiveStatusFA(fb.Kind())
+	} else {
+		o.fallbackKind = ""
+		o.fallbackStatusFA = ""
+	}
+	o.stats.RealDelayMS = delayMS
 	o.connectedAt = time.Now()
 	if o.telemetryCancel != nil {
 		o.telemetryCancel()
@@ -407,6 +483,90 @@ func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
 	}
 	o.armKillSwitch()
 	return nil
+}
+
+// fallbackChainBudget caps the whole emergency chain so a Connect request
+// finishes well inside the IPC server's 5-minute write timeout.
+const fallbackChainBudget = 4 * time.Minute
+
+// connectFallbackChain walks the emergency transports in order and keeps the
+// first one whose tunnel passes the end-to-end health check.
+func (o *Orchestrator) connectFallbackChain(ctx context.Context, req ConnectRequest) error {
+	if len(o.fallbacks) == 0 {
+		return errors.New("fallback transports disabled")
+	}
+	chainCtx, cancel := context.WithTimeout(ctx, fallbackChainBudget)
+	defer cancel()
+
+	var failures []string
+	for _, t := range o.fallbacks {
+		if chainCtx.Err() != nil {
+			failures = append(failures, string(t.Kind())+": skipped (time budget exhausted)")
+			continue
+		}
+		o.mu.Lock()
+		o.state = model.StateConnecting
+		o.fallbackKind = t.Kind()
+		o.fallbackStatusFA = fallback.TryingStatusFA(t.Kind())
+		o.mu.Unlock()
+
+		err := o.tryFallback(chainCtx, t, req)
+		if err == nil {
+			return nil
+		}
+		failures = append(failures, string(t.Kind())+": "+err.Error())
+	}
+	o.mu.Lock()
+	o.fallbackKind = ""
+	o.fallbackStatusFA = ""
+	o.mu.Unlock()
+	return errors.New(strings.Join(failures, "; "))
+}
+
+func (o *Orchestrator) tryFallback(ctx context.Context, t fallback.Transport, req ConnectRequest) error {
+	prepCtx, cancel := context.WithTimeout(ctx, t.Budget())
+	route, err := t.Prepare(prepCtx)
+	cancel()
+	if err != nil {
+		t.Stop()
+		return err
+	}
+	if err := o.startCoresForRoute(ctx, route, req); err != nil {
+		o.stopCores()
+		t.Stop()
+		return err
+	}
+	// Tor circuits and fresh Psiphon tunnels are slow to carry the first
+	// request; give the end-to-end probe more room than for feed servers.
+	perProbe := 8 * time.Second
+	if t.Kind() == model.CoreTor || t.Kind() == model.CorePsiphon {
+		perProbe = 15 * time.Second
+	}
+	delay, err := o.verifyTunnel(ctx, perProbe)
+	if err != nil {
+		o.stopCores()
+		t.Stop()
+		return err
+	}
+	node := &model.Node{ID: "fallback-" + string(t.Kind()), Name: fallback.DisplayName(t.Kind()), Engine: t.Kind()}
+	o.mu.Lock()
+	o.fallbackRoute = route
+	o.mu.Unlock()
+	return o.finishConnect(req, node, t.Kind(), delay, t)
+}
+
+// stopFallback stops the active emergency transport, if any.
+func (o *Orchestrator) stopFallback() {
+	o.mu.Lock()
+	fb := o.activeFallback
+	o.activeFallback = nil
+	o.fallbackRoute = fallback.Route{}
+	o.fallbackKind = ""
+	o.fallbackStatusFA = ""
+	o.mu.Unlock()
+	if fb != nil {
+		fb.Stop()
+	}
 }
 
 // waitClashReady waits until the newly started sing-box exposes its Clash API.
@@ -526,6 +686,32 @@ func (o *Orchestrator) startCoresForNode(ctx context.Context, node model.Node, r
 		upstreamPass = pass
 	}
 
+	return o.launchSingBox(ctx, req, cores.SingBoxBuildOptions{
+		UpstreamSocks:    upstreamSocks,
+		UpstreamUser:     upstreamUser,
+		UpstreamPassword: upstreamPass,
+		PrimaryNode:      node,
+	})
+}
+
+// startCoresForRoute starts sing-box on an emergency fallback route (WARP
+// WireGuard endpoint or a loopback Psiphon/Tor SOCKS sidecar).
+func (o *Orchestrator) startCoresForRoute(ctx context.Context, route fallback.Route, req ConnectRequest) error {
+	if o.runner == nil {
+		return nil
+	}
+	_ = o.runner.StopSingBox()
+	_ = o.runner.StopXray()
+	o.sidecars.StopAll()
+	return o.launchSingBox(ctx, req, cores.SingBoxBuildOptions{
+		UpstreamSocks: route.UpstreamSocks,
+		WARP:          route.WARP,
+	})
+}
+
+// launchSingBox fills the LAN, Clash API and rule-set settings shared by every
+// route, then writes and starts the sing-box config.
+func (o *Orchestrator) launchSingBox(ctx context.Context, req ConnectRequest, opts cores.SingBoxBuildOptions) error {
 	o.mu.RLock()
 	lanEnabled := o.lanInfo.Enabled
 	lanPort := o.lanInfo.Port
@@ -542,22 +728,17 @@ func (o *Orchestrator) startCoresForNode(ctx context.Context, node model.Node, r
 	o.clashSecret = clashSecret
 	o.mu.Unlock()
 
-	sbJSON, err := cores.BuildSingBoxConfig(cores.SingBoxBuildOptions{
-		TunnelMode:       req.TunnelMode,
-		LocalMixedPort:   o.cfg.LocalMixedPort,
-		EnableLANShare:   lanEnabled,
-		LANSharePort:     lanPort,
-		LANUsername:      lanUser,
-		LANPassword:      lanPin,
-		ClashAPIPort:     o.cfg.ClashAPIPort,
-		ClashSecret:      clashSecret,
-		RuleSetDir:       o.cfg.RuleSetDir,
-		UpstreamSocks:    upstreamSocks,
-		UpstreamUser:     upstreamUser,
-		UpstreamPassword: upstreamPass,
-		PrimaryNode:      node,
-		AutoInterface:    true,
-	})
+	opts.TunnelMode = req.TunnelMode
+	opts.LocalMixedPort = o.cfg.LocalMixedPort
+	opts.EnableLANShare = lanEnabled
+	opts.LANSharePort = lanPort
+	opts.LANUsername = lanUser
+	opts.LANPassword = lanPin
+	opts.ClashAPIPort = o.cfg.ClashAPIPort
+	opts.ClashSecret = clashSecret
+	opts.RuleSetDir = o.cfg.RuleSetDir
+	opts.AutoInterface = true
+	sbJSON, err := cores.BuildSingBoxConfig(opts)
 	if err != nil {
 		return err
 	}
@@ -586,6 +767,7 @@ func (o *Orchestrator) Disconnect() error {
 	o.mu.Unlock()
 
 	o.stopCores()
+	o.stopFallback()
 	if proxyWasApplied {
 		_ = ClearSystemProxy()
 	}
@@ -731,6 +913,7 @@ func (o *Orchestrator) RunSmartDiagnostics(ctx context.Context) model.Diagnostic
 			if stepStatusIs(report, "cores", "failed") {
 				markDiagnosticApplied(&report, "cores", "هستهٔ متوقف‌شده شناسایی و اتصال به‌طور کامل بازسازی شد.")
 			}
+			o.noteFallbackInReport(&report)
 		}
 	}
 
@@ -794,6 +977,7 @@ func (o *Orchestrator) AutoHealDiagnostics(ctx context.Context, tunnelOverride .
 			if stepStatusIs(report, "cores", "failed") {
 				markDiagnosticApplied(&report, "cores", "هسته دوباره راه‌اندازی شد و پورت محلی پاسخ می‌دهد.")
 			}
+			o.noteFallbackInReport(&report)
 			if ip, err := o.TestIPHealth(ctx); err != nil {
 				markDiagnosticFailed(&report, "exit", "اتصال برقرار شد اما آزمون خروج موفق نبود: "+err.Error())
 			} else {
@@ -818,6 +1002,19 @@ func (o *Orchestrator) AutoHealDiagnostics(ctx context.Context, tunnelOverride .
 	diagnostics.ApplyRuntimeOutcome(&report, rt)
 	report.AutoHealed = report.AutoFixCount > 0
 	return report
+}
+
+// noteFallbackInReport records in the diagnostics report that self-heal had
+// to use an emergency transport because no feed server worked.
+func (o *Orchestrator) noteFallbackInReport(report *model.DiagnosticsReport) {
+	o.mu.RLock()
+	status := o.fallbackStatusFA
+	active := o.activeFallback != nil
+	o.mu.RUnlock()
+	if !active || status == "" {
+		return
+	}
+	markDiagnosticApplied(report, "cores", status)
 }
 
 func stepStatusIs(report model.DiagnosticsReport, id, status string) bool {
@@ -905,6 +1102,8 @@ func (o *Orchestrator) SetLANSharing(ctx context.Context, enabled, usePIN bool) 
 		active = *o.activeNode
 		hasActive = true
 	}
+	onFallback := o.activeFallback != nil
+	route := o.fallbackRoute
 	req := ConnectRequest{
 		TunnelMode:   o.tunnelMode,
 		EngineMode:   o.engineMode,
@@ -920,7 +1119,13 @@ func (o *Orchestrator) SetLANSharing(ctx context.Context, enabled, usePIN bool) 
 		o.disarmKillSwitchLocked()
 		o.ksMu.Unlock()
 		defer o.armKillSwitch()
-		if err := o.startCoresForNode(ctx, active, req); err != nil {
+		var err error
+		if onFallback {
+			err = o.startCoresForRoute(ctx, route, req)
+		} else {
+			err = o.startCoresForNode(ctx, active, req)
+		}
+		if err != nil {
 			o.failWith(fmt.Sprintf("بازسازی تنظیمات اشتراک LAN ناموفق بود: %v", err))
 			return info, err
 		}
