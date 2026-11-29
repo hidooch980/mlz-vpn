@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
@@ -84,7 +85,6 @@ func TestBuildSingBoxConfigProtocols(t *testing.T) {
 				ClashSecret:    "test",
 				PrimaryNode:    tc.node,
 				AutoInterface:  true,
-				EnableIPv6:     true,
 			}
 			if tc.tun {
 				opts.TunnelMode = model.TunnelModeTUN
@@ -155,5 +155,76 @@ func TestBuildSingBoxRejectsXHTTP(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected xhttp to be rejected by sing-box builder")
+	}
+}
+
+func tunInbound(t *testing.T, data []byte) map[string]any {
+	t.Helper()
+	var parsed struct {
+		Inbounds []map[string]any `json:"inbounds"`
+	}
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range parsed.Inbounds {
+		if in["type"] == "tun" {
+			return in
+		}
+	}
+	t.Fatalf("no tun inbound in %s", data)
+	return nil
+}
+
+func hasIPv6Address(in map[string]any) bool {
+	addrs, _ := in["address"].([]any)
+	for _, a := range addrs {
+		if s, _ := a.(string); strings.Contains(s, ":") {
+			return true
+		}
+	}
+	return false
+}
+
+// Desktop TUN must capture IPv6 too (dual-stack + strict_route); otherwise
+// v6-capable apps bypass the tunnel and leak the real address.
+func TestDesktopTunCapturesIPv6WithStrictRoute(t *testing.T) {
+	data, err := BuildSingBoxConfig(SingBoxBuildOptions{
+		TunnelMode: model.TunnelModeTUN, LocalMixedPort: 10809, ClashAPIPort: 19090, ClashSecret: "s",
+		AutoInterface: true,
+		PrimaryNode: model.Node{Address: "de.example.com", Port: 443, Protocol: "vless", Params: map[string]string{
+			"uuid": "11111111-1111-1111-1111-111111111111", "security": "tls", "sni": "de.example.com",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := tunInbound(t, data)
+	if !hasIPv6Address(in) || in["auto_route"] != true || in["strict_route"] != true {
+		t.Fatalf("desktop tun must be dual-stack with auto_route+strict_route: %v", in)
+	}
+}
+
+func TestBuildSingBoxLockdownConfig(t *testing.T) {
+	data, err := BuildSingBoxLockdownConfig(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := tunInbound(t, data)
+	if !hasIPv6Address(in) || in["strict_route"] != true {
+		t.Fatalf("lockdown tun must be dual-stack strict: %v", in)
+	}
+	if !strings.Contains(string(data), `"action": "reject"`) {
+		t.Fatalf("lockdown must reject non-private traffic: %s", data)
+	}
+	bin := os.Getenv("SINGBOX_BIN")
+	if bin == "" {
+		return
+	}
+	path := filepath.Join(t.TempDir(), "lockdown.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(bin, "check", "-c", path).CombinedOutput(); err != nil {
+		t.Fatalf("lockdown check failed: %v\n%s\n%s", err, out, data)
 	}
 }

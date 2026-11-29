@@ -26,6 +26,7 @@ class AndroidEngineBridge implements EngineBridge {
     required EngineModeOption engineMode,
     required CountryChoice country,
     required bool batterySaver,
+    required bool killSwitch,
   }) {
     return _invokeJson('connect', {
       'engine_mode': engineMode.wireValue,

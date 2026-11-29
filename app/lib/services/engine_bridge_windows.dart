@@ -187,6 +187,7 @@ class WindowsEngineBridge implements EngineBridge {
     required EngineModeOption engineMode,
     required CountryChoice country,
     required bool batterySaver,
+    required bool killSwitch,
   }) async {
     await _ensureStarted(tunnelMode);
     return _request('POST', '/v1/connect', {
@@ -197,6 +198,7 @@ class WindowsEngineBridge implements EngineBridge {
         'code': country.isAuto ? '' : country.code
       },
       'battery_saver': batterySaver,
+      'kill_switch': killSwitch,
     });
   }
 

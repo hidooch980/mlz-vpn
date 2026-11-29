@@ -147,6 +147,23 @@ func (r *DesktopRunner) StartSingBox(ctx context.Context, singBoxJSON []byte) er
 	return nil
 }
 
+// SingBoxRunning reports whether the managed sing-box process is alive. The
+// orchestrator's kill-switch watchdog polls it to detect unexpected exits.
+func (r *DesktopRunner) SingBoxRunning() bool {
+	r.mu.Lock()
+	proc := r.singBox
+	r.mu.Unlock()
+	if proc == nil {
+		return false
+	}
+	select {
+	case <-proc.done:
+		return false
+	default:
+		return true
+	}
+}
+
 // StopSingBox terminates the managed sing-box subprocess if running.
 func (r *DesktopRunner) StopSingBox() error {
 	r.mu.Lock()

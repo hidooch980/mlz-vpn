@@ -111,15 +111,22 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		EngineMode   model.EngineMode        `json:"engine_mode"`
 		Country      model.CountryPreference `json:"country"`
 		BatterySaver bool                    `json:"battery_saver"`
+		// KillSwitch defaults to true when omitted (desktop TUN only).
+		KillSwitch *bool `json:"kill_switch"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
+	}
+	killSwitch := true
+	if req.KillSwitch != nil {
+		killSwitch = *req.KillSwitch
 	}
 	if err := s.orch.Connect(r.Context(), orchestrator.ConnectRequest{
 		TunnelMode:   req.TunnelMode,
 		EngineMode:   req.EngineMode,
 		Country:      req.Country,
 		BatterySaver: req.BatterySaver,
+		KillSwitch:   killSwitch,
 	}); err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "status": s.orch.Snapshot()})
 		return
