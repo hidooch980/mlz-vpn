@@ -272,42 +272,34 @@ class WindowsEngineBridge implements EngineBridge {
     final manifest = res['manifest'] as Map<String, dynamic>?;
     if (!available || manifest == null) return null;
 
-    final assetKey = (res['asset_key'] as String?) ?? 'windows_x64';
-    final assets = (manifest['assets'] as Map<String, dynamic>?) ?? const {};
-    final asset = (assets[assetKey] as Map<String, dynamic>?) ?? const {};
+    final assetKey = (res['asset_key'] as String?) ?? 'windows_x64_setup';
     return AppUpdateInfo(
       updateAvailable: true,
       version: (manifest['version'] as String?) ?? '1.0.0',
       changelogFA: ((manifest['changelog_fa'] as List<dynamic>?) ?? const [])
           .map((e) => e.toString())
           .toList(),
-      downloadUrl: (asset['url'] as String?) ?? '',
-      sha256: (asset['sha256'] as String?) ?? '',
+      assetKey: assetKey,
     );
   }
 
   @override
   Future<void> downloadAndInstallUpdate(AppUpdateInfo info) async {
-    if (info.downloadUrl.isEmpty || info.sha256.isEmpty) {
-      throw Exception('اطلاعات به‌روزرسانی ناقص است؛ دوباره بررسی کنید.');
-    }
     if (_activePort == null) {
       await _ensureStarted(TunnelModeOption.proxy);
     }
-    final isSetup = info.downloadUrl.toLowerCase().endsWith('.exe');
+    // The engine re-fetches and Ed25519-verifies the release manifest and
+    // downloads only the URL/SHA-256 listed there; the UI sends just the key.
     final res = await _request('POST', '/v1/download-update', {
-      'url': info.downloadUrl,
-      'sha256': info.sha256,
-      'file_name': isSetup
-          ? 'mlz-vpn-setup-${info.version}.exe'
-          : 'mlz-vpn-update-${info.version}.zip',
+      if (info.assetKey.isNotEmpty) 'asset_key': info.assetKey,
     });
     final path = res['path'] as String?;
     if (path == null || path.isEmpty) return;
-    if (isSetup) {
-      // Per-user NSIS installer needs no UAC; it closes the running app, replaces
-      // files, and relaunches the new build when the user opens it again.
-      await Process.start(path, const [], mode: ProcessStartMode.detached);
+    if (path.toLowerCase().endsWith('.exe')) {
+      // The per-machine NSIS installer (Program Files) requires admin, so it
+      // is started through ShellExecute "runas" (UAC prompt). It closes the
+      // running app, replaces files, and the new build starts on next launch.
+      _launchElevatedRunAs(path, '');
     } else {
       await launchUrl(Uri.file(File(path).parent.path));
     }

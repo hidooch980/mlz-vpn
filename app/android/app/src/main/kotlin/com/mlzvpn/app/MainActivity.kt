@@ -188,17 +188,13 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun handleDownloadUpdate(call: MethodCall, result: MethodChannel.Result) {
-        val url = call.argument<String>("url")?.trim().orEmpty()
-        val sha256 = call.argument<String>("sha256")?.trim().orEmpty()
-        if (url.isEmpty() || sha256.isEmpty()) {
-            result.error("INVALID_UPDATE", "اطلاعات به‌روزرسانی ناقص است.", null)
-            return
-        }
+        // URL and SHA-256 come from the engine's own Ed25519-verified manifest;
+        // nothing from the method call is trusted for the download.
         ensureUpdateChannel()
         showUpdateNotification("در حال دانلود نسخه جدید MLZ VPN...", true, null)
         Thread {
             try {
-                val raw = MlzCoreBridge.downloadUpdate(cacheDir.absolutePath, url, sha256)
+                val raw = MlzCoreBridge.downloadUpdate(this, cacheDir.absolutePath)
                 val obj = JSONObject(raw)
                 if (obj.has("error")) {
                     throw IllegalStateException(obj.optString("error"))

@@ -903,8 +903,11 @@ func (o *Orchestrator) CheckAppUpdate(ctx context.Context) (updater.CheckResult,
 	return updater.CheckForUpdateVersionSigned(ctx, o.cfg.CurrentBuild, o.cfg.CurrentVersion, o.cfg.ManifestURLs, port, o.cfg.UpdatePublicKey)
 }
 
-// DownloadAppUpdate fetches and SHA-256 verifies a release artifact into CacheDir/updates.
-func (o *Orchestrator) DownloadAppUpdate(ctx context.Context, asset updater.AssetInfo, fileName string) (string, error) {
+// DownloadAppUpdate re-fetches the release manifest, verifies its Ed25519
+// signature with the pinned release key, and downloads the selected platform
+// asset into CacheDir/updates using only the URL and SHA-256 from that signed
+// manifest. assetKey may be empty (platform default).
+func (o *Orchestrator) DownloadAppUpdate(ctx context.Context, assetKey string) (updater.VerifiedDownload, error) {
 	o.mu.RLock()
 	port := 0
 	if o.state == model.StateConnected {
@@ -916,15 +919,15 @@ func (o *Orchestrator) DownloadAppUpdate(ctx context.Context, asset updater.Asse
 	if cacheDir == "" {
 		cacheDir = os.TempDir()
 	}
-	updDir := filepath.Join(cacheDir, "updates")
-	if err := os.MkdirAll(updDir, 0o755); err != nil {
-		return "", err
-	}
-	dest := filepath.Join(updDir, filepath.Base(fileName))
-	if err := updater.DownloadAndVerify(ctx, asset, dest, port); err != nil {
-		return "", err
-	}
-	return dest, nil
+	return updater.DownloadVerifiedUpdate(ctx, updater.VerifiedDownloadOptions{
+		CurrentBuild:    o.cfg.CurrentBuild,
+		CurrentVersion:  o.cfg.CurrentVersion,
+		ManifestURLs:    o.cfg.ManifestURLs,
+		PublicKeyBase64: o.cfg.UpdatePublicKey,
+		AssetKey:        assetKey,
+		DestDir:         filepath.Join(cacheDir, "updates"),
+		LocalProxyPort:  port,
+	})
 }
 
 // shortlistConnectionAttempts returns up to limit candidates with distinct

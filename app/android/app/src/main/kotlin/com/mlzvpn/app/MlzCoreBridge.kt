@@ -190,10 +190,17 @@ object MlzCoreBridge {
 
     fun checkUpdate(): String = invoke("checkAppUpdate")
 
-    fun downloadUpdate(cacheDir: String, url: String, sha256: String): String =
-        invoke("downloadAppUpdate", cacheDir, url, sha256)
+    fun downloadUpdate(context: Context, cacheDir: String): String {
+        val (build, version) = baseBuildAndVersion(context)
+        return invoke("downloadVerifiedAppUpdate", cacheDir, build, version)
+    }
 
     fun checkUpdateStandalone(context: Context): String {
+        val (build, version) = baseBuildAndVersion(context)
+        return invoke("checkAppUpdateStandalone", build, version)
+    }
+
+    private fun baseBuildAndVersion(context: Context): Pair<Int, String> {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         @Suppress("DEPRECATION")
         val rawBuild = if (android.os.Build.VERSION.SDK_INT >= 28) {
@@ -203,8 +210,7 @@ object MlzCoreBridge {
         }
         // Flutter's --split-per-abi adds 1000/2000 to the versionCode. The
         // signed manifest uses the pubspec build number, so compare that base.
-        val build = rawBuild % 1000
-        return invoke("checkAppUpdateStandalone", build, info.versionName ?: "1.0.0")
+        return Pair(rawBuild % 1000, info.versionName ?: "1.0.0")
     }
 
     private fun invoke(name: String, vararg args: Any?): String {
