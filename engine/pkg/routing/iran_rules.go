@@ -32,6 +32,26 @@ var IranPriorityDomains = []string{
 	"rubika.ir",
 }
 
+// IranDirectDomainSuffixes merges IranDirectSuffixes and IranPriorityDomains
+// into one de-duplicated domain_suffix list. Priority domains must be suffix
+// matches, not exact domain matches: services such as www.digikala.com,
+// api.zarinpal.com or cdn.aparat.com would otherwise miss the direct rule
+// whenever the geosite-ir rule-set is unavailable.
+func IranDirectDomainSuffixes() []string {
+	out := make([]string, 0, len(IranDirectSuffixes)+len(IranPriorityDomains))
+	seen := make(map[string]struct{}, cap(out))
+	for _, list := range [][]string{IranDirectSuffixes, IranPriorityDomains} {
+		for _, d := range list {
+			if _, ok := seen[d]; ok {
+				continue
+			}
+			seen[d] = struct{}{}
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // DNSConfig matches the sing-box 1.12+ DNS schema. Servers use the typed
 // (type/server/server_port) form; the legacy address-string form was removed
 // in sing-box 1.14.
@@ -93,8 +113,7 @@ func BuildIranSplitDNS(proxyOutboundTag string) DNSConfig {
 		},
 		Rules: []DNSRule{
 			{
-				DomainSuffix: IranDirectSuffixes,
-				Domain:       IranPriorityDomains,
+				DomainSuffix: IranDirectDomainSuffixes(),
 				Server:       "dns-iran-direct",
 			},
 			{
@@ -119,8 +138,7 @@ func BuildIranRouteRules(proxyOutboundTag string) []RouteRule {
 			Outbound:    "direct",
 		},
 		{
-			DomainSuffix: IranDirectSuffixes,
-			Domain:       IranPriorityDomains,
+			DomainSuffix: IranDirectDomainSuffixes(),
 			Outbound:     "direct",
 		},
 		{
