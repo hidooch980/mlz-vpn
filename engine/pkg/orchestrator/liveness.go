@@ -12,6 +12,7 @@ import (
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/cores"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/probe"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/resilience"
 )
 
 // DeadNodeTTL is how long a server that failed its re-test or a connected
@@ -279,9 +280,12 @@ func (o *Orchestrator) checkActive(ctx context.Context) error {
 	return err
 }
 
-// failoverFrom is the minimal auto-failover hook: reconnect with the same
-// request; the failed server is already marked dead so ranking skips it.
-// When PR #5's mode-aware stall failover is merged, route this through it.
+// failoverFrom reconnects after the active server failed its health checks;
+// the failed server is already marked dead so ranking skips it. While the
+// user wants a tunnel the reconnect goes through the resilience supervisor's
+// stall path (re-detect the filtering mode, refresh clean IPs, mode-aware
+// order, fallbacks and the DNS tunnel); otherwise it reconnects with the
+// same request.
 func (o *Orchestrator) failoverFrom(_ context.Context, req ConnectRequest, failed model.Node) {
 	if o.live.failover != nil {
 		o.live.failover(context.Background(), req, failed)
@@ -291,6 +295,13 @@ func (o *Orchestrator) failoverFrom(_ context.Context, req ConnectRequest, faile
 	still := o.state == model.StateConnected && o.activeNode != nil && endpointKey(*o.activeNode) == endpointKey(failed)
 	o.mu.RUnlock()
 	if !still {
+		return
+	}
+	o.res.mu.Lock()
+	want := o.res.want
+	o.res.mu.Unlock()
+	if want {
+		_ = orchHost{o}.Reconnect(context.Background(), resilience.ReconnectOptions{Reason: resilience.ReasonStall})
 		return
 	}
 	_ = o.Connect(context.Background(), req)

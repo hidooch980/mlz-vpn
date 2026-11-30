@@ -10,8 +10,6 @@ import (
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 )
 
-const testUUID = "11111111-1111-1111-1111-111111111111"
-
 func multiProbeNodes() []model.Node {
 	return []model.Node{
 		{Protocol: "vless", Address: "r.example.com", Port: 443, Params: map[string]string{
