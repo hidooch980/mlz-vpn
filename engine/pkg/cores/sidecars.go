@@ -74,7 +74,6 @@ func AllInCatalog() map[model.CoreKind]SidecarDescriptor {
 		{Kind: model.CoreSpoofDPI, DisplayName: "SpoofDPI", Tier: TierEmbeddedGo, Capabilities: []string{"sni_split", "dpi_desync", "bootstrap"}},
 		{Kind: model.CoreUsque, DisplayName: "usque (WARP MASQUE)", Tier: TierEmbeddedGo, Capabilities: []string{"http3", "masque", "modern"}},
 		{Kind: model.CoreLyrebird, DisplayName: "Lyrebird (obfs4/Snowflake/WebTunnel)", Tier: TierEmbeddedGo, Capabilities: []string{"pluggable_transport", "emergency", "webrtc"}},
-		{Kind: model.CoreDNSTT, DisplayName: "dnstt (DNS Tunnel)", Tier: TierEmbeddedGo, Capabilities: []string{"dns_tunnel", "blackout", "dpi_desync"}},
 		{Kind: model.CoreCloak, DisplayName: "Cloak", Tier: TierEmbeddedGo, Capabilities: []string{"tls_cover", "anti_probing", "modern"}},
 		{Kind: model.CorePsiphon, DisplayName: "Psiphon Tunnel", Tier: TierEmbeddedGo, Capabilities: []string{"emergency", "multi_transport"}},
 		{Kind: model.CoreBrook, DisplayName: "Brook", Tier: TierEmbeddedGo, Capabilities: []string{"emergency", "custom_crypto"}},
@@ -90,6 +89,7 @@ func AllInCatalog() map[model.CoreKind]SidecarDescriptor {
 		{Kind: model.CoreArti, DisplayName: "Arti (Tor Rust)", Tier: TierOnDemandBinary, Capabilities: []string{"tor", "emergency"}, BinaryBase: "arti", AndroidLib: "libmlz_arti.so"},
 		{Kind: model.CoreNaiveProxy, DisplayName: "NaiveProxy", Tier: TierOnDemandBinary, Capabilities: []string{"chrome_tls", "modern"}, BinaryBase: "naive", AndroidLib: "libmlz_naive.so"},
 		{Kind: model.CoreWSTunnel, DisplayName: "wstunnel", Tier: TierOnDemandBinary, Capabilities: []string{"ws_tunnel", "udp_over_tcp"}, BinaryBase: "wstunnel", AndroidLib: "libmlz_wstunnel.so"},
+		{Kind: model.CoreDNSTT, DisplayName: "dnstt (DNS Tunnel, last resort)", Tier: TierOnDemandBinary, Capabilities: []string{"dns_tunnel", "blackout", "last_resort"}, BinaryBase: "dnstt-client"},
 		{Kind: model.CoreKcptun, DisplayName: "kcptun", Tier: TierOnDemandBinary, Capabilities: []string{"kcp", "lossy_udp"}, BinaryBase: "kcptun", AndroidLib: "libmlz_kcptun.so"},
 
 		// Tier 3: Privileged Windows-Only Sidecars (only active during elevated TUN sessions)
@@ -174,6 +174,12 @@ func (m *Manager) ResolveBinaryPath(kind model.CoreKind) (string, error) {
 	name := desc.BinaryBase
 	if runtime.GOOS == "windows" && name != "" {
 		name += ".exe"
+	}
+	if bundled := bundledSidecarPath(name); bundled != "" { // shipped next to the engine (dnstt.go)
+		if err := verifyBundledSidecar(desc.BinaryBase, bundled); err != nil {
+			return "", err
+		}
+		return bundled, nil
 	}
 	if m.sidecarDir == "" {
 		return "", fmt.Errorf("sidecar %s: no trusted sidecar directory", kind)

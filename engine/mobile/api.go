@@ -85,6 +85,7 @@ func UpdatePlatformNetwork(networkJSON string) string {
 		return `{"ok":false,"error":"network update is not supported on this platform"}`
 	}
 	updater.updateNetworkJSON(networkJSON)
+	notifyResilienceNetworkChanged() // resilience hook: re-detect filtering mode
 	return `{"ok":true}`
 }
 
@@ -160,6 +161,7 @@ func RunDiagnostics() string {
 		// explain the base network/DNS/DPI state instead of failing with a raw
 		// engine error. Core/exit checks remain informational.
 		report, _ := diagnostics.RunDiagnostics(ctx, diagnostics.NewLiveProber())
+		appendOfflineFilteringStep(ctx, &report) // resilience hook
 		b, _ := json.Marshal(report)
 		return string(b)
 	}

@@ -57,13 +57,7 @@ func BuildSidecarCommand(kind model.CoreKind, listenAddr, user, pass string, tar
 		}
 		return []string{"client", fmt.Sprintf("https://%s:%d", target.Address, target.Port), fmt.Sprintf("%s:socks", listenAddr)}, nil
 	case model.CoreDNSTT:
-		domain := target.Params["domain"]
-		pubkey := target.Params["pubkey"]
-		doh := target.Params["doh"]
-		if doh == "" {
-			doh = "https://dns.google/dns-query"
-		}
-		return []string{"-doh", doh, "-pubkey", pubkey, domain, listenAddr}, nil
+		return buildDNSTTArgs(listenAddr, target) // dnstt.go (feat/shutdown-resilience)
 	case model.CoreMieru:
 		return []string{"apply", "socks5", listenAddr}, nil
 	case model.CoreJuicity:
@@ -141,6 +135,10 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 		user:  user,
 		pass:  pass,
 		cmd:   cmd,
+	}
+	if kind == model.CoreDNSTT {
+		// dnstt forwards raw TCP to the server-side SOCKS proxy: use its credentials.
+		inst.user, inst.pass = dnsttSocksCredentials(target)
 	}
 
 	m.mu.Lock()

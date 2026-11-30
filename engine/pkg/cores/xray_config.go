@@ -259,7 +259,7 @@ func buildXrayStreamSettings(p map[string]string, protocol string) (map[string]a
 		}
 	case "ws", "websocket":
 		ws := map[string]any{"path": defaultString(p["path"], "/")}
-		if host := p["host"]; host != "" {
+		if host := cdnHostHeader(p); host != "" {
 			ws["headers"] = map[string]any{"Host": host}
 		}
 		stream["network"] = "ws"
@@ -278,9 +278,10 @@ func buildXrayStreamSettings(p map[string]string, protocol string) (map[string]a
 		stream["httpupgradeSettings"] = hu
 	case "xhttp":
 		xhttp := map[string]any{"path": defaultString(p["path"], "/"), "mode": defaultString(p["mode"], "auto")}
-		if host := p["host"]; host != "" {
+		if host := cdnHostHeader(p); host != "" {
 			xhttp["host"] = host
 		}
+		applyXHTTPExtra(xhttp, p) // singbox_antidpi.go (feat/shutdown-resilience)
 		stream["xhttpSettings"] = xhttp
 	case "http", "h2":
 		if network == "h2" {
