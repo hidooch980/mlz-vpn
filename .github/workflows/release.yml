@@ -161,9 +161,11 @@ jobs:
           Expand-Archive "$env:RUNNER_TEMP\dnstt.zip" -DestinationPath "$env:RUNNER_TEMP\dnstt" -Force
           $dnsttClient = Get-ChildItem "$env:RUNNER_TEMP\dnstt" -Recurse -Directory -Filter "dnstt-client" | Select-Object -First 1
           if (-not $dnsttClient) { throw "dnstt-client source missing from $dnsttUrl" }
+          # Resolve the output path before changing directory: $coresDir is relative.
+          $dnsttOut = Join-Path (Resolve-Path $coresDir).Path 'dnstt-client.exe'
           Push-Location $dnsttClient.FullName
           $env:CGO_ENABLED = '0'; $env:GOOS = 'windows'; $env:GOARCH = 'amd64'
-          go build -trimpath -ldflags="-s -w" -o "$((Resolve-Path $coresDir).Path)\dnstt-client.exe" .
+          go build -trimpath -ldflags="-s -w" -o $dnsttOut .
           if ($LASTEXITCODE -ne 0) { throw "dnstt-client build failed" }
           Remove-Item Env:CGO_ENABLED, Env:GOOS, Env:GOARCH
           Pop-Location
