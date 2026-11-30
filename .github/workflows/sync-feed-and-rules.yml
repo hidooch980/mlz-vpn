@@ -91,7 +91,7 @@ jobs:
           export SINGBOX_BIN="$HOME/.mlz-cores/sing-box" XRAY_BIN="$HOME/.mlz-cores/xray"
           common="-test -seed-feed ./feed.v1.json -per-country 8 -budget 10s -report $RUNNER_TEMP/feed-report.json -out ./feed.v1.json"
           if [ "${{ steps.mode.outputs.mode }}" = "full" ]; then
-            go run ./cmd/feedgen $common -default-sources -max-candidates 4000 -min-nodes 10 | tee -a "$GITHUB_STEP_SUMMARY"
+            go run ./cmd/feedgen $common -default-sources -max-candidates 6000 -min-nodes 10 | tee -a "$GITHUB_STEP_SUMMARY"
           else
             go run ./cmd/feedgen $common -min-nodes 10 -fallback-seed | tee -a "$GITHUB_STEP_SUMMARY"
           fi

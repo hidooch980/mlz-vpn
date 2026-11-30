@@ -13,7 +13,7 @@ of the best few servers in that country.
    URI parser (vless, vmess, trojan, ss, hysteria2, tuic).
 2. **Filter**: dedupe by `protocol://host:port`, drop anything with
    `insecure` / `allowInsecure` / `skip-cert-verify` (same policy as PR #2),
-   and cap the pool (`-max-candidates`, default 4000) round-robin across
+   and cap the pool (`-max-candidates`, default 6000) round-robin across
    transport families so a cap never removes all Reality or all UDP servers.
 3. **TCP pre-check** (3 s) drops dead hosts before any core starts (skipped for
    QUIC transports).
@@ -45,7 +45,7 @@ of the best few servers in that country.
 | trigger | mode | what it does |
 |---|---|---|
 | every 5 min | quick | re-test only the servers already in the feed (≈10–20 s), drop dead ones, re-sign. If fewer than 10 pass it re-signs the previous servers unchanged (`-fallback-seed`) so the 5-minute-TTL feed never expires. |
-| every 3 h (`17 */3 * * *`) | full | collect all sources + previous feed, test everything (≈1–2 min for 4000 candidates), keep the best per country, re-sign. |
+| every 3 h (`17 */3 * * *`) | full | collect all sources + previous feed, test everything (≈3–5 min for 6000 candidates), keep the best per country, re-sign. |
 | manual (`workflow_dispatch`) | full or quick | run it now. Run **full** once right after merging. |
 
 Signing uses the existing `MLZ_FEED_PRIVKEY` secret exactly as before; no new
@@ -95,3 +95,15 @@ strips the channel adverts, and the app still prefers its own in-Iran ranking.
 Review the sources' terms before relying on this for anything sensitive.
 
 See `subtest.DefaultSources` for the exact files.
+
+### Turkey and UAE
+
+Per-country files from Argh73/VpnConfigCollector (`Splitted-By-Country`),
+SoliSpirit/v2ray-configs (`Countries/`) and Au1rxx/free-vpn-subscriptions
+(`by-country`) are listed first. Measured on 2026-11-30 (exit IP geolocated
+through the tunnel, 10 s budget): **no server with a Turkish exit passed**;
+the 165 unique "Turkey" servers were 53% dead at TCP and the 8 that worked
+exited in NL/US/JP/SG/CA/AT (the label is the entry IP or a guess from the
+name). UAE exits pass only occasionally (1–3 per run, ~1.3 s from a US box).
+Public TR/AE servers are few, mostly short-lived datacenter VPSes, so expect
+these countries to be empty in many runs.

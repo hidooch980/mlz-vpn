@@ -25,6 +25,33 @@ type Source struct {
 // public posts the collector scraped, so we only redistribute ones we tested,
 // with their channel names stripped).
 var DefaultSources = []Source{
+	// Per-country files come first: Prepare caps the pool in source order
+	// within each transport family, so these TR/AE/EU servers are never the
+	// ones evicted by -max-candidates.
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/tested/test.txt", "none"},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Turkey.txt", "none"},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/UAE.txt", "none"},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Germany.txt", "none"},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Netherlands.txt", "none"},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Finland.txt", "none"},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Poland.txt", "none"},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Sweden.txt", "none"},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/T%C3%BCrkiye.txt", "none"},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/United_Arab_Emirates.txt", "none"},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Germany.txt", "none"},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/The_Netherlands.txt", "none"},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/France.txt", "none"},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/United_Kingdom.txt", "none"},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Finland.txt", "none"},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Sweden.txt", "none"},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Poland.txt", "none"},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Italy.txt", "none"},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Spain.txt", "none"},
+	// Au1rxx publishes sing-box-verified nodes but its last commit was
+	// 2026-10-30; kept because many nodes still pass, harmless if it dies.
+	{"Au1rxx/free-vpn-subscriptions", "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/by-country/v2ray-base64-TR.txt", "MIT"},
+	{"Au1rxx/free-vpn-subscriptions", "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/by-country/v2ray-base64-AE.txt", "MIT"},
+	{"Au1rxx/free-vpn-subscriptions", "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/v2ray-base64.txt", "MIT"},
 	{"barry-far/V2ray-Config", "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt", "MIT"},
 	{"barry-far/V2ray-Config", "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub2.txt", "MIT"},
 	{"mahdibland/V2RayAggregator", "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt", "GPL-3.0"},

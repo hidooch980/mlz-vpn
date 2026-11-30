@@ -51,7 +51,7 @@ func registerTestedFlags(tc *testedConfig) {
 	flag.DurationVar(&tc.budget, "budget", probe.ServerTestBudget, "hard per-server test budget (connect + 204 + geo + throughput)")
 	flag.IntVar(&tc.concurrency, "concurrency", subtest.DefaultConcurrency, "servers tested in parallel")
 	flag.IntVar(&tc.perCountry, "per-country", 8, "servers kept per exit country")
-	flag.IntVar(&tc.maxCandidates, "max-candidates", 4000, "cap on servers tested per run (spread across transports)")
+	flag.IntVar(&tc.maxCandidates, "max-candidates", 6000, "cap on servers tested per run (spread across transports)")
 	flag.IntVar(&tc.maxNodes, "max-nodes", 200, "cap on servers published")
 	flag.IntVar(&tc.minNodes, "min-nodes", 10, "refuse to publish fewer tested servers than this")
 	flag.StringVar(&tc.reportPath, "report", "", "write a JSON run report here")
