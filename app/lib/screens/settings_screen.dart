@@ -41,6 +41,14 @@ class SettingsScreen extends ConsumerWidget {
                     ],
                     onSelect: ctrl.setTunnelMode,
                   ),
+                  if (state.tunnelMode == TunnelModeOption.tun)
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('قطع‌کن اضطراری (Kill Switch)', style: TextStyle(color: c.textPrimary, fontSize: 13)),
+                      subtitle: Text('اگر تونل ناگهان قطع شود، اینترنت تا اتصال دوباره مسدود می‌ماند تا IP واقعی نشت نکند', style: TextStyle(color: c.textMuted, fontSize: 12)),
+                      value: state.killSwitch,
+                      onChanged: ctrl.setKillSwitch,
+                    ),
                   const SizedBox(height: 14),
                 ],
                 Row(

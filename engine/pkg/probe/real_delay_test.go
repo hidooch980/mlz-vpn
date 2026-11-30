@@ -72,3 +72,25 @@ func TestCountryNameFA(t *testing.T) {
 		}
 	}
 }
+
+func TestRankNodesPrefersVerifiedTLS(t *testing.T) {
+	insecure := model.Node{ID: "fast-insecure", Engine: model.CoreSingBox, Protocol: "hysteria2", Weight: 0.9, Params: map[string]string{"insecure": "1"}}
+	secure := model.Node{ID: "slow-secure", Engine: model.CoreSingBox, Protocol: "hysteria2", Weight: 0.9, Params: map[string]string{"insecure": "0"}}
+	dialer := fakeDialer{latencies: map[string]int{"fast-insecure": 20, "slow-secure": 400}}
+
+	ranked := RankNodes(context.Background(), []model.Node{insecure, secure}, model.EngineModeAuto, model.CountryPreference{Auto: true}, dialer)
+	if len(ranked) != 1 || ranked[0].Node.ID != "slow-secure" {
+		t.Fatalf("insecure node must be excluded while a verified node is healthy, got %+v", ranked)
+	}
+
+	onlyInsecure := RankNodes(context.Background(), []model.Node{insecure}, model.EngineModeAuto, model.CountryPreference{Auto: true}, dialer)
+	if len(onlyInsecure) != 1 || onlyInsecure[0].Node.ID != "fast-insecure" {
+		t.Fatalf("insecure node must remain a last resort when nothing else is reachable, got %+v", onlyInsecure)
+	}
+
+	deadSecure := fakeDialer{latencies: map[string]int{"fast-insecure": 20}}
+	fallback := RankNodes(context.Background(), []model.Node{insecure, secure}, model.EngineModeAuto, model.CountryPreference{Auto: true}, deadSecure)
+	if len(fallback) != 1 || fallback[0].Node.ID != "fast-insecure" {
+		t.Fatalf("expected insecure fallback when the verified node is unreachable, got %+v", fallback)
+	}
+}

@@ -132,6 +132,7 @@ class _FakeBridge implements EngineBridge {
     required EngineModeOption engineMode,
     required CountryChoice country,
     required bool batterySaver,
+    required bool killSwitch,
   }) async =>
       {'state': 'disconnected'};
 

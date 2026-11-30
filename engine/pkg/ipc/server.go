@@ -10,8 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -113,15 +111,22 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		EngineMode   model.EngineMode        `json:"engine_mode"`
 		Country      model.CountryPreference `json:"country"`
 		BatterySaver bool                    `json:"battery_saver"`
+		// KillSwitch defaults to true when omitted (desktop TUN only).
+		KillSwitch *bool `json:"kill_switch"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
+	}
+	killSwitch := true
+	if req.KillSwitch != nil {
+		killSwitch = *req.KillSwitch
 	}
 	if err := s.orch.Connect(r.Context(), orchestrator.ConnectRequest{
 		TunnelMode:   req.TunnelMode,
 		EngineMode:   req.EngineMode,
 		Country:      req.Country,
 		BatterySaver: req.BatterySaver,
+		KillSwitch:   killSwitch,
 	}); err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "status": s.orch.Snapshot()})
 		return
@@ -232,29 +237,34 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+// handleDownloadUpdate downloads the update asset named in the engine's own
+// Ed25519-verified release manifest. The request may only choose an asset key
+// for this platform; any URL or digest the caller sends is ignored.
 func (s *Server) handleDownloadUpdate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	var req struct {
-		URL      string `json:"url"`
-		SHA256   string `json:"sha256"`
-		FileName string `json:"file_name"`
+		AssetKey string `json:"asset_key"`
 	}
-	if !decodeJSON(w, r, &req) {
+	if r.ContentLength != 0 {
+		// Reject unknown fields so a stale client that still sends "url" or
+		// "sha256" fails loudly instead of silently trusting them.
+		if !decodeJSONStrict(w, r, &req) {
+			return
+		}
+	}
+	if req.AssetKey != "" && !updater.AssetKeyAllowedForPlatform(req.AssetKey) {
+		http.Error(w, "asset key is not valid for this platform", http.StatusBadRequest)
 		return
 	}
-	if !allowedUpdateURL(req.URL) {
-		http.Error(w, "update URL is not allowed", http.StatusBadRequest)
-		return
-	}
-	path, err := s.orch.DownloadAppUpdate(r.Context(), updater.AssetInfo{URL: req.URL, SHA256: req.SHA256}, req.FileName)
+	res, err := s.orch.DownloadAppUpdate(r.Context(), req.AssetKey)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"path": path})
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
@@ -276,8 +286,19 @@ func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
 const maxJSONBodyBytes = 1 << 20
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	return decodeJSONBody(w, r, dst, false)
+}
+
+func decodeJSONStrict(w http.ResponseWriter, r *http.Request, dst any) bool {
+	return decodeJSONBody(w, r, dst, true)
+}
+
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any, strict bool) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
 	dec := json.NewDecoder(r.Body)
+	if strict {
+		dec.DisallowUnknownFields()
+	}
 	if err := dec.Decode(dst); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return false
@@ -285,29 +306,6 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		http.Error(w, "request body must contain a single JSON object", http.StatusBadRequest)
 		return false
-	}
-	return true
-}
-
-func allowedUpdateURL(raw string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" {
-		return false
-	}
-	host := strings.ToLower(u.Hostname())
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() && os.Getenv("MLZ_ALLOW_LOOPBACK_UPDATE") == "1" {
-		return true
-	}
-	if strings.ToLower(u.Scheme) != "https" {
-		return false
-	}
-	if host == "localhost" || strings.HasSuffix(host, ".local") {
-		return false
-	}
-	if ip := net.ParseIP(host); ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() {
-			return false
-		}
 	}
 	return true
 }

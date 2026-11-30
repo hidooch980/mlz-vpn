@@ -61,6 +61,24 @@ func ParseURI(rawURI string) (model.Node, error) {
 	return node, nil
 }
 
+// IsInsecureTLS reports whether the node disables TLS certificate
+// verification (insecure / allowInsecure / skip-cert-verify set to a truthy
+// value, keys matched case-insensitively). Such servers can be impersonated
+// by anyone on the path, so the feed drops them and the client only uses them
+// when no verified server is reachable.
+func IsInsecureTLS(n model.Node) bool {
+	for k, v := range n.Params {
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "insecure", "allowinsecure", "allow_insecure", "skip-cert-verify", "skip_cert_verify", "skipcertverify":
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "1", "true", "yes", "on":
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // RegionFromName returns the ISO 3166-1 alpha-2 country code of the first flag
 // emoji (a pair of Unicode regional indicator symbols) found in name, or "".
 // It is an offline, dependency-free hint; names without a flag stay "".

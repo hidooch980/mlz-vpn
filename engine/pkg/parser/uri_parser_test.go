@@ -160,3 +160,24 @@ func TestParseURIFillsRegionFromFlag(t *testing.T) {
 		t.Fatalf("expected empty region without a flag, got %q", n.Region)
 	}
 }
+
+func TestIsInsecureTLS(t *testing.T) {
+	cases := map[string]bool{
+		"hysteria2://pw@a.example.com:443?insecure=1&sni=a":                                           true,
+		"hy2://pw@a.example.com:443/?insecure=1":                                                      true,
+		"vless://11111111-1111-1111-1111-111111111111@a.example.com:443?security=tls&allowInsecure=1": true,
+		"trojan://pw@a.example.com:443?allowInsecure=true":                                            true,
+		"hysteria2://pw@a.example.com:443?insecure=0&sni=a":                                           false,
+		"vless://11111111-1111-1111-1111-111111111111@a.example.com:443?security=tls&sni=a":           false,
+		"ss://YWVzLTI1Ni1nY206cHc@1.2.3.4:8388#x":                                                     false,
+	}
+	for raw, want := range cases {
+		n, err := ParseURI(raw)
+		if err != nil {
+			t.Fatalf("parse %q: %v", raw, err)
+		}
+		if got := IsInsecureTLS(n); got != want {
+			t.Errorf("IsInsecureTLS(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}

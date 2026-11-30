@@ -21,7 +21,13 @@ type DesktopRunner struct {
 	binDir    string
 	configDir string
 	singBox   *coreProcess
-	xray      *coreProcess
+
+	// Elevated runners only load cores from installDir and verify them
+	// against expectedSHA256 (see NewElevatedDesktopRunner).
+	elevated       bool
+	installDir     string
+	expectedSHA256 map[string]string
+	xray           *coreProcess
 }
 
 // NewDesktopRunner initializes a process-backed runner storing generated configs under configDir
@@ -145,6 +151,23 @@ func (r *DesktopRunner) StartSingBox(ctx context.Context, singBoxJSON []byte) er
 	}
 	r.singBox = proc
 	return nil
+}
+
+// SingBoxRunning reports whether the managed sing-box process is alive. The
+// orchestrator's kill-switch watchdog polls it to detect unexpected exits.
+func (r *DesktopRunner) SingBoxRunning() bool {
+	r.mu.Lock()
+	proc := r.singBox
+	r.mu.Unlock()
+	if proc == nil {
+		return false
+	}
+	select {
+	case <-proc.done:
+		return false
+	default:
+		return true
+	}
 }
 
 // StopSingBox terminates the managed sing-box subprocess if running.
@@ -302,6 +325,9 @@ readyLoop:
 }
 
 func (r *DesktopRunner) resolveCoreBinary(base string) (string, error) {
+	if r.elevated {
+		return r.resolveTrustedCoreBinary(base)
+	}
 	name := base
 	if runtime.GOOS == "windows" {
 		name += ".exe"

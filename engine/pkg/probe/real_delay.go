@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/parser"
 )
 
 const (
@@ -127,7 +128,24 @@ func RankNodes(ctx context.Context, nodes []model.Node, mode model.EngineMode, c
 	sort.Slice(healthy, func(i, j int) bool {
 		return healthy[i].FinalScore > healthy[j].FinalScore
 	})
-	return healthy
+	return preferVerifiedTLS(healthy)
+}
+
+// preferVerifiedTLS drops healthy nodes that disable TLS certificate
+// verification whenever at least one verified node is healthy. Insecure nodes
+// are only returned (still sorted by score) as a last resort when nothing
+// else is reachable.
+func preferVerifiedTLS(sorted []ProbeResult) []ProbeResult {
+	secure := make([]ProbeResult, 0, len(sorted))
+	for _, r := range sorted {
+		if !parser.IsInsecureTLS(r.Node) {
+			secure = append(secure, r)
+		}
+	}
+	if len(secure) > 0 {
+		return secure
+	}
+	return sorted
 }
 
 // filterCandidates applies the engine-mode filter and the manual country

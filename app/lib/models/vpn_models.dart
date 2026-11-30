@@ -240,14 +240,16 @@ class AppUpdateInfo {
   final bool updateAvailable;
   final String version;
   final List<String> changelogFA;
-  final String downloadUrl;
-  final String sha256;
+
+  /// Manifest asset key the engine should download (e.g. `windows_x64_setup`).
+  /// The download URL and SHA-256 are never passed from the UI: the engine
+  /// takes both from its own Ed25519-verified release manifest.
+  final String assetKey;
 
   const AppUpdateInfo({
     required this.updateAvailable,
     required this.version,
     required this.changelogFA,
-    required this.downloadUrl,
-    required this.sha256,
+    this.assetKey = '',
   });
 }

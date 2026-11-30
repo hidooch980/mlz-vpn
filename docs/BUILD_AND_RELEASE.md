@@ -34,7 +34,9 @@ go build -trimpath -ldflags="-s -w -H=windowsgui -X main.version=1.0.0 -X main.b
 cd ..\app
 flutter build windows --release
 ```
-خروجی در `app\build\windows\x64\runner\Release` است. فایل‌های `sing-box.exe`، `xray.exe` و پوشه `rules` باید کنار `mlz-engine.exe` قرار گیرند (workflow انتشار این کار را انجام می‌دهد).
+خروجی در `app\build\windows\x64\runner\Release` است. فایل‌های `sing-box.exe` و `xray.exe` باید در پوشهٔ `cores` و پوشهٔ `rules` کنار `mlz-engine.exe` قرار گیرند (workflow انتشار این کار را انجام می‌دهد).
+
+> موتور در حالت TUN (ادمین) هسته‌ها را فقط از `<پوشهٔ نصب>\cores` یا خود پوشهٔ نصب می‌خواند و از `PATH` یا کش کاربر استفاده نمی‌کند. workflow انتشار پس از قراردادن هسته‌ها، SHA-256 فایل‌های `sing-box.exe` و `xray.exe` را با `-X main.singBoxSHA256=<hex> -X main.xraySHA256=<hex>` در `mlz-engine.exe` جاسازی می‌کند و موتور هسته‌ای با هش متفاوت را اجرا نمی‌کند. در build محلی بدون این دو مقدار فقط محدودیت مکان اعمال می‌شود. پیکربندی‌های تولیدشده در `<پوشهٔ نصب>\runtime` و نصب‌کنندهٔ به‌روزرسانیِ بررسی‌شده در `<پوشهٔ نصب>\updates` ذخیره می‌شوند.
 
 ## ساخت نصب‌کنندهٔ ویندوز (Setup)
 پس از کامل‌شدن Release ویندوز و قرارگرفتن `cores` و `rules` در آن:
@@ -42,7 +44,7 @@ flutter build windows --release
 cd D:\aziz\VPN
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows_installer.ps1
 ```
-خروجی پیش‌فرض `dist\windows-x64\mlz-vpn-windows-x64-setup.exe` است. نصب‌کننده per-user و بدون نیاز به Administrator در `%LOCALAPPDATA%\Programs\MLZ VPN` نصب می‌کند، میان‌بر Start Menu و Uninstaller می‌سازد و در صورت انتخاب، میان‌بر دسکتاپ اضافه می‌کند. برای اتصال TUN، خود برنامه هنگام Connect درخواست UAC می‌دهد؛ حالت Proxy بدون UAC کار می‌کند.
+خروجی پیش‌فرض `dist\windows-x64\mlz-vpn-windows-x64-setup.exe` است. نصب‌کننده per-machine است و با دسترسی Administrator (UAC) در `C:\Program Files\MLZ VPN` نصب می‌کند تا کاربر عادی نتواند فایل‌هایی را که موتور ادمین اجرا می‌کند جایگزین کند. کلیدهای Uninstall در `HKLM` ثبت می‌شوند، میان‌برها برای همهٔ کاربران ساخته می‌شوند و نصب قدیمی per-user همان حساب (`%LOCALAPPDATA%\Programs\MLZ VPN`) هنگام ارتقا حذف می‌شود. صفحهٔ پایانی برنامه را بدون دسترسی ادمین اجرا می‌کند. به‌روزرسانی داخل برنامه نصب‌کننده را با UAC اجرا می‌کند. برای اتصال TUN، خود برنامه هنگام Connect درخواست UAC می‌دهد؛ حالت Proxy بدون UAC کار می‌کند.
 
 > نصب‌کننده با گواهی Code Signing امضا نشده است؛ ویندوز ممکن است پیام SmartScreen نشان دهد. برای انتشار عمومی، `setup.exe` را با گواهی EV/Code Signing امضا کنید. workflow انتشار، `setup.exe` را در Release و `version.json` به‌عنوان asset `windows_x64_setup` قرار می‌دهد و به‌روزرسانی داخل برنامه دقیقاً همین فایل را پس از بررسی SHA-256 دانلود و اجرا می‌کند؛ بستهٔ ZIP برای دانلود دستی باقی می‌ماند.
 

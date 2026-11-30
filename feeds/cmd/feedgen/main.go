@@ -70,6 +70,34 @@ func BuildAndSignFeed(nodes []model.Node, privKey ed25519.PrivateKey, now time.T
 	}
 }
 
+// maxFeedNodes caps the published feed size.
+const maxFeedNodes = 120
+
+// appendUniqueVerifiedNodes appends nodes to dst, skipping duplicate
+// address:port:protocol endpoints and any node that disables TLS certificate
+// verification (insecure=1, allowInsecure=1, skip-cert-verify=true). It never
+// grows dst beyond limit. It returns the new slice and how many insecure
+// nodes were dropped.
+func appendUniqueVerifiedNodes(dst []model.Node, seen map[string]struct{}, nodes []model.Node, limit int) ([]model.Node, int) {
+	dropped := 0
+	for _, n := range nodes {
+		if len(dst) >= limit {
+			break
+		}
+		if parser.IsInsecureTLS(n) {
+			dropped++
+			continue
+		}
+		key := fmt.Sprintf("%s:%d:%s", n.Address, n.Port, n.Protocol)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		dst = append(dst, n)
+	}
+	return dst, dropped
+}
+
 func main() {
 	sourcesFlag := flag.String("sources", "", "comma-separated URLs of upstream open-source proxy lists")
 	outPath := flag.String("out", "feed.v1.json", "output signed feed path")
@@ -109,16 +137,10 @@ func main() {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		resp.Body.Close()
 
-		for _, n := range parser.ParseSubscriptionText(string(body)) {
-			key := fmt.Sprintf("%s:%d:%s", n.Address, n.Port, n.Protocol)
-			if _, dup := seen[key]; dup {
-				continue
-			}
-			seen[key] = struct{}{}
-			allNodes = append(allNodes, n)
-			if len(allNodes) >= 120 {
-				break
-			}
+		var dropped int
+		allNodes, dropped = appendUniqueVerifiedNodes(allNodes, seen, parser.ParseSubscriptionText(string(body)), maxFeedNodes)
+		if dropped > 0 {
+			fmt.Fprintf(os.Stderr, "dropped %d nodes with TLS verification disabled from %s\n", dropped, src)
 		}
 	}
 

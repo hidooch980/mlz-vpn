@@ -31,9 +31,14 @@ type SingBoxBuildOptions struct {
 	PrimaryNode      model.Node
 	AutoInterface    bool
 	Android          bool
-	EnableIPv6       bool
 	TUNMTU           int
 }
+
+// tunAddresses are always dual-stack: with only an IPv4 address the desktop
+// TUN installs no IPv6 default route, so IPv6 traffic on dual-stack networks
+// bypasses the tunnel (leak). With both, IPv6 is captured and either proxied
+// or fails inside the tunnel; it never goes out directly.
+var tunAddresses = []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"}
 
 // BuildSingBoxConfig produces a full sing-box 1.12+ JSON configuration where sing-box
 // owns TUN/Proxy inbounds, Split-DNS, .ir direct routing, LAN sharing, and Clash stats API.
@@ -65,12 +70,11 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 		tun := map[string]any{
 			"type":    "tun",
 			"tag":     "tun-in",
-			"address": []string{"172.19.0.1/30"},
+			"address": tunAddresses,
 			"mtu":     opts.TUNMTU,
 			"stack":   "mixed",
 		}
 		if opts.Android {
-			tun["address"] = []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"}
 			tun["auto_route"] = false
 			tun["strict_route"] = false
 			tun["stack"] = "gvisor"
@@ -79,9 +83,6 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 			tun["interface_name"] = "mlz0"
 			tun["auto_route"] = true
 			tun["strict_route"] = true
-			if opts.EnableIPv6 {
-				tun["address"] = []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"}
-			}
 		}
 		inbounds = append(inbounds, tun)
 	}
@@ -173,6 +174,43 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 		"experimental": experimental,
 	}
 
+	return json.MarshalIndent(cfg, "", "  ")
+}
+
+// BuildSingBoxLockdownConfig produces the kill-switch configuration used on
+// desktop when the TUN core dies unexpectedly: the same dual-stack TUN with
+// auto_route + strict_route stays up, LAN/private destinations stay reachable,
+// and every other connection and DNS query is rejected, so nothing leaks onto
+// the physical interface until the user disconnects or reconnects.
+func BuildSingBoxLockdownConfig(mtu int) ([]byte, error) {
+	if mtu == 0 {
+		mtu = 1360
+	}
+	cfg := map[string]any{
+		"log": map[string]any{"level": "warn", "timestamp": true},
+		"inbounds": []map[string]any{{
+			"type":           "tun",
+			"tag":            "tun-in",
+			"interface_name": "mlz0",
+			"address":        tunAddresses,
+			"mtu":            mtu,
+			"stack":          "mixed",
+			"auto_route":     true,
+			"strict_route":   true,
+		}},
+		"outbounds": []map[string]any{
+			{"type": "direct", "tag": "direct"},
+		},
+		"route": map[string]any{
+			"auto_detect_interface": true,
+			"final":                 "direct",
+			"rules": []map[string]any{
+				{"ip_is_private": true, "outbound": "direct"},
+				// Unconditional reject: TCP, UDP (including DNS) and ICMP.
+				{"action": "reject"},
+			},
+		},
+	}
 	return json.MarshalIndent(cfg, "", "  ")
 }
 

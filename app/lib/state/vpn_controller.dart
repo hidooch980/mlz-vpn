@@ -14,6 +14,7 @@ class MlzAppState {
   final EngineModeOption engineMode;
   final CountryChoice country;
   final bool batterySaver;
+  final bool killSwitch;
   final bool appLockEnabled;
   final bool isUnlocked;
   final int realDelayMs;
@@ -46,6 +47,7 @@ class MlzAppState {
         flag: '🌐',
         hintPing: 'خودکار'),
     this.batterySaver = true,
+    this.killSwitch = true,
     this.appLockEnabled = false,
     this.isUnlocked = true,
     this.realDelayMs = 0,
@@ -84,6 +86,7 @@ class MlzAppState {
     EngineModeOption? engineMode,
     CountryChoice? country,
     bool? batterySaver,
+    bool? killSwitch,
     bool? appLockEnabled,
     bool? isUnlocked,
     int? realDelayMs,
@@ -112,6 +115,7 @@ class MlzAppState {
       engineMode: engineMode ?? this.engineMode,
       country: country ?? this.country,
       batterySaver: batterySaver ?? this.batterySaver,
+      killSwitch: killSwitch ?? this.killSwitch,
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
       isUnlocked: isUnlocked ?? this.isUnlocked,
       realDelayMs: realDelayMs ?? this.realDelayMs,
@@ -169,6 +173,7 @@ class VpnController extends StateNotifier<MlzAppState> {
     final themeIndex = prefs.getInt('theme_mode') ?? 0;
     final appLock = prefs.getBool('app_lock') ?? false;
     final battery = prefs.getBool('battery_saver') ?? true;
+    final killSwitch = prefs.getBool('kill_switch') ?? true;
     final tunnelIdx = prefs.getInt('tunnel_mode') ?? 0;
     String version = '1.0.0';
     try {
@@ -181,6 +186,7 @@ class VpnController extends StateNotifier<MlzAppState> {
       appLockEnabled: appLock,
       isUnlocked: !appLock,
       batterySaver: battery,
+      killSwitch: killSwitch,
       tunnelMode: TunnelModeOption.values[tunnelIdx.clamp(0, 1)],
       appVersion: version,
     );
@@ -216,6 +222,7 @@ class VpnController extends StateNotifier<MlzAppState> {
         engineMode: state.engineMode,
         country: state.country,
         batterySaver: state.batterySaver,
+        killSwitch: state.killSwitch,
       );
       _applySnapshot(snap);
       _startTelemetryPoll();
@@ -383,6 +390,13 @@ class VpnController extends StateNotifier<MlzAppState> {
     state = state.copyWith(batterySaver: enabled);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('battery_saver', enabled);
+  }
+
+  /// Desktop TUN kill switch; applied on the next connect.
+  Future<void> setKillSwitch(bool enabled) async {
+    state = state.copyWith(killSwitch: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('kill_switch', enabled);
   }
 
   Future<void> setAppLock(bool enabled) async {

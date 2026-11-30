@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,23 +42,21 @@ func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, p
 	orch = orchestrator.New(orchestrator.Config{
 		CurrentBuild:    110,
 		CurrentVersion:  "1.0.10",
-		UpdatePublicKey: "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8=",
+		UpdatePublicKey: releasePublicKey,
 		CacheDir:        cacheDir,
 		RuleSetDir:      ruleSetDir,
 		AndroidLibDir:   nativeLibDir,
 		LocalMixedPort:  10809,
 		LANSharePort:    10808,
 		FeedSource: subscription.FeedSourceConfig{
-			PublicKeyBase64: "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8=",
+			PublicKeyBase64: releasePublicKey,
 			EmbeddedSeeds:   subscription.EmbeddedSeeds(),
 			FeedURLs: []string{
 				"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
 				"https://cdn.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
 			},
 		},
-		ManifestURLs: []string{
-			"https://github.com/hidooch980/mlz-vpn/releases/latest/download/version.json",
-		},
+		ManifestURLs: releaseManifestURLs,
 	}, runner)
 	if bgCancel != nil {
 		bgCancel()
@@ -222,10 +219,7 @@ func CheckAppUpdate() string {
 // CheckAppUpdateStandalone checks GitHub Releases without requiring a live
 // tunnel, so the Android UI can offer updates before connecting.
 func CheckAppUpdateStandalone(currentBuild int32, currentVersion string) string {
-	res, err := updater.CheckForUpdateVersionSigned(context.Background(), int(currentBuild), currentVersion, []string{
-		"https://github.com/hidooch980/mlz-vpn/releases/latest/download/version.json",
-		"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/version.json",
-	}, 0, "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8=")
+	res, err := updater.CheckForUpdateVersionSigned(context.Background(), int(currentBuild), currentVersion, releaseManifestURLs, 0, releasePublicKey)
 	if err != nil {
 		b, _ := json.Marshal(map[string]string{"error": err.Error()})
 		return string(b)
@@ -234,39 +228,45 @@ func CheckAppUpdateStandalone(currentBuild int32, currentVersion string) string 
 	return string(b)
 }
 
-// DownloadAppUpdate downloads an APK asset from a signed release manifest into
-// the app cache and verifies its SHA-256 before the UI asks Android to install it.
-// cacheDir must be the same directory exposed by the FileProvider (cache/updates).
-func DownloadAppUpdate(cacheDir, assetURL, sha256 string) string {
+// releaseManifestURLs lists where the signed version.json is published (the
+// GitHub release asset; version.json is not committed to main).
+var releaseManifestURLs = []string{
+	"https://github.com/hidooch980/mlz-vpn/releases/latest/download/version.json",
+}
+
+// releasePublicKey is the pinned MLZ Ed25519 release/feed public key.
+const releasePublicKey = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
+
+// DownloadVerifiedAppUpdate fetches the release manifest itself, verifies its
+// Ed25519 signature, and downloads this device's APK into cacheDir/updates
+// using only the URL and SHA-256 from the signed manifest (host allowlist and
+// SHA-256 enforced). cacheDir must be the directory exposed by the
+// FileProvider (cache/updates).
+func DownloadVerifiedAppUpdate(cacheDir string, currentBuild int32, currentVersion string) string {
 	if strings.TrimSpace(cacheDir) == "" {
 		return updateErrorJSON("مسیر کش برنامه برای دریافت به‌روزرسانی در دسترس نیست.")
 	}
-	u, err := url.Parse(strings.TrimSpace(assetURL))
-	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return updateErrorJSON("نشانی دانلود به‌روزرسانی باید HTTPS باشد.")
-	}
-	if strings.TrimSpace(sha256) == "" {
-		return updateErrorJSON("چک‌سام به‌روزرسانی در مانیفست وجود ندارد.")
-	}
-	dir := filepath.Join(cacheDir, "updates")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return updateErrorJSON(fmt.Sprintf("ساخت پوشه به‌روزرسانی ناموفق بود: %v", err))
-	}
-	dest := filepath.Join(dir, "mlz-vpn-update.apk")
-	_ = os.Remove(dest)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	if err := updater.DownloadAndVerify(ctx, updater.AssetInfo{URL: u.String(), SHA256: sha256}, dest, 0); err != nil {
+	res, err := updater.DownloadVerifiedUpdate(ctx, updater.VerifiedDownloadOptions{
+		CurrentBuild:    int(currentBuild),
+		CurrentVersion:  currentVersion,
+		ManifestURLs:    releaseManifestURLs,
+		PublicKeyBase64: releasePublicKey,
+		DestDir:         filepath.Join(cacheDir, "updates"),
+	})
+	if err != nil {
 		return updateErrorJSON(fmt.Sprintf("دریافت به‌روزرسانی ناموفق بود: %v", err))
 	}
-	info, err := os.Stat(dest)
+	info, err := os.Stat(res.Path)
 	if err != nil || info.Size() <= 0 {
 		return updateErrorJSON("فایل به‌روزرسانی پس از دانلود معتبر نیست.")
 	}
 	b, _ := json.Marshal(map[string]any{
-		"path":   dest,
-		"bytes":  info.Size(),
-		"sha256": strings.ToLower(strings.TrimSpace(sha256)),
+		"path":    res.Path,
+		"bytes":   info.Size(),
+		"sha256":  res.SHA256,
+		"version": res.Version,
 	})
 	return string(b)
 }

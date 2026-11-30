@@ -11,13 +11,69 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
+	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 )
+
+// allowedDownloadHosts is the complete allowlist for update downloads. GitHub
+// release asset URLs live on github.com and redirect to one of the
+// githubusercontent.com asset hosts; every hop must be on this list.
+var allowedDownloadHosts = map[string]bool{
+	"github.com":                           true,
+	"objects.githubusercontent.com":        true,
+	"release-assets.githubusercontent.com": true,
+}
+
+const maxDownloadRedirects = 5
+
+var allowLoopbackForTesting atomic.Bool
+
+// AllowLoopbackDownloadsForTesting lets tests in other packages serve signed
+// manifests and assets from an httptest server on 127.0.0.1. It returns a
+// restore function. It is never enabled by production code.
+func AllowLoopbackDownloadsForTesting() (restore func()) {
+	allowLoopbackForTesting.Store(true)
+	return func() { allowLoopbackForTesting.Store(false) }
+}
+
+// AllowedDownloadURL reports whether raw is an HTTPS URL on the update host
+// allowlist (default port, no credentials).
+func AllowedDownloadURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if allowLoopbackForTesting.Load() {
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() && (u.Scheme == "http" || u.Scheme == "https") {
+			return true
+		}
+	}
+	if u.Scheme != "https" {
+		return false
+	}
+	if p := u.Port(); p != "" && p != "443" {
+		return false
+	}
+	return allowedDownloadHosts[host]
+}
+
+func validSHA256Hex(s string) bool {
+	s = strings.TrimSpace(s)
+	if len(s) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
 
 // AssetInfo describes a downloadable platform release artifact.
 type AssetInfo struct {
@@ -221,7 +277,24 @@ func PlatformAssetKey() string {
 
 // DownloadAndVerify downloads a release installer/APK and checks its SHA-256 digest before installing.
 func DownloadAndVerify(ctx context.Context, asset AssetInfo, destPath string, localProxyPort int) error {
-	client := &http.Client{Timeout: 3 * time.Minute}
+	if !AllowedDownloadURL(asset.URL) {
+		return fmt.Errorf("update URL host is not on the allowlist: %s", asset.URL)
+	}
+	if !validSHA256Hex(asset.SHA256) {
+		return fmt.Errorf("update asset has no valid SHA-256 digest")
+	}
+	client := &http.Client{
+		Timeout: 3 * time.Minute,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= maxDownloadRedirects {
+				return fmt.Errorf("too many redirects")
+			}
+			if !AllowedDownloadURL(req.URL.String()) {
+				return fmt.Errorf("update redirect to a host outside the allowlist: %s", req.URL.Host)
+			}
+			return nil
+		},
+	}
 	if localProxyPort > 0 {
 		if u, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", localProxyPort)); err == nil {
 			client.Transport = &http.Transport{Proxy: http.ProxyURL(u)}
@@ -273,4 +346,100 @@ func DownloadAndVerify(ctx context.Context, asset AssetInfo, destPath string, lo
 		return fmt.Errorf("update SHA-256 mismatch: got %s expected %s", got, asset.SHA256)
 	}
 	return os.Rename(tmp, destPath)
+}
+
+// VerifiedDownloadOptions configures DownloadVerifiedUpdate.
+type VerifiedDownloadOptions struct {
+	CurrentBuild    int
+	CurrentVersion  string
+	ManifestURLs    []string
+	PublicKeyBase64 string
+	// AssetKey optionally selects a manifest asset (e.g. "windows_x64").
+	// It must belong to the running platform; empty means PlatformAssetKey().
+	AssetKey       string
+	DestDir        string
+	LocalProxyPort int
+}
+
+// VerifiedDownload describes an update file that was downloaded and matched
+// the SHA-256 in an Ed25519-verified manifest.
+type VerifiedDownload struct {
+	Path     string `json:"path"`
+	Version  string `json:"version"`
+	AssetKey string `json:"asset_key"`
+	SHA256   string `json:"sha256"`
+}
+
+// AssetKeyAllowedForPlatform reports whether key names an asset for the
+// running OS, so a caller cannot make the engine fetch another platform's file.
+func AssetKeyAllowedForPlatform(key string) bool {
+	return key != "" && strings.HasPrefix(key, runtime.GOOS+"_")
+}
+
+var allowedUpdateExts = map[string]bool{".exe": true, ".zip": true, ".apk": true}
+
+// DownloadVerifiedUpdate fetches the release manifest, requires a valid
+// Ed25519 signature, and downloads the platform asset using only the URL and
+// SHA-256 from that signed manifest. Callers never supply a URL or digest.
+func DownloadVerifiedUpdate(ctx context.Context, opts VerifiedDownloadOptions) (VerifiedDownload, error) {
+	if strings.TrimSpace(opts.PublicKeyBase64) == "" {
+		return VerifiedDownload{}, fmt.Errorf("update public key is not configured")
+	}
+	if opts.DestDir == "" {
+		return VerifiedDownload{}, fmt.Errorf("update destination directory is not configured")
+	}
+	res, err := CheckForUpdateVersionSigned(ctx, opts.CurrentBuild, opts.CurrentVersion, opts.ManifestURLs, opts.LocalProxyPort, opts.PublicKeyBase64)
+	if err != nil {
+		return VerifiedDownload{}, err
+	}
+	if res.Manifest == nil || !res.UpdateAvailable {
+		return VerifiedDownload{}, fmt.Errorf("no newer signed release is available")
+	}
+	key := strings.TrimSpace(opts.AssetKey)
+	if key == "" {
+		key = res.AssetKey
+	}
+	if !AssetKeyAllowedForPlatform(key) {
+		return VerifiedDownload{}, fmt.Errorf("asset %q is not for this platform", key)
+	}
+	asset, ok := res.Manifest.Assets[key]
+	if !ok {
+		return VerifiedDownload{}, fmt.Errorf("signed manifest has no asset %q", key)
+	}
+	u, err := url.Parse(asset.URL)
+	if err != nil {
+		return VerifiedDownload{}, fmt.Errorf("invalid asset URL in signed manifest: %w", err)
+	}
+	ext := strings.ToLower(path.Ext(u.Path))
+	if !allowedUpdateExts[ext] {
+		return VerifiedDownload{}, fmt.Errorf("unsupported update file type %q", ext)
+	}
+	if err := os.MkdirAll(opts.DestDir, 0o700); err != nil {
+		return VerifiedDownload{}, err
+	}
+	name := fmt.Sprintf("mlz-vpn-%s-%s%s", sanitizeFileToken(res.Manifest.Version), sanitizeFileToken(key), ext)
+	dest := filepath.Join(opts.DestDir, name)
+	if err := DownloadAndVerify(ctx, asset, dest, opts.LocalProxyPort); err != nil {
+		return VerifiedDownload{}, err
+	}
+	return VerifiedDownload{
+		Path:     dest,
+		Version:  res.Manifest.Version,
+		AssetKey: key,
+		SHA256:   strings.ToLower(strings.TrimSpace(asset.SHA256)),
+	}, nil
+}
+
+func sanitizeFileToken(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "unknown"
+	}
+	return b.String()
 }

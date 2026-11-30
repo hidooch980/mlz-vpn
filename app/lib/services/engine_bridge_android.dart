@@ -26,6 +26,7 @@ class AndroidEngineBridge implements EngineBridge {
     required EngineModeOption engineMode,
     required CountryChoice country,
     required bool batterySaver,
+    required bool killSwitch,
   }) {
     return _invokeJson('connect', {
       'engine_mode': engineMode.wireValue,
@@ -73,29 +74,22 @@ class AndroidEngineBridge implements EngineBridge {
     final res = await _invokeJson('checkUpdate');
     if ((res['update_available'] as bool?) != true) return null;
     final m = (res['manifest'] as Map<String, dynamic>?) ?? const {};
-    final key = (res['asset_key'] as String?) ?? 'android_arm64';
-    final assets = (m['assets'] as Map<String, dynamic>?) ?? const {};
-    final asset = (assets[key] as Map<String, dynamic>?) ?? const {};
+    final key = (res['asset_key'] as String?) ?? '';
     return AppUpdateInfo(
       updateAvailable: true,
       version: (m['version'] as String?) ?? '',
       changelogFA: ((m['changelog_fa'] as List<dynamic>?) ?? const [])
           .map((e) => e.toString())
           .toList(),
-      downloadUrl: (asset['url'] as String?) ?? '',
-      sha256: (asset['sha256'] as String?) ?? '',
+      assetKey: key,
     );
   }
 
   @override
   Future<void> downloadAndInstallUpdate(AppUpdateInfo info) async {
-    if (info.downloadUrl.isEmpty || info.sha256.isEmpty) {
-      throw Exception('اطلاعات به‌روزرسانی ناقص است؛ دوباره بررسی کنید.');
-    }
-    await _invokeJson('downloadUpdate', {
-      'url': info.downloadUrl,
-      'sha256': info.sha256,
-    });
+    // The Go engine fetches and Ed25519-verifies the release manifest itself
+    // and downloads this device's APK by the URL/SHA-256 listed there.
+    await _invokeJson('downloadUpdate');
   }
 
   @override

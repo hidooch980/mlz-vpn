@@ -17,6 +17,7 @@ abstract class EngineBridge {
     required EngineModeOption engineMode,
     required CountryChoice country,
     required bool batterySaver,
+    required bool killSwitch,
   });
 
   Future<Map<String, dynamic>> disconnect();

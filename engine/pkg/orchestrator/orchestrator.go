@@ -47,11 +47,16 @@ type Config struct {
 	RuleSetDir      string
 	AndroidLibDir   string
 	IsElevated      bool
-	FeedSource      subscription.FeedSourceConfig
-	ManifestURLs    []string
-	LocalMixedPort  int
-	LANSharePort    int
-	ClashAPIPort    int
+	// UpdateDir overrides where verified update installers are saved
+	// (default CacheDir/updates). The elevated Windows engine points it at
+	// the admin-only install dir so the file it verified cannot be swapped
+	// before the UAC-launched installer runs.
+	UpdateDir      string
+	FeedSource     subscription.FeedSourceConfig
+	ManifestURLs   []string
+	LocalMixedPort int
+	LANSharePort   int
+	ClashAPIPort   int
 
 	// DisableHealthCheck is used by tests and by runners that expose no Clash API.
 	DisableHealthCheck bool
@@ -64,6 +69,9 @@ type ConnectRequest struct {
 	EngineMode   model.EngineMode
 	Country      model.CountryPreference
 	BatterySaver bool
+	// KillSwitch (desktop TUN only): if sing-box exits unexpectedly, keep a
+	// block-all TUN up until the user reconnects or disconnects.
+	KillSwitch bool
 }
 
 // StatusSnapshot is emitted to Flutter UI / Android Kotlin over IPC/EventChannel.
@@ -80,6 +88,10 @@ type StatusSnapshot struct {
 	LastIPTest     *model.IPTestResult     `json:"last_ip_test,omitempty"`
 	LAN            lan.ShareInfo           `json:"lan"`
 	ErrorMessageFA string                  `json:"error_message_fa,omitempty"`
+	// KillSwitch is the setting of the current session; KillSwitchActive is
+	// true while the block-all lockdown core is holding traffic.
+	KillSwitch       bool `json:"kill_switch"`
+	KillSwitchActive bool `json:"kill_switch_active"`
 }
 
 // Orchestrator owns the complete VPN runtime state machine.
@@ -107,6 +119,13 @@ type Orchestrator struct {
 	clashSecret     string
 	telemetryCancel context.CancelFunc
 	proxyApplied    bool
+
+	// Kill switch state. ksMu serializes arming, lockdown and teardown so a
+	// concurrent Disconnect can never leave the lockdown core running.
+	ksMu             sync.Mutex
+	killSwitch       bool
+	killSwitchCancel context.CancelFunc
+	lockdownActive   bool
 }
 
 // New constructs an Orchestrator with defaults and embedded dependencies.
@@ -182,6 +201,9 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 		LastIPTest:     o.lastIPTest,
 		LAN:            o.lanInfo,
 		ErrorMessageFA: o.errorMsgFA,
+
+		KillSwitch:       o.killSwitch,
+		KillSwitchActive: o.lockdownActive,
 	}
 }
 
@@ -220,7 +242,14 @@ func (o *Orchestrator) SyncFeed(ctx context.Context, force bool) (bool, error) {
 // and launches sing-box as the master TUN/DNS router. Up to three top-ranked nodes
 // are attempted; a node is only accepted after the core health check passes.
 func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
+	// A new connection replaces any watchdog or kill-switch lockdown. Server
+	// probing needs the network, so the lockdown is lifted for the attempt.
+	o.ksMu.Lock()
+	o.releaseLockdownLocked()
+	o.ksMu.Unlock()
+
 	o.mu.Lock()
+	o.killSwitch = req.KillSwitch
 	o.state = model.StateConnecting
 	o.tunnelMode = req.TunnelMode
 	o.engineMode = req.EngineMode
@@ -376,6 +405,7 @@ func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
 	if clashPort > 0 {
 		go o.streamClashTelemetry(telCtx, clashPort, secret)
 	}
+	o.armKillSwitch()
 	return nil
 }
 
@@ -542,6 +572,10 @@ func (o *Orchestrator) startCoresForNode(ctx context.Context, node model.Node, r
 
 // Disconnect cleanly tears down cores, temporary Windows firewall rules, and system proxy.
 func (o *Orchestrator) Disconnect() error {
+	o.ksMu.Lock()
+	defer o.ksMu.Unlock()
+	o.releaseLockdownLocked()
+
 	o.mu.Lock()
 	if o.telemetryCancel != nil {
 		o.telemetryCancel()
@@ -677,6 +711,7 @@ func (o *Orchestrator) RunSmartDiagnostics(ctx context.Context) model.Diagnostic
 			EngineMode:   targetMode,
 			Country:      o.country,
 			BatterySaver: o.batterySaver,
+			KillSwitch:   o.killSwitch,
 		}
 		o.mu.RUnlock()
 
@@ -744,6 +779,7 @@ func (o *Orchestrator) AutoHealDiagnostics(ctx context.Context, tunnelOverride .
 			EngineMode:   targetMode,
 			Country:      snap.Country,
 			BatterySaver: o.batterySaver,
+			KillSwitch:   o.killSwitch,
 		}
 		if err := o.Connect(ctx, req); err != nil {
 			markDiagnosticFailed(&report, "dpi", "تلاش خودکار برای بازسازی اتصال ناموفق بود: "+err.Error())
@@ -874,10 +910,16 @@ func (o *Orchestrator) SetLANSharing(ctx context.Context, enabled, usePIN bool) 
 		EngineMode:   o.engineMode,
 		Country:      o.country,
 		BatterySaver: o.batterySaver,
+		KillSwitch:   o.killSwitch,
 	}
 	o.mu.Unlock()
 
 	if connected && hasActive {
+		// Restarting sing-box must not look like a crash to the watchdog.
+		o.ksMu.Lock()
+		o.disarmKillSwitchLocked()
+		o.ksMu.Unlock()
+		defer o.armKillSwitch()
 		if err := o.startCoresForNode(ctx, active, req); err != nil {
 			o.failWith(fmt.Sprintf("بازسازی تنظیمات اشتراک LAN ناموفق بود: %v", err))
 			return info, err
@@ -903,28 +945,35 @@ func (o *Orchestrator) CheckAppUpdate(ctx context.Context) (updater.CheckResult,
 	return updater.CheckForUpdateVersionSigned(ctx, o.cfg.CurrentBuild, o.cfg.CurrentVersion, o.cfg.ManifestURLs, port, o.cfg.UpdatePublicKey)
 }
 
-// DownloadAppUpdate fetches and SHA-256 verifies a release artifact into CacheDir/updates.
-func (o *Orchestrator) DownloadAppUpdate(ctx context.Context, asset updater.AssetInfo, fileName string) (string, error) {
+// DownloadAppUpdate re-fetches the release manifest, verifies its Ed25519
+// signature with the pinned release key, and downloads the selected platform
+// asset into CacheDir/updates using only the URL and SHA-256 from that signed
+// manifest. assetKey may be empty (platform default).
+func (o *Orchestrator) DownloadAppUpdate(ctx context.Context, assetKey string) (updater.VerifiedDownload, error) {
 	o.mu.RLock()
 	port := 0
 	if o.state == model.StateConnected {
 		port = o.cfg.LocalMixedPort
 	}
 	cacheDir := o.cfg.CacheDir
+	updateDir := o.cfg.UpdateDir
 	o.mu.RUnlock()
 
 	if cacheDir == "" {
 		cacheDir = os.TempDir()
 	}
-	updDir := filepath.Join(cacheDir, "updates")
-	if err := os.MkdirAll(updDir, 0o755); err != nil {
-		return "", err
+	if updateDir == "" {
+		updateDir = filepath.Join(cacheDir, "updates")
 	}
-	dest := filepath.Join(updDir, filepath.Base(fileName))
-	if err := updater.DownloadAndVerify(ctx, asset, dest, port); err != nil {
-		return "", err
-	}
-	return dest, nil
+	return updater.DownloadVerifiedUpdate(ctx, updater.VerifiedDownloadOptions{
+		CurrentBuild:    o.cfg.CurrentBuild,
+		CurrentVersion:  o.cfg.CurrentVersion,
+		ManifestURLs:    o.cfg.ManifestURLs,
+		PublicKeyBase64: o.cfg.UpdatePublicKey,
+		AssetKey:        assetKey,
+		DestDir:         updateDir,
+		LocalProxyPort:  port,
+	})
 }
 
 // shortlistConnectionAttempts returns up to limit candidates with distinct

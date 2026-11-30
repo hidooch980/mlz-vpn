@@ -69,13 +69,6 @@ jobs:
           New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -Name AllowDevelopmentWithoutDevLicense -Value 1 -PropertyType DWORD -Force | Out-Null
           flutter config --enable-windows-desktop
 
-      - name: Build Windows mlz-engine.exe
-        working-directory: engine
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path bin | Out-Null
-          go build -trimpath -ldflags="-s -w -H=windowsgui -X main.version=$env:APP_VERSION -X main.buildNumber=$env:APP_BUILD" -o bin\mlz-engine.exe .\cmd\mlz-engine
-
       - name: Build Windows Flutter Release
         working-directory: app
         shell: pwsh
@@ -83,14 +76,13 @@ jobs:
           flutter pub get
           flutter build windows --release
 
-      - name: Bundle pinned cores and Iran rules
+      - name: Bundle pinned cores, engine with core digests, and Iran rules
         shell: pwsh
         run: |
           $relDir = "app\build\windows\x64\runner\Release"
           $coresDir = "$relDir\cores"
           $rulesDir = "$relDir\rules"
           New-Item -ItemType Directory -Force -Path $coresDir, $rulesDir | Out-Null
-          Copy-Item "engine\bin\mlz-engine.exe" "$relDir\mlz-engine.exe" -Force
 
           $sbUrl = "https://github.com/SagerNet/sing-box/releases/download/v$env:SING_BOX_VERSION/sing-box-$env:SING_BOX_VERSION-windows-amd64.zip"
           Invoke-WebRequest -UseBasicParsing -Uri $sbUrl -OutFile "$env:RUNNER_TEMP\sing-box.zip"
@@ -113,6 +105,19 @@ jobs:
           $xr = Get-ChildItem "$env:RUNNER_TEMP\xray" -Recurse -Filter "xray.exe" | Select-Object -First 1
           if (-not $xr) { throw "xray.exe missing from $xrUrl" }
           Copy-Item $xr.FullName "$coresDir\xray.exe" -Force
+
+          # The elevated (TUN) engine refuses to launch a core whose SHA-256
+          # differs from the digest embedded here, so build it after the cores
+          # are bundled.
+          $sbExeSha = (Get-FileHash "$coresDir\sing-box.exe" -Algorithm SHA256).Hash.ToLower()
+          $xrExeSha = (Get-FileHash "$coresDir\xray.exe" -Algorithm SHA256).Hash.ToLower()
+          Write-Host "sing-box.exe sha256=$sbExeSha xray.exe sha256=$xrExeSha"
+          Push-Location engine
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          go build -trimpath -ldflags="-s -w -H=windowsgui -X main.version=$env:APP_VERSION -X main.buildNumber=$env:APP_BUILD -X main.singBoxSHA256=$sbExeSha -X main.xraySHA256=$xrExeSha" -o bin\mlz-engine.exe .\cmd\mlz-engine
+          if ($LASTEXITCODE -ne 0) { throw "mlz-engine build failed" }
+          Pop-Location
+          Copy-Item "engine\bin\mlz-engine.exe" "$relDir\mlz-engine.exe" -Force
 
           $rulesBase = "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/$env:IRAN_RULES_COMMIT"
           $pinnedRules = @{ 'geosite-ir.srs' = $env:GEOSITE_IR_SHA256; 'geoip-ir.srs' = $env:GEOIP_IR_SHA256 }
