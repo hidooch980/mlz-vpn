@@ -20,15 +20,18 @@ class GlowingConnectOrb extends StatefulWidget {
   State<GlowingConnectOrb> createState() => _GlowingConnectOrbState();
 }
 
-class _GlowingConnectOrbState extends State<GlowingConnectOrb> with TickerProviderStateMixin {
+class _GlowingConnectOrbState extends State<GlowingConnectOrb>
+    with TickerProviderStateMixin {
   late final AnimationController _pulseCtrl;
   late final AnimationController _spinCtrl;
 
   @override
   void initState() {
     super.initState();
-    _pulseCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
-    _spinCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+    _pulseCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 2400));
+    _spinCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1800));
     _syncAnimations();
   }
 
@@ -42,7 +45,8 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb> with TickerProvid
 
   void _syncAnimations() {
     final isConnected = widget.state == VpnConnectionState.connected;
-    final isConnecting = widget.state == VpnConnectionState.connecting || widget.state == VpnConnectionState.healing;
+    final isConnecting = widget.state == VpnConnectionState.connecting ||
+        widget.state == VpnConnectionState.healing;
 
     if (isConnected) {
       if (!_pulseCtrl.isAnimating) _pulseCtrl.repeat(reverse: true);
@@ -77,7 +81,8 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb> with TickerProvid
   Widget build(BuildContext context) {
     final c = Theme.of(context).extension<MlzColors>()!;
     final isConnected = widget.state == VpnConnectionState.connected;
-    final isConnecting = widget.state == VpnConnectionState.connecting || widget.state == VpnConnectionState.healing;
+    final isConnecting = widget.state == VpnConnectionState.connecting ||
+        widget.state == VpnConnectionState.healing;
     final isError = widget.state == VpnConnectionState.error;
 
     final Color coreTop;
@@ -85,6 +90,7 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb> with TickerProvid
     final Color glowColor;
     final String title;
     final String sub;
+    final String hint;
 
     if (isConnected) {
       coreTop = const Color(0xFF34D399);
@@ -92,27 +98,35 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb> with TickerProvid
       glowColor = c.connectedGlow;
       title = 'متصل';
       sub = _formatDuration(widget.connectedSeconds);
+      hint = 'لمس برای قطع اتصال';
     } else if (isConnecting) {
       coreTop = const Color(0xFFFBBF24);
       coreBottom = c.warning;
       glowColor = c.warning;
-      title = widget.state == VpnConnectionState.healing ? 'خودترمیمی' : 'صبر کنید';
-      sub = 'جستجوی بهترین مسیر...';
+      title = widget.state == VpnConnectionState.healing
+          ? 'در حال ترمیم'
+          : 'در حال اتصال';
+      sub = 'جستجوی بهترین مسیر…';
+      // Tapping while connecting cancels; say so, or users tap repeatedly
+      // thinking the first tap did nothing.
+      hint = 'لمس برای لغو';
     } else if (isError) {
       coreTop = const Color(0xFFFB7185);
       coreBottom = c.error;
       glowColor = c.error;
-      title = 'تلاش مجدد';
-      sub = 'خطا در اتصال';
+      title = 'تلاش دوباره';
+      sub = 'اتصال برقرار نشد';
+      hint = 'لمس برای اتصال دوباره';
     } else {
       coreTop = c.brandPrimary;
       coreBottom = c.brandSecondary;
       glowColor = c.brandPrimary;
       title = 'اتصال';
       sub = 'لمس برای شروع';
+      hint = 'اتصال خودکار به بهترین سرور';
     }
 
-    return AnimatedBuilder(
+    final orb = AnimatedBuilder(
       animation: Listenable.merge([_pulseCtrl, _spinCtrl]),
       builder: (context, _) {
         final breath = isConnected ? (1.0 + _pulseCtrl.value * 0.045) : 1.0;
@@ -166,7 +180,8 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb> with TickerProvid
                       child: Container(
                         width: 10,
                         height: 10,
-                        decoration: BoxDecoration(color: glowColor, shape: BoxShape.circle),
+                        decoration: BoxDecoration(
+                            color: glowColor, shape: BoxShape.circle),
                       ),
                     ),
                   ),
@@ -192,7 +207,8 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb> with TickerProvid
                           colors: [coreTop, coreBottom],
                         ),
                         border: Border.all(
-                          color: Colors.white.withValues(alpha: isConnected ? 0.55 : 0.28),
+                          color: Colors.white
+                              .withValues(alpha: isConnected ? 0.55 : 0.28),
                           width: 2,
                         ),
                       ),
@@ -209,13 +225,17 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb> with TickerProvid
                           ),
                           const SizedBox(height: 6),
                           Directionality(
-                            textDirection: isConnected ? TextDirection.ltr : TextDirection.rtl,
+                            textDirection: isConnected
+                                ? TextDirection.ltr
+                                : TextDirection.rtl,
                             child: Text(
                               sub,
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.92),
                                 fontSize: 12,
-                                fontFeatures: const [FontFeature.tabularFigures()],
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
                               ),
                             ),
                           ),
@@ -229,6 +249,32 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb> with TickerProvid
           ),
         );
       },
+    );
+
+    return Semantics(
+      button: true,
+      label: '$title، $sub',
+      hint: hint,
+      excludeSemantics: true,
+      onTap: widget.onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          orb,
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            child: Text(
+              hint,
+              key: ValueKey(hint),
+              style: TextStyle(
+                color: isError ? c.error : c.textMuted,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

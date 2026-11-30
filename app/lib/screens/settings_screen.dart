@@ -63,7 +63,7 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      'مستقیم و فعال ✓',
+                      'مستقیم و فعال',
                       style: TextStyle(color: c.connectedGlow, fontSize: 13, fontWeight: FontWeight.w700),
                     ),
                   ],

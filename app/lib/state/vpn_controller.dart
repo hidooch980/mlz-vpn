@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/vpn_models.dart';
 import '../services/engine_bridge.dart';
+import '../services/engine_errors.dart';
 
 class MlzAppState {
   final VpnConnectionState connState;
@@ -174,6 +175,16 @@ class VpnController extends StateNotifier<MlzAppState> {
   final EngineBridge _bridge;
   Timer? _pollTimer;
   bool _ipAutoTested = false;
+  bool _pollInFlight = false;
+  int _pollFailures = 0;
+
+  /// Incremented on every connect/disconnect so a slow connect reply that
+  /// arrives after the user cancelled cannot flip the UI back to "connected".
+  int _connectGeneration = 0;
+
+  /// Consecutive status failures tolerated before the UI reports that the
+  /// engine is gone instead of showing a stale "connected".
+  static const int maxPollFailures = 3;
 
   VpnController(this._bridge) : super(const MlzAppState()) {
     _loadPrefs();
@@ -223,11 +234,13 @@ class VpnController extends StateNotifier<MlzAppState> {
     }
 
     _ipAutoTested = false;
+    final generation = ++_connectGeneration;
     state = state.copyWith(
         connState: VpnConnectionState.connecting,
         errorMessageFA: null,
         fallbackStatusFA: null,
-        lastIpTest: null);
+        lastIpTest: null,
+        connectedSeconds: 0);
     // While the engine walks feed servers and then the emergency chain
     // (WARP -> Psiphon -> Tor), surface which fallback is being tried.
     final progressTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
@@ -235,7 +248,8 @@ class VpnController extends StateNotifier<MlzAppState> {
       try {
         final snap = await _bridge.getStatus();
         final status = fallbackStatusFromSnapshot(snap);
-        if (state.connState == VpnConnectionState.connecting) {
+        if (generation == _connectGeneration &&
+            state.connState == VpnConnectionState.connecting) {
           state = state.copyWith(fallbackStatusFA: status);
         }
       } catch (_) {}
@@ -249,10 +263,13 @@ class VpnController extends StateNotifier<MlzAppState> {
         killSwitch: state.killSwitch,
       );
       progressTimer.cancel();
-      _applySnapshot(snap);
+      if (generation != _connectGeneration || snap['aborted'] == true) return;
+      _applySnapshot(snap, connecting: true);
       _startTelemetryPoll();
     } catch (e) {
       progressTimer.cancel();
+      if (generation != _connectGeneration) return;
+      if (e is EngineApiException && e.isAborted) return;
       _ipAutoTested = false;
       state = state.copyWith(
         connState: VpnConnectionState.error,
@@ -283,39 +300,85 @@ class VpnController extends StateNotifier<MlzAppState> {
   }
 
   Future<void> _disconnect() async {
-    _pollTimer?.cancel();
-    _pollTimer = null;
+    _connectGeneration++;
+    _stopTelemetryPoll();
+    String? failure;
     try {
       await _bridge.disconnect();
-    } finally {
-      _ipAutoTested = false;
-      state = state.copyWith(
-        connState: VpnConnectionState.disconnected,
-        lastIpTest: null,
-        connectedSeconds: 0,
-        uploadBps: 0,
-        downloadBps: 0,
-        errorMessageFA: null,
-        fallbackStatusFA: null,
-      );
+    } catch (e) {
+      // The UI still shows "disconnected" (the engine tears down on its own
+      // when it is gone), but the user learns that the stop was not confirmed.
+      failure = 'قطع اتصال تأیید نشد: ${_cleanError(e)}';
     }
+    _ipAutoTested = false;
+    state = state.copyWith(
+      connState: VpnConnectionState.disconnected,
+      lastIpTest: null,
+      connectedSeconds: 0,
+      uploadBps: 0,
+      downloadBps: 0,
+      errorMessageFA: failure,
+      fallbackStatusFA: null,
+    );
+  }
+
+  void _stopTelemetryPoll() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _pollFailures = 0;
   }
 
   void _startTelemetryPoll() {
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
-      if (state.connState == VpnConnectionState.connected) {
-        state = state.copyWith(connectedSeconds: state.connectedSeconds + 1);
-      }
-      try {
-        final snap = await _bridge.getStatus();
-        _applySnapshot(snap);
-      } catch (_) {}
-    });
+    _stopTelemetryPoll();
+    _pollTimer = Timer.periodic(const Duration(seconds: 1), (_) => pollOnce());
   }
 
-  void _applySnapshot(Map<String, dynamic> snap) {
-    final st = VpnConnectionState.fromWire(snap['state'] as String?);
+  /// One status poll. Exposed for tests. Overlapping polls are skipped (a slow
+  /// engine used to pile up one request per second), and repeated failures end
+  /// in a clear error instead of a frozen "connected" screen.
+  /// Current state, for tests (StateNotifier.state is protected).
+  @visibleForTesting
+  MlzAppState get current => state;
+
+  @visibleForTesting
+  Future<void> pollOnce() async {
+    if (state.connState == VpnConnectionState.connected) {
+      state = state.copyWith(connectedSeconds: state.connectedSeconds + 1);
+    }
+    if (_pollInFlight) return;
+    _pollInFlight = true;
+    final generation = _connectGeneration;
+    final wasConnecting = state.connState == VpnConnectionState.connecting ||
+        state.connState == VpnConnectionState.healing;
+    try {
+      final snap = await _bridge.getStatus();
+      if (generation != _connectGeneration) return;
+      _pollFailures = 0;
+      _applySnapshot(snap, connecting: wasConnecting);
+      final st = state.connState;
+      if (st == VpnConnectionState.disconnected ||
+          st == VpnConnectionState.error) {
+        _stopTelemetryPoll();
+      }
+    } catch (e) {
+      if (generation != _connectGeneration) return;
+      _pollFailures++;
+      if (_pollFailures >= maxPollFailures) {
+        _stopTelemetryPoll();
+        state = state.copyWith(
+          connState: VpnConnectionState.error,
+          uploadBps: 0,
+          downloadBps: 0,
+          errorMessageFA: 'ارتباط با هستهٔ برنامه قطع شد؛ دوباره وصل شوید.',
+        );
+      }
+    } finally {
+      _pollInFlight = false;
+    }
+  }
+
+  void _applySnapshot(Map<String, dynamic> snap, {bool connecting = false}) {
+    var st = VpnConnectionState.fromWire(snap['state'] as String?);
     final stats = (snap['stats'] as Map<String, dynamic>?) ?? const {};
     final lanRaw = snap['lan'] as Map<String, dynamic>?;
     final ipRaw = snap['last_ip_test'] as Map<String, dynamic>?;
@@ -323,6 +386,14 @@ class VpnController extends StateNotifier<MlzAppState> {
     final serverError = (rawServerError == null || rawServerError.isEmpty)
         ? rawServerError
         : _cleanError(rawServerError);
+    // Android reports a failed start as "disconnected" plus the reason; while
+    // the user is waiting for a connection that is a failure, not an idle app.
+    if (connecting &&
+        st == VpnConnectionState.disconnected &&
+        serverError != null &&
+        serverError.isNotEmpty) {
+      st = VpnConnectionState.error;
+    }
     final keepError = st == VpnConnectionState.error &&
         (serverError == null || serverError.isEmpty);
 
@@ -617,6 +688,8 @@ class VpnController extends StateNotifier<MlzAppState> {
   }
 
   String _cleanError(Object error) {
+    final wrapped = EngineApiException.wrap(error);
+    if (wrapped is EngineApiException) return wrapped.messageFA;
     final raw = error
         .toString()
         .replaceFirst('Exception: ', '')
@@ -663,6 +736,7 @@ class VpnController extends StateNotifier<MlzAppState> {
 
   @override
   void dispose() {
+    _connectGeneration++;
     _pollTimer?.cancel();
     _bridge.dispose();
     super.dispose();

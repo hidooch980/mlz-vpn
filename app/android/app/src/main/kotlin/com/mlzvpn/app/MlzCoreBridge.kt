@@ -181,6 +181,8 @@ object MlzCoreBridge {
 
     fun testIpHealth(): String = invoke("testIPHealth")
 
+    fun health(): String = invoke("health")
+
     fun runDiagnostics(): String = invoke("runDiagnostics")
 
     fun autoHealDiagnostics(): String = invoke("autoHealDiagnostics")

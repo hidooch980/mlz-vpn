@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
@@ -9,6 +8,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/vpn_models.dart';
 import 'engine_bridge.dart';
+import 'engine_errors.dart';
+import 'engine_http_client.dart';
 
 typedef _ShellExecuteWNative = IntPtr Function(
   IntPtr hwnd,
@@ -32,20 +33,36 @@ typedef _ShellExecuteWDart = int Function(
 /// - TUN mode triggers Windows UAC ("runas") ONLY on Connect and shuts down cleanly on Disconnect.
 class WindowsEngineBridge implements EngineBridge {
   Process? _unprivilegedProc;
-  int? _activePort;
-  String? _sessionToken;
+  EngineHttpClient? _api;
   bool _isElevatedSession = false;
+  Future<void>? _starting;
 
+  /// Single-flight wrapper: the status poll, a connect tap and the IP card can
+  /// all ask for the engine at once. Without this each call spawned its own
+  /// engine (and its own UAC prompt) and the losers were orphaned.
   Future<void> _ensureStarted(TunnelModeOption tunnelMode) async {
-    final wantsElevated = tunnelMode == TunnelModeOption.tun;
-    if (_activePort != null && _isElevatedSession == wantsElevated) {
+    while (_starting != null) {
       try {
-        await _request('GET', '/v1/status');
-        return;
-      } catch (_) {
-        await _shutdownCurrent();
-      }
+        await _starting;
+      } catch (_) {}
     }
+    final wantsElevated = tunnelMode == TunnelModeOption.tun;
+    if (_api != null && _isElevatedSession == wantsElevated) {
+      try {
+        await _api!.request('GET', '/v1/status');
+        return;
+      } catch (_) {}
+    }
+    final start = _start(wantsElevated);
+    _starting = start;
+    try {
+      await start;
+    } finally {
+      _starting = null;
+    }
+  }
+
+  Future<void> _start(bool wantsElevated) async {
     await _shutdownCurrent();
     // Give the previous engine a moment to release the single-instance lock.
     await Future<void>.delayed(const Duration(milliseconds: 350));
@@ -53,12 +70,19 @@ class WindowsEngineBridge implements EngineBridge {
     final port = await _allocateFreePort();
     final token = _generateToken();
     final exePath = _resolveEngineExecutable();
+    if (!File(exePath).existsSync()) {
+      throw const EngineApiException(
+        code: EngineApiException.codeUnreachable,
+        messageFA:
+            'فایل هستهٔ برنامه (mlz-engine.exe) پیدا نشد؛ برنامه را دوباره نصب کنید.',
+      );
+    }
     // The installed layout puts the rules next to the executable. Pass the
     // absolute path so a Start-menu shortcut does not depend on its working
     // directory.
     final rulesDir = p.join(File(exePath).parent.path, 'rules');
     final args =
-        '--mode=${tunnelMode.wireValue} --ipc-port=$port --token=$token --ruleset-dir="$rulesDir"';
+        '--mode=${wantsElevated ? 'tun' : 'proxy'} --ipc-port=$port --token=$token --ruleset-dir="$rulesDir"';
 
     if (wantsElevated) {
       _launchElevatedRunAs(exePath, args);
@@ -75,20 +99,33 @@ class WindowsEngineBridge implements EngineBridge {
       );
     }
 
-    _activePort = port;
-    _sessionToken = token;
+    final api = EngineHttpClient(port: port, token: token);
+    _api = api;
     _isElevatedSession = wantsElevated;
 
-    // Wait up to 8 seconds for mlz-engine IPC readiness.
-    for (var i = 0; i < 40; i++) {
+    // ShellExecuteW returns as soon as the UAC prompt is shown, so the elevated
+    // engine only starts after the user clicks "Yes". The old 8-second budget
+    // reported a failure while the prompt was still on screen.
+    final budget = wantsElevated
+        ? const Duration(seconds: 90)
+        : const Duration(seconds: 12);
+    final deadline = DateTime.now().add(budget);
+    while (DateTime.now().isBefore(deadline)) {
       try {
-        await _request('GET', '/v1/status');
+        await api.request('GET', '/v1/status',
+            timeout: const Duration(seconds: 2));
         return;
       } catch (_) {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
       }
     }
-    throw Exception('راه‌اندازی هسته ویندوز با تاخیر یا لغو مجوز مواجه شد.');
+    await _shutdownCurrent();
+    throw EngineApiException(
+      code: EngineApiException.codeUnreachable,
+      messageFA: wantsElevated
+          ? 'هستهٔ حالت TUN اجرا نشد؛ اگر پنجرهٔ مجوز ادمین (UAC) را رد کردید، دوباره تلاش کنید یا حالت پراکسی را انتخاب کنید.'
+          : 'هستهٔ برنامه اجرا نشد؛ برنامه را ببندید و دوباره باز کنید.',
+    );
   }
 
   void _launchElevatedRunAs(String exePath, String arguments) {
@@ -137,48 +174,35 @@ class WindowsEngineBridge implements EngineBridge {
   }
 
   Future<Map<String, dynamic>> _request(String method, String path,
-      [Map<String, dynamic>? body]) async {
-    if (_activePort == null) {
-      throw Exception('Engine is not running');
+      [Map<String, dynamic>? body]) {
+    final api = _api;
+    if (api == null) {
+      return Future.error(
+          EngineApiException.of(EngineApiException.codeUnreachable));
     }
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
-    try {
-      final uri = Uri.http('127.0.0.1:$_activePort', path);
-      final req = await client.openUrl(method, uri);
-      if (_sessionToken != null) {
-        req.headers
-            .set(HttpHeaders.authorizationHeader, 'Bearer $_sessionToken');
-      }
-      if (body != null) {
-        req.headers.contentType = ContentType.json;
-        req.write(jsonEncode(body));
-      }
-      final resp = await req.close();
-      final text = await utf8.decodeStream(resp);
-      final decoded = text.trim().isEmpty
-          ? <String, dynamic>{}
-          : jsonDecode(text) as Map<String, dynamic>;
-      if (resp.statusCode >= 400) {
-        throw Exception(
-            (decoded['error'] ?? 'HTTP ${resp.statusCode}').toString());
-      }
-      return decoded;
-    } finally {
-      client.close(force: true);
-    }
+    return api.request(method, path, body: body);
   }
 
   Future<void> _shutdownCurrent() async {
-    if (_activePort != null) {
+    final api = _api;
+    if (api != null) {
       try {
-        await _request('POST', '/v1/shutdown');
+        await api.request('POST', '/v1/shutdown');
       } catch (_) {}
+      api.close();
     }
     _unprivilegedProc?.kill();
     _unprivilegedProc = null;
-    _activePort = null;
-    _sessionToken = null;
+    _api = null;
     _isElevatedSession = false;
+  }
+
+  /// Liveness and build of the engine (`/v1/health` or mobile Health()).
+  /// Kept off the [EngineBridge] interface so existing test fakes still
+  /// compile.
+  Future<Map<String, dynamic>> health() async {
+    if (_api == null) return {'ok': false, 'state': 'disconnected'};
+    return _request('GET', '/v1/health');
   }
 
   @override
@@ -190,21 +214,29 @@ class WindowsEngineBridge implements EngineBridge {
     required bool killSwitch,
   }) async {
     await _ensureStarted(tunnelMode);
-    return _request('POST', '/v1/connect', {
-      'tunnel_mode': tunnelMode.wireValue,
-      'engine_mode': engineMode.wireValue,
-      'country': {
-        'auto': country.isAuto,
-        'code': country.isAuto ? '' : country.code
-      },
-      'battery_saver': batterySaver,
-      'kill_switch': killSwitch,
-    });
+    try {
+      return await _request('POST', '/v1/connect', {
+        'tunnel_mode': tunnelMode.wireValue,
+        'engine_mode': engineMode.wireValue,
+        'country': {
+          'auto': country.isAuto,
+          'code': country.isAuto ? '' : country.code
+        },
+        'battery_saver': batterySaver,
+        'kill_switch': killSwitch,
+      });
+    } on EngineApiException catch (e) {
+      // A connect cancelled by the user's disconnect is not a failure.
+      if (e.isAborted) {
+        return {...?e.status, 'state': 'disconnected', 'aborted': true};
+      }
+      rethrow;
+    }
   }
 
   @override
   Future<Map<String, dynamic>> disconnect() async {
-    if (_activePort == null) {
+    if (_api == null) {
       return {'state': 'disconnected'};
     }
     try {
@@ -220,13 +252,13 @@ class WindowsEngineBridge implements EngineBridge {
 
   @override
   Future<Map<String, dynamic>> getStatus() async {
-    if (_activePort == null) return {'state': 'disconnected'};
+    if (_api == null) return {'state': 'disconnected'};
     return _request('GET', '/v1/status');
   }
 
   @override
   Future<IpTestResultModel> testIpHealth() async {
-    if (_activePort == null) {
+    if (_api == null) {
       await _ensureStarted(TunnelModeOption.proxy);
     }
     final res = await _request('POST', '/v1/test-ip');
@@ -235,7 +267,7 @@ class WindowsEngineBridge implements EngineBridge {
 
   @override
   Future<DiagnosticsReportModel> runDiagnostics() async {
-    if (_activePort == null) {
+    if (_api == null) {
       await _ensureStarted(TunnelModeOption.proxy);
     }
     final res = await _request('POST', '/v1/diagnostics');
@@ -256,7 +288,7 @@ class WindowsEngineBridge implements EngineBridge {
   @override
   Future<LanShareModel> toggleLanShare(
       {required bool enabled, required bool usePin}) async {
-    if (_activePort == null) {
+    if (_api == null) {
       await _ensureStarted(TunnelModeOption.proxy);
     }
     final res = await _request(
@@ -266,7 +298,7 @@ class WindowsEngineBridge implements EngineBridge {
 
   @override
   Future<AppUpdateInfo?> checkUpdate() async {
-    if (_activePort == null) {
+    if (_api == null) {
       await _ensureStarted(TunnelModeOption.proxy);
     }
     final res = await _request('GET', '/v1/updates');
@@ -287,7 +319,7 @@ class WindowsEngineBridge implements EngineBridge {
 
   @override
   Future<void> downloadAndInstallUpdate(AppUpdateInfo info) async {
-    if (_activePort == null) {
+    if (_api == null) {
       await _ensureStarted(TunnelModeOption.proxy);
     }
     // The engine re-fetches and Ed25519-verifies the release manifest and

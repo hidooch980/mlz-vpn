@@ -32,4 +32,20 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  # Add Vazirmatn font assets under assets/fonts/ when building release binaries.
+  assets:
+    - assets/icon/logo_shield.png
+  # Vazirmatn v33.003 (SIL Open Font License 1.1, see assets/fonts/Vazirmatn-OFL.txt).
+  # Bundled so Persian renders the same on every Windows and Android device
+  # instead of falling back to whatever system font is installed.
+  fonts:
+    - family: Vazirmatn
+      fonts:
+        - asset: assets/fonts/Vazirmatn-Regular.ttf
+        - asset: assets/fonts/Vazirmatn-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Vazirmatn-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Vazirmatn-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Vazirmatn-ExtraBold.ttf
+          weight: 800
