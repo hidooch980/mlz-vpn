@@ -115,6 +115,7 @@ class HomeScreen extends ConsumerWidget {
             selectedMode: state.engineMode,
             onCountryChanged: ctrl.selectCountry,
             onModeChanged: ctrl.selectEngineMode,
+            onCountryPickerOpened: ctrl.refreshCountries,
           ),
 
           const SizedBox(height: 12),
