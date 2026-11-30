@@ -1,12 +1,19 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mlz_vpn/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets('MLZ VPN renders cleanly on desktop and mobile with 2 tabs and drawers', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
+    // No Kotlin side in widget tests: answer engine calls at once so the
+    // startup update check does not leave its 60 s bridge timeout pending.
+    const engine = MethodChannel('com.mlzvpn.app/engine');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(engine, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(engine, null));
 
     // Test Windows desktop layout (920x640)
     tester.view.physicalSize = const Size(920, 640);
