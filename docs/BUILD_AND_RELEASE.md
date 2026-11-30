@@ -50,6 +50,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows_inst
 
 > ویندوز برای ساخت پلاگین‌های Flutter به symlink نیاز دارد. اگر Developer Mode فعال نیست، یا آن را از `start ms-settings:developers` روشن کنید یا برای هر پلاگین در `app\windows\flutter\ephemeral\.plugin_symlinks` یک Junction بسازید. فایل `windows/CMakeLists.txt` نیز تعریف `_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS` را برای سازگاری `local_auth_windows` با MSVC جدید تنظیم می‌کند.
 
+> سایدکارهای اضطراری (`psiphon-tunnel-core.exe`، `tor.exe`، `lyrebird.exe`) را workflow انتشار با هش pin‌شده در `cores` قرار می‌دهد و هششان را با `-ldflags -X` داخل `mlz-engine.exe` می‌گذارد. در بیلد محلی بدون این ldflags، WARP کار می‌کند ولی سایفون و Tor اجرا نمی‌شوند. جزئیات در [مسیرهای اضطراری](./FALLBACK_TRANSPORTS.md).
+
 ## ساخت AAR و APK اندروید
 داده‌مسیر واقعی اندروید داخل AAR قرار دارد؛ بدون آن برنامه به‌صورت امن اتصال را رد می‌کند.
 ```powershell

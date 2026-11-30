@@ -32,6 +32,9 @@ type SingBoxBuildOptions struct {
 	AutoInterface    bool
 	Android          bool
 	TUNMTU           int
+	// WARP, when set, replaces the proxy outbound with a Cloudflare WARP
+	// WireGuard endpoint (emergency fallback when no feed server works).
+	WARP *WARPProfile
 }
 
 // tunAddresses are always dual-stack: with only an IPv4 address the desktop
@@ -105,15 +108,22 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 		inbounds = append(inbounds, lanInbound)
 	}
 
-	proxyOutbound, err := buildSingBoxOutbound(proxyTag, opts)
-	if err != nil {
-		return nil, err
+	outbounds := make([]map[string]any, 0, 2)
+	var endpoints []map[string]any
+	if opts.WARP != nil {
+		warp, err := buildWARPEndpoint(proxyTag, *opts.WARP)
+		if err != nil {
+			return nil, err
+		}
+		endpoints = append(endpoints, warp)
+	} else {
+		proxyOutbound, err := buildSingBoxOutbound(proxyTag, opts)
+		if err != nil {
+			return nil, err
+		}
+		outbounds = append(outbounds, proxyOutbound)
 	}
-
-	outbounds := []map[string]any{
-		proxyOutbound,
-		{"type": "direct", "tag": "direct", "domain_resolver": "dns-iran-direct"},
-	}
+	outbounds = append(outbounds, map[string]any{"type": "direct", "tag": "direct", "domain_resolver": "dns-iran-direct"})
 
 	available := availableRuleSets(opts.RuleSetDir)
 	ruleSets := make([]map[string]any, 0, 2)
@@ -172,6 +182,9 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 		"outbounds":    outbounds,
 		"route":        route,
 		"experimental": experimental,
+	}
+	if len(endpoints) > 0 {
+		cfg["endpoints"] = endpoints
 	}
 
 	return json.MarshalIndent(cfg, "", "  ")

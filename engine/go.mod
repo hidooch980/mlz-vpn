@@ -2,7 +2,12 @@ module github.com/mlz-vpn/mlz-vpn/engine
 
 go 1.25.5
 
-require github.com/sagernet/sing-box v1.14.4
+require (
+	github.com/metacubex/utls v1.8.7
+	github.com/sagernet/sing-box v1.14.4
+	golang.org/x/crypto v0.54.0
+	golang.org/x/net v0.57.0
+)
 
 require (
 	filippo.io/age v1.3.1 // indirect
@@ -53,7 +58,6 @@ require (
 	github.com/logrusorgru/aurora v2.0.3+incompatible // indirect
 	github.com/mdlayher/netlink v1.11.2 // indirect
 	github.com/mdlayher/socket v0.6.0 // indirect
-	github.com/metacubex/utls v1.8.7 // indirect
 	github.com/mholt/acmez/v3 v3.1.6 // indirect
 	github.com/miekg/dns v1.1.72 // indirect
 	github.com/pierrec/lz4/v4 v4.1.26 // indirect
@@ -93,10 +97,8 @@ require (
 	go.uber.org/zap/exp v0.3.0 // indirect
 	go4.org/mem v0.0.0-20240501181205-ae6ca9944745 // indirect
 	go4.org/netipx v0.0.0-20231129151722-fdeea329fbba // indirect
-	golang.org/x/crypto v0.54.0 // indirect
 	golang.org/x/exp v0.0.0-20260410095643-746e56fc9e2f // indirect
 	golang.org/x/mod v0.37.0 // indirect
-	golang.org/x/net v0.57.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/sync v0.22.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect

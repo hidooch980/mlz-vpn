@@ -33,6 +33,11 @@ class HomeScreen extends ConsumerWidget {
             ),
           ),
 
+          if (state.fallbackStatusFA != null) ...[
+            const SizedBox(height: 8),
+            FallbackStatusBanner(message: state.fallbackStatusFA!),
+          ],
+
           if (state.errorMessageFA != null) ...[
             const SizedBox(height: 8),
             SpatialGlassCard(
@@ -208,6 +213,36 @@ class _UpdateAnnouncement extends StatelessWidget {
                       Text(downloading ? 'در حال دانلود...' : 'دریافت و نصب'),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Simple Persian notice shown while an emergency fallback (WARP, Psiphon or
+/// Tor) is being tried or carries the connection.
+class FallbackStatusBanner extends StatelessWidget {
+  final String message;
+  const FallbackStatusBanner({super.key, required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).extension<MlzColors>()!;
+    return SpatialGlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      borderColorOverride: c.warning.withValues(alpha: 0.6),
+      child: Row(
+        children: [
+          Icon(Icons.shield_moon_outlined, size: 18, color: c.warning),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: c.warning, fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ),
         ],

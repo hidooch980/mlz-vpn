@@ -62,7 +62,7 @@ jobs:
         env:
           SINGBOX_BIN: /usr/local/bin/sing-box
           XRAY_BIN: /usr/local/bin/xray
-        run: go test -v ./pkg/cores ./pkg/orchestrator
+        run: go test -v ./pkg/cores ./pkg/orchestrator ./pkg/fallback
 
   flutter-app-test:
     runs-on: ubuntu-latest
