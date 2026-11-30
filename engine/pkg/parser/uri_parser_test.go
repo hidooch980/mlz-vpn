@@ -126,3 +126,37 @@ func TestParseSubscriptionFiltersInvalid(t *testing.T) {
 		t.Fatalf("expected 2 valid nodes, got %d", len(nodes))
 	}
 }
+
+func TestRegionFromName(t *testing.T) {
+	cases := map[string]string{
+		"🇩🇪 Germany 1":          "DE",
+		"fast 🇺🇸 24@channel":    "US",
+		"🇬🇧🇫🇷 multi":            "GB",
+		"no flag here":          "",
+		"":                      "",
+		"🇩 lone indicator":      "",
+		"Telegram @x 🎃 pumpkin": "",
+	}
+	for name, want := range cases {
+		if got := RegionFromName(name); got != want {
+			t.Errorf("RegionFromName(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestParseURIFillsRegionFromFlag(t *testing.T) {
+	n, err := ParseURI("hysteria2://pw@nl.example.com:443?sni=a#%F0%9F%87%B3%F0%9F%87%B1%20NL-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Region != "NL" {
+		t.Fatalf("expected region NL from flag emoji, got %q (name %q)", n.Region, n.Name)
+	}
+	n, err = ParseURI("hysteria2://pw@x.example.com:443#plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Region != "" {
+		t.Fatalf("expected empty region without a flag, got %q", n.Region)
+	}
+}

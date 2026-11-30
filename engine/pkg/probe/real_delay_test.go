@@ -48,6 +48,12 @@ func TestRankNodes(t *testing.T) {
 	if len(deOnly) != 2 {
 		t.Fatalf("expected 2 DE nodes, got %d", len(deOnly))
 	}
+
+	// A manual country with no matching node must not leave zero candidates.
+	fallback := RankNodes(context.Background(), nodes, model.EngineModeAuto, model.CountryPreference{Auto: false, Code: "JP"}, dialer)
+	if len(fallback) != 3 {
+		t.Fatalf("expected unmatched country to fall back to all 3 healthy nodes, got %d", len(fallback))
+	}
 }
 
 func TestCountryNameFA(t *testing.T) {

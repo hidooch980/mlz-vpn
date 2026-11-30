@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -34,11 +35,18 @@ func TestCoreProcessOutlivesStartContext(t *testing.T) {
 }
 
 func TestDesktopRunnerMissingBinaryReportsClearError(t *testing.T) {
+	// Keep the test hermetic: CI installs a real sing-box into /usr/local/bin,
+	// which the runner would otherwise find through the PATH fallback.
+	t.Setenv("PATH", "")
 	tmp := t.TempDir()
 	runner := NewDesktopRunner(tmp, filepath.Join(tmp, "cfg"))
+	t.Cleanup(func() { _ = runner.StopSingBox() })
 	err := runner.StartSingBox(context.Background(), []byte(`{}`))
 	if err == nil {
 		t.Fatal("expected clear missing-binary error when sing-box executable is absent")
+	}
+	if !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("expected a missing-binary error, got %v", err)
 	}
 
 	// Verify config file was safely persisted with restricted permissions before binary lookup.

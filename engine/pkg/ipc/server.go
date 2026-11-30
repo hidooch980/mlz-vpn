@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -170,7 +171,16 @@ func (s *Server) handleAutoHealDiagnostics(w http.ResponseWriter, r *http.Reques
 		TunnelMode model.TunnelMode `json:"tunnel_mode"`
 	}
 	if r.Body != nil {
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		// The body is optional (an empty or malformed body keeps the default
+		// tunnel mode), but it is still bounded like every other JSON endpoint.
+		r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+		}
 	}
 	report := s.orch.AutoHealDiagnostics(r.Context(), req.TunnelMode)
 	writeJSON(w, http.StatusOK, report)
@@ -262,8 +272,11 @@ func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// maxJSONBodyBytes bounds every IPC request body.
+const maxJSONBodyBytes = 1 << 20
+
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(dst); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

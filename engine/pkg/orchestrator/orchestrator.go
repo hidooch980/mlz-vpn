@@ -147,6 +147,9 @@ func withFeedState(cfg Config) subscription.FeedSourceConfig {
 	if feed.StatePath == "" && cfg.CacheDir != "" {
 		feed.StatePath = filepath.Join(cfg.CacheDir, "feed.sequence")
 	}
+	if feed.CachePath == "" && cfg.CacheDir != "" {
+		feed.CachePath = filepath.Join(cfg.CacheDir, "feed.v1.cache.json")
+	}
 	return feed
 }
 

@@ -27,3 +27,14 @@ func TestBuildAndSignFeedRoundtrip(t *testing.T) {
 		t.Fatalf("VerifyFeedSignature failed on generated feed: %v", err)
 	}
 }
+
+func TestBuildAndSignFeedFillsRegionFromFlag(t *testing.T) {
+	nodes := parser.ParseSubscriptionText("hysteria2://pw@de.example.com:443#%F0%9F%87%A9%F0%9F%87%AA%20DE-1\nhysteria2://pw@x.example.com:443#no-flag")
+	payload := BuildAndSignFeed(nodes, nil, time.Now())
+	if len(payload.Nodes) != 2 {
+		t.Fatalf("expected 2 feed nodes, got %d", len(payload.Nodes))
+	}
+	if payload.Nodes[0].Region != "DE" || payload.Nodes[1].Region != "" {
+		t.Fatalf("unexpected regions: %q, %q", payload.Nodes[0].Region, payload.Nodes[1].Region)
+	}
+}

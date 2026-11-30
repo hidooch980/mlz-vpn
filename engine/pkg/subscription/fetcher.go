@@ -27,7 +27,17 @@ type FeedSourceConfig struct {
 	EmbeddedSeeds   []model.FeedNode
 	// StatePath persists the last accepted signed sequence across restarts.
 	StatePath string
+	// CachePath persists the raw bytes of the last verified feed so a restart
+	// (or an offline launch) can reuse it instead of the tiny emergency seeds.
+	// The cached copy is re-verified against the pinned key on load.
+	CachePath string
 }
+
+// MaxCachedFeedAge bounds how old an on-disk cached feed may be (measured from
+// its signed generated_at) and still be loaded after a restart. It is longer
+// than the online freshness window because the cache is only a fallback until
+// the next successful sync, and every node is still filtered by Real Delay.
+const MaxCachedFeedAge = 72 * time.Hour
 
 // Fetcher maintains cached verified nodes and refreshes every 5 minutes (15 min in battery saver).
 type Fetcher struct {
@@ -35,7 +45,12 @@ type Fetcher struct {
 	cfg          FeedSourceConfig
 	lastETag     string
 	lastSequence int64
-	lastFetched  time.Time
+	// lastFetched is the last time a signed feed was successfully verified
+	// (new or unchanged). It is what the UI shows as "last sync".
+	lastFetched time.Time
+	// lastAttempt is the last time any sync was attempted. Scheduling uses it
+	// so a failing mirror is retried on the refresh interval, not every tick.
+	lastAttempt  time.Time
 	cachedFeed   *model.FeedPayload
 	cachedNodes  []model.Node
 	activeClient *http.Client
@@ -54,7 +69,47 @@ func NewFetcher(cfg FeedSourceConfig) *Fetcher {
 			}
 		}
 	}
+	f.loadCachedFeed(time.Now())
 	return f
+}
+
+// loadCachedFeed restores the last verified feed from CachePath. A cached feed
+// is only used when its signature still verifies, it is not older than
+// MaxCachedFeedAge, it is not from the future, and its sequence is not below
+// the persisted rollback floor.
+func (f *Fetcher) loadCachedFeed(now time.Time) {
+	if f.cfg.CachePath == "" {
+		return
+	}
+	raw, err := os.ReadFile(f.cfg.CachePath)
+	if err != nil {
+		return
+	}
+	var payload model.FeedPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return
+	}
+	if err := VerifyFeedSignature(f.cfg.PublicKeyBase64, &payload); err != nil {
+		return
+	}
+	if payload.GeneratedAt.IsZero() || payload.GeneratedAt.After(now.Add(FeedFutureSkew)) {
+		return
+	}
+	if now.Sub(payload.GeneratedAt) > MaxCachedFeedAge {
+		return
+	}
+	if f.lastSequence > 0 && payload.Sequence < f.lastSequence {
+		return
+	}
+	nodes := convertFeedNodes(payload.Nodes)
+	if len(nodes) == 0 {
+		return
+	}
+	f.cachedFeed = &payload
+	f.cachedNodes = nodes
+	if payload.Sequence > f.lastSequence {
+		f.lastSequence = payload.Sequence
+	}
 }
 
 // CachedNodes returns currently verified nodes (or embedded seeds before first online sync).
@@ -71,14 +126,20 @@ func (f *Fetcher) CachedNodes() ([]model.Node, time.Time) {
 
 // SyncIfDue refreshes the signed feed when the 5-minute (or 15-minute battery) window elapses.
 // localHTTPProxyPort > 0 routes the fetch through the active tunnel; 0 falls back to direct mirrors.
+//
+// A verified feed whose sequence equals the one already held is "not modified":
+// it returns (false, nil) and refreshes the last-sync time. Only a strictly
+// lower sequence is treated as a rollback.
 func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, localHTTPProxyPort int) (updated bool, err error) {
-	f.mu.RLock()
-	last := f.lastFetched
-	f.mu.RUnlock()
-
-	if !force && !ShouldRefresh(last, time.Now(), batterySaver) {
+	now := time.Now()
+	f.mu.Lock()
+	last := f.lastAttempt
+	if !force && !ShouldRefresh(last, now, batterySaver) {
+		f.mu.Unlock()
 		return false, nil
 	}
+	f.lastAttempt = now
+	f.mu.Unlock()
 
 	client := f.clientForPort(localHTTPProxyPort)
 	var lastErr error
@@ -125,6 +186,21 @@ func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, 
 			continue
 		}
 
+		f.mu.Lock()
+		if f.lastSequence > 0 && payload.Sequence < f.lastSequence {
+			f.mu.Unlock()
+			lastErr = fmt.Errorf("%w: got %d, have %d", ErrFeedRollback, payload.Sequence, f.lastSequence)
+			continue
+		}
+		if payload.Sequence == f.lastSequence && len(f.cachedNodes) > 0 {
+			// Not modified: the same signed feed we already hold.
+			f.lastFetched = time.Now()
+			f.lastETag = newETag
+			f.mu.Unlock()
+			return false, nil
+		}
+		f.mu.Unlock()
+
 		nodes := convertFeedNodes(payload.Nodes)
 		if len(nodes) == 0 {
 			lastErr = errors.New("verified feed contained 0 valid nodes")
@@ -132,25 +208,35 @@ func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, 
 		}
 
 		f.mu.Lock()
-		if f.lastSequence > 0 && payload.Sequence <= f.lastSequence {
-			f.mu.Unlock()
-			lastErr = fmt.Errorf("%w: got %d, have %d", ErrFeedRollback, payload.Sequence, f.lastSequence)
-			continue
-		}
 		f.cachedFeed = &payload
 		f.cachedNodes = nodes
 		f.lastETag = newETag
 		f.lastSequence = payload.Sequence
 		f.lastFetched = time.Now()
 		statePath := f.cfg.StatePath
+		cachePath := f.cfg.CachePath
 		f.mu.Unlock()
 		if statePath != "" {
 			_ = writeSequence(statePath, payload.Sequence)
+		}
+		if cachePath != "" {
+			_ = writeFileAtomic(cachePath, body)
 		}
 		return true, nil
 	}
 
 	return false, lastErr
+}
+
+func writeFileAtomic(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func writeSequence(path string, seq int64) error {

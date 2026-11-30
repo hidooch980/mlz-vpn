@@ -48,7 +48,35 @@ func ParseSubscriptionText(raw string) []model.Node {
 }
 
 // ParseURI normalizes a single proxy URI (vless, vmess, trojan, ss, hysteria2, tuic, ssconf).
+// When the URI carries a flag emoji in its display name (e.g. "🇩🇪 Germany"),
+// Region is filled with the matching ISO 3166-1 alpha-2 code.
 func ParseURI(rawURI string) (model.Node, error) {
+	node, err := parseURI(rawURI)
+	if err != nil {
+		return node, err
+	}
+	if node.Region == "" {
+		node.Region = RegionFromName(node.Name)
+	}
+	return node, nil
+}
+
+// RegionFromName returns the ISO 3166-1 alpha-2 country code of the first flag
+// emoji (a pair of Unicode regional indicator symbols) found in name, or "".
+// It is an offline, dependency-free hint; names without a flag stay "".
+func RegionFromName(name string) string {
+	const base = 0x1F1E6 // REGIONAL INDICATOR SYMBOL LETTER A
+	isRI := func(r rune) bool { return r >= base && r <= base+25 }
+	runes := []rune(name)
+	for i := 0; i+1 < len(runes); i++ {
+		if isRI(runes[i]) && isRI(runes[i+1]) {
+			return string([]rune{'A' + runes[i] - base, 'A' + runes[i+1] - base})
+		}
+	}
+	return ""
+}
+
+func parseURI(rawURI string) (model.Node, error) {
 	rawURI = strings.TrimSpace(rawURI)
 	if strings.HasPrefix(strings.ToLower(rawURI), "vmess://") {
 		return parseVMess(rawURI)

@@ -84,3 +84,17 @@ func TestIPCAuthAndEndpoints(t *testing.T) {
 		t.Fatalf("expected downloaded update file on disk: %v", err)
 	}
 }
+
+func TestAutoHealRejectsOversizedBody(t *testing.T) {
+	orch := orchestrator.New(orchestrator.Config{CacheDir: t.TempDir()}, noopRunner{})
+	srv := NewServer(orch, "secret-token-123", nil)
+	big := bytes.Repeat([]byte(" "), maxJSONBodyBytes+10)
+	big = append(append([]byte(`{"tunnel_mode":"proxy"`), big...), '}')
+	req := httptest.NewRequest(http.MethodPost, "/v1/diagnostics/heal", bytes.NewReader(big))
+	req.Header.Set("Authorization", "Bearer secret-token-123")
+	rec := httptest.NewRecorder()
+	srv.httpServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 for oversized heal body, got %d", rec.Code)
+	}
+}

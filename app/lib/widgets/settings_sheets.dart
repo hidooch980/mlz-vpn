@@ -218,7 +218,7 @@ void openChangelogSheet(
                                     .join('\n')
                                 : '• هسته ترکیبی sing-box + Xray-core + پکیج کامل سایدکارها\n'
                                     '• تست Real Delay واقعی و مسیریابی مستقیم سایت‌های .ir\n'
-                                    '• به‌روزرسانی خودکار ۵ دقیقه‌ای با تایید امضای Ed25519',
+                                    '• بررسی خودکار فید هر ۵ دقیقه با تایید امضای Ed25519',
                             style: TextStyle(
                                 color: c.textMuted, fontSize: 12, height: 1.7),
                           ),

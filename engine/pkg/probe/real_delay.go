@@ -130,12 +130,30 @@ func RankNodes(ctx context.Context, nodes []model.Node, mode model.EngineMode, c
 	return healthy
 }
 
+// filterCandidates applies the engine-mode filter and the manual country
+// preference. Most public feed entries carry no region, so a manual country
+// that matches no candidate falls back to every candidate (Auto behaviour)
+// instead of leaving zero servers and failing the connection.
 func filterCandidates(nodes []model.Node, mode model.EngineMode, country model.CountryPreference) []model.Node {
+	byMode := filterByEngineMode(nodes, mode)
+	if country.Auto || country.Code == "" {
+		return byMode
+	}
+	byCountry := make([]model.Node, 0, len(byMode))
+	for _, n := range byMode {
+		if strings.EqualFold(n.Region, country.Code) {
+			byCountry = append(byCountry, n)
+		}
+	}
+	if len(byCountry) == 0 {
+		return byMode
+	}
+	return byCountry
+}
+
+func filterByEngineMode(nodes []model.Node, mode model.EngineMode) []model.Node {
 	filtered := make([]model.Node, 0, len(nodes))
 	for _, n := range nodes {
-		if !country.Auto && country.Code != "" && !strings.EqualFold(n.Region, country.Code) {
-			continue
-		}
 		if mode == model.EngineModeXrayAntiDPI && n.Engine != model.CoreXray {
 			if n.Protocol != "vless" && n.Protocol != "trojan" {
 				continue
