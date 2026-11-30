@@ -139,7 +139,8 @@ func parseStandardURL(u *url.URL, scheme, rawURI string) (model.Node, error) {
 	params := make(map[string]string)
 	for k, v := range u.Query() {
 		if len(v) > 0 {
-			params[k] = strings.ToLower(strings.TrimSpace(v[0]))
+			key := strings.ToLower(strings.TrimSpace(k))
+			params[key] = normalizeParamValue(key, v[0])
 		}
 	}
 
@@ -397,4 +398,25 @@ func fallbackName(primary, alt string) string {
 		return s
 	}
 	return alt
+}
+
+// caseInsensitiveParams lists query keys whose values are enumerations, so
+// they are lowercased for stable comparisons. Every other value (Reality
+// public keys, short IDs, paths, hosts, service names, passwords) is
+// case-sensitive and must be preserved byte-for-byte: lowercasing a Reality
+// "pbk" silently breaks the handshake.
+var caseInsensitiveParams = map[string]bool{
+	"security": true, "type": true, "net": true, "headertype": true,
+	"fp": true, "fingerprint": true, "flow": true, "encryption": true,
+	"mode": true, "insecure": true, "allowinsecure": true, "allow_insecure": true,
+	"skip-cert-verify": true, "congestion_control": true, "udp_relay_mode": true,
+	"obfs": true, "alpn": true, "tls": true,
+}
+
+func normalizeParamValue(key, value string) string {
+	value = strings.TrimSpace(value)
+	if caseInsensitiveParams[key] {
+		return strings.ToLower(value)
+	}
+	return value
 }

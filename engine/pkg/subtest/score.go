@@ -1,0 +1,157 @@
+package subtest
+
+import (
+	"math"
+	"sort"
+	"strings"
+)
+
+// ProtocolBonus rewards transports that survive Iranian DPI best, in the
+// same order the app's in-Iran ranking prefers them (PR #4 / #5): Reality and
+// XHTTP first, then TLS WebSocket/gRPC/HTTPUpgrade that can sit behind a CDN,
+// then QUIC transports that die first when UDP is throttled.
+func ProtocolBonus(transport string) float64 {
+	switch transport {
+	case "xhttp-reality":
+		return 0.22
+	case "reality":
+		return 0.20
+	case "xhttp":
+		return 0.18
+	case "ws-tls", "grpc-tls", "httpupgrade-tls":
+		return 0.14
+	case "hysteria2":
+		return 0.10
+	case "tuic":
+		return 0.08
+	case "tcp-tls":
+		return 0.06
+	case "ws", "grpc", "httpupgrade":
+		return 0.03
+	case "shadowsocks":
+		return 0.02
+	default:
+		return 0
+	}
+}
+
+// Score combines latency, stability (successful attempts), throughput and
+// the protocol bonus into roughly 0..1.
+func Score(r Result) float64 {
+	if r.Attempts <= 0 || r.Successes <= 0 {
+		return 0
+	}
+	latency := clamp01(1 - float64(r.DelayMS-50)/1450)
+	stability := float64(r.Successes) / float64(r.Attempts)
+	// log scale: 64 KiB/s ~ 0.25, 512 KiB/s ~ 0.75, >=1.5 MiB/s = 1.
+	throughput := 0.0
+	if r.ThroughputKBps > 0 {
+		throughput = clamp01(math.Log2(r.ThroughputKBps/16) / 6.6)
+	}
+	return round3(0.40*latency + 0.25*stability + 0.15*throughput + ProtocolBonus(r.Transport))
+}
+
+// PreferredCountries come first in the feed, in this order; every other
+// country found follows, ordered by how many servers passed.
+var PreferredCountries = []string{"DE", "NL", "FI", "FR", "GB", "US", "TR", "AE", "SE", "CA", "SG", "JP"}
+
+// ExcludedCountries are exits that defeat the purpose (an Iranian exit is
+// still behind the national filter).
+var ExcludedCountries = map[string]bool{"IR": true}
+
+// MaxPerExitIP limits how many entries may share one exit IP in a country so
+// one box reposted on many ports cannot fill the list.
+const MaxPerExitIP = 2
+
+// SelectPerCountry keeps the best perCountry passing results per exit
+// country. It first takes the best server of each transport family present
+// (Reality, XHTTP, CDN, UDP, other), then fills by score. Output is grouped by
+// country in feed order, best first inside each country.
+func SelectPerCountry(results []Result, perCountry int) []Result {
+	byCountry := map[string][]Result{}
+	for _, r := range results {
+		if !r.OK || r.Country == "" || ExcludedCountries[r.Country] {
+			continue
+		}
+		byCountry[r.Country] = append(byCountry[r.Country], r)
+	}
+	var out []Result
+	for _, cc := range CountryOrder(byCountry) {
+		out = append(out, pickDiverse(byCountry[cc], perCountry)...)
+	}
+	return out
+}
+
+// CountryOrder returns preferred countries present first, then the rest by
+// descending count, then code.
+func CountryOrder(byCountry map[string][]Result) []string {
+	rank := map[string]int{}
+	for i, c := range PreferredCountries {
+		rank[c] = i
+	}
+	codes := make([]string, 0, len(byCountry))
+	for c := range byCountry {
+		codes = append(codes, c)
+	}
+	sort.Slice(codes, func(i, j int) bool {
+		ri, iok := rank[codes[i]]
+		rj, jok := rank[codes[j]]
+		switch {
+		case iok && jok:
+			return ri < rj
+		case iok != jok:
+			return iok
+		case len(byCountry[codes[i]]) != len(byCountry[codes[j]]):
+			return len(byCountry[codes[i]]) > len(byCountry[codes[j]])
+		default:
+			return codes[i] < codes[j]
+		}
+	})
+	return codes
+}
+
+func pickDiverse(rs []Result, limit int) []Result {
+	sort.SliceStable(rs, func(i, j int) bool {
+		if rs[i].Score != rs[j].Score {
+			return rs[i].Score > rs[j].Score
+		}
+		return rs[i].Endpoint < rs[j].Endpoint
+	})
+	picked := make([]Result, 0, limit)
+	used := make([]bool, len(rs))
+	perIP := map[string]int{}
+	take := func(i int) bool {
+		if used[i] || len(picked) >= limit || (rs[i].ExitIP != "" && perIP[rs[i].ExitIP] >= MaxPerExitIP) {
+			return false
+		}
+		used[i] = true
+		perIP[rs[i].ExitIP]++
+		picked = append(picked, rs[i])
+		return true
+	}
+	seenFamily := map[string]bool{}
+	for i := range rs {
+		f := Family(rs[i].Transport)
+		if !seenFamily[f] && take(i) {
+			seenFamily[f] = true
+		}
+	}
+	for i := range rs {
+		take(i)
+	}
+	sort.SliceStable(picked, func(i, j int) bool { return picked[i].Score > picked[j].Score })
+	return picked
+}
+
+// FlagEmoji renders an ISO 3166-1 alpha-2 code as a flag emoji.
+func FlagEmoji(cc string) string {
+	cc = strings.ToUpper(cc)
+	if len(cc) != 2 || cc[0] < 'A' || cc[0] > 'Z' || cc[1] < 'A' || cc[1] > 'Z' {
+		return ""
+	}
+	return string([]rune{rune(cc[0]-'A') + 0x1F1E6, rune(cc[1]-'A') + 0x1F1E6})
+}
+
+func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
+
+func round3(v float64) float64 { return math.Round(v*1000) / 1000 }

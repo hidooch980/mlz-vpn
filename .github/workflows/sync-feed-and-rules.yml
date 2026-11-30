@@ -1,12 +1,26 @@
-# Scheduled every 5 minutes, but GitHub runs scheduled workflows best-effort;
-# observed gaps between runs are often several hours. This workflow only
-# regenerates the signed feed; Iran rule-sets are pinned in release.yml.
-name: Sync Signed Feed
+# GitHub runs scheduled workflows best-effort; observed gaps between runs are
+# often longer than the cron interval. Iran rule-sets are pinned in release.yml.
+name: Sync Signed Feed (tested strong subscriptions)
 
+# Two schedules share one job:
+#   - every 5 minutes  (quick): re-test the servers already in the feed with the
+#     10 s per-server budget, drop dead ones, re-sign (the feed TTL is 5 min).
+#   - every 3 hours    (full):  collect the public GitHub subscriptions, test
+#     every candidate end to end, keep the best per exit country, re-sign.
+# Both use the existing MLZ_FEED_PRIVKEY secret exactly as before; nothing
+# else is read from secrets.
 on:
   schedule:
     - cron: '*/5 * * * *'
+    - cron: '17 */3 * * *'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'full = collect + test all sources, quick = re-test current feed'
+        required: true
+        default: full
+        type: choice
+        options: [ full, quick ]
 
 permissions:
   contents: write
@@ -15,22 +29,81 @@ concurrency:
   group: signed-feed-sync
   cancel-in-progress: false
 
+env:
+  SING_BOX_VERSION: '1.14.4'
+  SING_BOX_LINUX_SHA256: '699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968'
+  XRAY_VERSION: 'v26.11.9'
+  XRAY_LINUX_SHA256: 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82'
+
 jobs:
   update-feed:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.25.x'
+          cache-dependency-path: |
+            engine/go.sum
+            feeds/go.mod
 
-      - name: Generate Signed feed.v1.json
+      - name: Pick mode
+        id: mode
+        run: |
+          mode=quick
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            mode="${{ inputs.mode }}"
+          elif [ "${{ github.event.schedule }}" = "17 */3 * * *" ]; then
+            mode=full
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Feed sync mode: $mode"
+
+      - name: Cache pinned test cores
+        id: cores-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.mlz-cores
+          key: cores-${{ env.SING_BOX_VERSION }}-${{ env.XRAY_VERSION }}-${{ env.SING_BOX_LINUX_SHA256 }}-${{ env.XRAY_LINUX_SHA256 }}
+
+      - name: Download pinned sing-box and Xray (checksum-verified)
+        if: steps.cores-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.mlz-cores
+          curl -fsSL -o /tmp/sb.tgz "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-amd64.tar.gz"
+          echo "${SING_BOX_LINUX_SHA256}  /tmp/sb.tgz" | sha256sum -c -
+          tar -xzf /tmp/sb.tgz -C /tmp
+          install -m 0755 "/tmp/sing-box-${SING_BOX_VERSION}-linux-amd64/sing-box" ~/.mlz-cores/sing-box
+          curl -fsSL -o /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-64.zip"
+          echo "${XRAY_LINUX_SHA256}  /tmp/xray.zip" | sha256sum -c -
+          unzip -q -o /tmp/xray.zip xray -d /tmp/xray
+          install -m 0755 /tmp/xray/xray ~/.mlz-cores/xray
+
+      - name: Test servers and generate signed feed.v1.json
         working-directory: feeds
         env:
           MLZ_FEED_PRIVKEY: ${{ secrets.MLZ_FEED_PRIVKEY }}
         run: |
-          SOURCES="https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt,https://raw.githubusercontent.com/yebekhe/TVC/main/subscriptions/xray/normal/mix"
-          go run ./cmd/feedgen/main.go -sources "$SOURCES" -out ./feed.v1.json
+          set -euo pipefail
+          ulimit -n 65536 || true
+          export SINGBOX_BIN="$HOME/.mlz-cores/sing-box" XRAY_BIN="$HOME/.mlz-cores/xray"
+          common="-test -seed-feed ./feed.v1.json -per-country 8 -budget 10s -report $RUNNER_TEMP/feed-report.json -out ./feed.v1.json"
+          if [ "${{ steps.mode.outputs.mode }}" = "full" ]; then
+            go run ./cmd/feedgen $common -default-sources -max-candidates 6000 -min-nodes 10 | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            go run ./cmd/feedgen $common -min-nodes 10 -fallback-seed | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload run report
+        if: always() && steps.mode.outputs.mode == 'full'
+        uses: actions/upload-artifact@v4
+        with:
+          name: feed-report
+          path: ${{ runner.temp }}/feed-report.json
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Commit & Push Updated Feed
         run: |
@@ -38,6 +111,7 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add feeds/feed.v1.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore(feed): sync signed feed"
+            git commit -m "chore(feed): sync tested signed feed (${{ steps.mode.outputs.mode }})"
+            git pull --rebase -X theirs origin main || { git rebase --abort; exit 1; }
             git push
           fi

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/probe"
 )
 
 // DesktopRunner manages real sing-box and xray subprocesses on Windows/Desktop,
@@ -294,7 +295,9 @@ readyLoop:
 	delays := make(map[string]int)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 6)
+	// Probe in parallel so the feed-update re-test of a whole batch fits in
+	// one probe.ServerTestBudget instead of queueing six at a time.
+	sem := make(chan struct{}, max(6, probe.FeedRetestConcurrency))
 	for i, node := range nodes {
 		tag := tags[i]
 		if tag == "" || node.ID == "" {

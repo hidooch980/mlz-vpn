@@ -172,6 +172,22 @@ object MlzCoreBridge {
             "{}"
         }
     }
+    /** Best effort: older cores without setPowerState simply keep 10 s checks. */
+    fun setPowerState(screenOn: Boolean, powerSave: Boolean): Boolean {
+        if (!initialized) return false
+        return try {
+            val method = mobileClass().getMethod(
+                "setPowerState",
+                Boolean::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType
+            )
+            val raw = method.invoke(null, screenOn, powerSave) as? String ?: return false
+            raw.contains("\"ok\":true")
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun connect(engineMode: String, countryCode: String, batterySaver: Boolean): String =
         invoke("connect", engineMode, countryCode, batterySaver)
 

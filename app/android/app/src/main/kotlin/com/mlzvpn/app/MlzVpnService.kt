@@ -4,7 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -12,6 +15,7 @@ import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 
@@ -53,6 +57,7 @@ class MlzVpnService : VpnService() {
     @Volatile
     private var stopRequested = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var powerReceiver: BroadcastReceiver? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -209,7 +214,55 @@ class MlzVpnService : VpnService() {
         stopSelf()
     }
 
+    /**
+     * Forwards screen on/off and battery-saver changes to the engine so the
+     * 10-second connected-server health check backs off while the screen is
+     * off or battery saver is on.
+     */
+    private fun startPowerMonitor() {
+        if (powerReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                pushPowerState()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(receiver, filter)
+            }
+            powerReceiver = receiver
+        } catch (_: Throwable) {
+            powerReceiver = null
+        }
+        pushPowerState()
+    }
+
+    private fun pushPowerState() {
+        try {
+            val pm = getSystemService(PowerManager::class.java)
+            MlzCoreBridge.setPowerState(pm.isInteractive, pm.isPowerSaveMode)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun stopPowerMonitor() {
+        val receiver = powerReceiver ?: return
+        powerReceiver = null
+        try {
+            unregisterReceiver(receiver)
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun startNetworkMonitor() {
+        startPowerMonitor()
         if (networkCallback != null) return
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -237,6 +290,7 @@ class MlzVpnService : VpnService() {
     }
 
     private fun stopNetworkMonitor() {
+        stopPowerMonitor()
         val callback = networkCallback ?: return
         networkCallback = null
         try {

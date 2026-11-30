@@ -154,6 +154,7 @@ type Orchestrator struct {
 
 	res   resilienceState // resilience hook: shutdown-mode state (resilience.go)
 	guard connectGuard
+	live  *liveness
 }
 
 // New constructs an Orchestrator with defaults and embedded dependencies.
@@ -185,6 +186,7 @@ func New(cfg Config, runner CoreRunner) *Orchestrator {
 		engineMode: model.EngineModeAuto,
 		country:    model.CountryPreference{Auto: true},
 		activeCore: model.CoreSingBox,
+		live:       newLiveness(),
 		lanInfo: lan.ShareInfo{
 			Enabled:      false,
 			PrimaryIP:    ip,
@@ -343,7 +345,13 @@ func (o *Orchestrator) SyncFeed(ctx context.Context, force bool) (bool, error) {
 	}
 	o.mu.RUnlock()
 
-	return o.fetcher.SyncIfDue(ctx, force, battery, proxyPort)
+	updated, err := o.fetcher.SyncIfDue(ctx, force, battery, proxyPort)
+	if updated {
+		// Re-test new servers before auto-connect can pick them.
+		nodes, _ := o.fetcher.CachedNodes()
+		go o.RetestNewNodes(ctx, nodes)
+	}
+	return updated, err
 }
 
 // connect selects the optimal node using Real Delay, starts Xray/Sidecars if needed,
@@ -354,6 +362,7 @@ func (o *Orchestrator) SyncFeed(ctx context.Context, force bool) (bool, error) {
 // Callers go through Connect (connect_guard.go), which serializes attempts and
 // lets Disconnect cancel one in flight.
 func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
+	o.stopHealthMonitor()
 	// A new connection replaces any watchdog or kill-switch lockdown. Server
 	// probing needs the network, so the lockdown is lifted for the attempt.
 	o.ksMu.Lock()
@@ -402,6 +411,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	// Refresh cached feed opportunistically if stale, falling back to seeds cleanly.
 	_, _ = o.fetcher.SyncIfDue(ctx, false, req.BatterySaver, 0)
 	nodes, _ := o.fetcher.CachedNodes()
+	nodes = o.live.filterDead(nodes)
 	if len(nodes) == 0 {
 		return nil, "هیچ سروری در مخزن آفلاین و فید پیدا نشد؛ اتصال اینترنت را بررسی کنید.", errors.New("no candidate nodes")
 	}
@@ -579,6 +589,9 @@ func (o *Orchestrator) finishConnect(ctx context.Context, req ConnectRequest, no
 		go o.streamClashTelemetry(telCtx, clashPort, secret)
 	}
 	o.armKillSwitch()
+	if node != nil && (o.live.check != nil || (!o.cfg.DisableHealthCheck && clashPort > 0)) {
+		o.startHealthMonitor(req, *node)
+	}
 	return nil
 }
 
@@ -850,6 +863,7 @@ func (o *Orchestrator) launchSingBox(ctx context.Context, req ConnectRequest, op
 
 // Disconnect cleanly tears down cores, temporary Windows firewall rules, and system proxy.
 func (o *Orchestrator) Disconnect() error {
+	o.stopHealthMonitor()
 	o.resilienceOnUserDisconnect() // resilience hook: stop automatic reconnects
 	o.ksMu.Lock()
 	defer o.ksMu.Unlock()

@@ -24,8 +24,8 @@ import (
 
 // version and buildNumber are overridden at build time with -ldflags -X.
 var (
-	version     = "1.0.10"
-	buildNumber = "110"
+	version     = "1.0.11"
+	buildNumber = "111"
 
 	// MLZ release signing public key (same Ed25519 identity as the signed feed).
 	updatePublicKey = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
