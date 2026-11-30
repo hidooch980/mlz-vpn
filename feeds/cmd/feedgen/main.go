@@ -31,12 +31,17 @@ type canonicalFeed struct {
 func BuildAndSignFeed(nodes []model.Node, privKey ed25519.PrivateKey, now time.Time) model.FeedPayload {
 	feedNodes := make([]model.FeedNode, 0, len(nodes))
 	for i, n := range nodes {
+		weight := n.Weight
+		if weight <= 0 || weight > 1 {
+			weight = 0.85
+		}
 		feedNodes = append(feedNodes, model.FeedNode{
 			ID:        fmt.Sprintf("node-%03d", i+1),
 			Engine:    n.Engine,
 			Protocol:  n.Protocol,
 			Region:    n.Region,
-			Weight:    0.85,
+			Tags:      n.Tags,
+			Weight:    weight,
 			ConfigURI: n.RawURI,
 		})
 	}
@@ -101,7 +106,17 @@ func appendUniqueVerifiedNodes(dst []model.Node, seen map[string]struct{}, nodes
 func main() {
 	sourcesFlag := flag.String("sources", "", "comma-separated URLs of upstream open-source proxy lists")
 	outPath := flag.String("out", "feed.v1.json", "output signed feed path")
+	var tc testedConfig
+	registerTestedFlags(&tc)
 	flag.Parse()
+
+	if tc.enabled && tc.reportOnly {
+		if _, err := runTested(tc, *sourcesFlag); err != nil {
+			fmt.Fprintf(os.Stderr, "tested pipeline: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	privB64 := strings.TrimSpace(os.Getenv("MLZ_FEED_PRIVKEY"))
 	var privKey ed25519.PrivateKey
@@ -117,6 +132,16 @@ func main() {
 		os.Exit(1)
 	}
 	privKey = ed25519.PrivateKey(raw)
+
+	if tc.enabled {
+		nodes, err := runTested(tc, *sourcesFlag)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "tested pipeline: %v\n", err)
+			os.Exit(1)
+		}
+		writeFeed(nodes, privKey, *outPath)
+		return
+	}
 
 	var allNodes []model.Node
 	seen := make(map[string]struct{})
@@ -151,13 +176,17 @@ func main() {
 		os.Exit(1)
 	}
 
+	writeFeed(allNodes, privKey, *outPath)
+}
+
+func writeFeed(allNodes []model.Node, privKey ed25519.PrivateKey, outPath string) {
 	final := BuildAndSignFeed(allNodes, privKey, time.Now().UTC())
 	encoded, err := json.MarshalIndent(final, "", "  ")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "marshal failed: %v\n", err)
 		os.Exit(1)
 	}
-	if err := os.WriteFile(*outPath, encoded, 0o644); err != nil {
+	if err := os.WriteFile(outPath, encoded, 0o644); err != nil {
 		fmt.Fprintf(os.Stderr, "write failed: %v\n", err)
 		os.Exit(1)
 	}

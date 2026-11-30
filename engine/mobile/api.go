@@ -133,6 +133,22 @@ func Disconnect() (out string) {
 	return GetStatusJSON()
 }
 
+// SetPowerState tells the engine whether the screen is on and whether
+// Android battery saver is active. The connected-server health check runs
+// every probe.ActiveHealthInterval (10 s) normally and backs off to
+// probe.ActiveHealthIntervalThrottled while the screen is off or battery
+// saver is on. Kotlin calls it from screen and power-save broadcasts.
+func SetPowerState(screenOn, powerSave bool) string {
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	if o == nil {
+		return `{"ok":false,"error":"engine not initialized"}`
+	}
+	o.SetPowerState(screenOn, powerSave)
+	return `{"ok":true}`
+}
+
 // TestIPHealth runs the clickable IP rectangle verification and returns JSON.
 func TestIPHealth() (out string) {
 	defer recoverJSON("TestIPHealth", &out)

@@ -388,7 +388,7 @@ func buildTLS(protocol string, p map[string]string, server string) (map[string]a
 	}
 	enabled := security == "tls" || security == "reality" ||
 		protocol == "trojan" || protocol == "hysteria2" || protocol == "tuic" ||
-		truthy(p["tls"])
+		truthy(p["tls"]) || strings.EqualFold(strings.TrimSpace(p["tls"]), "tls")
 	if !enabled {
 		return nil, nil
 	}
