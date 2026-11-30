@@ -151,6 +151,8 @@ type Orchestrator struct {
 	// for the country picker.
 	history    *probe.History
 	lastDelays map[string]int
+
+	res resilienceState // resilience hook: shutdown-mode state (resilience.go)
 }
 
 // New constructs an Orchestrator with defaults and embedded dependencies.
@@ -319,6 +321,7 @@ func (o *Orchestrator) StartBackgroundSync(ctx context.Context) {
 	// Sync immediately so a fresh install does not wait a full minute for the
 	// first signed feed and a zero Unix timestamp never reaches the UI.
 	_, _ = o.SyncFeed(ctx, false)
+	go o.runResilienceSupervisor(ctx) // resilience hook: automatic detection/failover
 	for {
 		select {
 		case <-ctx.Done():
@@ -399,6 +402,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	if len(nodes) == 0 {
 		return nil, "هیچ سروری در مخزن آفلاین و فید پیدا نشد؛ اتصال اینترنت را بررسی کنید.", errors.New("no candidate nodes")
 	}
+	nodes = o.resiliencePrepareNodes(ctx, req, nodes) // resilience hook: detect mode, clean-IP clones
 
 	// Protocol-aware local core probing gives true end-to-end Real Delay.
 	if coreProber, ok := o.runner.(nodeDelayProber); ok {
@@ -428,7 +432,10 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 			ranked = o.rankForConnect(ctx, nodes, healMode, req.Country, dialer)
 		}
 		if len(ranked) == 0 {
-			return nil, "هیچ سرور در دسترسی پیدا نشد؛ اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.", errors.New("all candidate nodes unreachable")
+			// resilience hook: fall through to the DNS tunnel last resort when one is configured.
+			if !o.resilienceHasLastResort() {
+				return nil, o.resilienceFailureMessage("هیچ سرور در دسترسی پیدا نشد؛ اتصال اینترنت را بررسی کنید و دوباره تلاش کنید."), errors.New("all candidate nodes unreachable")
+			}
 		}
 	}
 
@@ -445,6 +452,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		}
 		ranked = filtered
 	}
+	ranked = o.resilienceOrderRanked(ranked) // resilience hook: mode-aware transport order
 
 	// Try a wider, endpoint-diverse shortlist. Probing can only measure raw TCP
 	// reachability on Android (there is no temporary local core prober), so the
@@ -477,6 +485,9 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		return &attempts[i], "", nil
 	}
 	_ = o.history.Save()
+	if chosen := o.resilienceLastResort(ctx, req); chosen != nil { // resilience hook: DNS tunnel last resort
+		return chosen, "", nil
+	}
 	msg := fmt.Sprintf("هیچ‌کدام از %d مسیر برتر اتصال سالم برقرار نکردند؛ ممکن است سرورها در شبکهٔ شما مسدود یا خاموش باشند. فید را تازه کنید یا حالت هسته/کشور را تغییر دهید.", len(attempts))
 	if lastErr != nil && !strings.Contains(strings.ToLower(lastErr.Error()), "health check") {
 		msg = "راه‌اندازی هستهٔ اتصال ناموفق بود: " + trimConnectionError(lastErr.Error())
@@ -484,7 +495,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	if lastErr == nil {
 		lastErr = errors.New("failed to start any candidate node")
 	}
-	return nil, msg, lastErr
+	return nil, o.resilienceFailureMessage(msg), lastErr // resilience hook: intranet-only message
 }
 
 // verifyTunnel waits for the Clash API and measures end-to-end delay through
@@ -827,6 +838,7 @@ func (o *Orchestrator) launchSingBox(ctx context.Context, req ConnectRequest, op
 
 // Disconnect cleanly tears down cores, temporary Windows firewall rules, and system proxy.
 func (o *Orchestrator) Disconnect() error {
+	o.resilienceOnUserDisconnect() // resilience hook: stop automatic reconnects
 	o.ksMu.Lock()
 	defer o.ksMu.Unlock()
 	o.releaseLockdownLocked()
@@ -924,6 +936,7 @@ func (o *Orchestrator) runtimeDiagnosticsContext() diagnostics.RuntimeContext {
 func (o *Orchestrator) diagnose(ctx context.Context) (model.DiagnosticsReport, diagnostics.HealingAction, diagnostics.RuntimeContext) {
 	rt := o.runtimeDiagnosticsContext()
 	report, action := diagnostics.RunDiagnostics(ctx, o.prober, rt)
+	o.resilienceAppendDiagnostics(ctx, &report, rt) // resilience hook: filtering-mode step
 	return report, action, rt
 }
 
@@ -1016,6 +1029,7 @@ func (o *Orchestrator) AutoHealDiagnostics(ctx context.Context, tunnelOverride .
 			markDiagnosticFailed(&report, "feed", "دریافت فید ناموفق بود: "+err.Error())
 		}
 	}
+	o.resilienceHeal(ctx, &report, rt) // resilience hook: clean-IP rescan
 
 	needConnect := action.Reconnect || action.CoreUnhealthy || stepStatusIs(report, "exit", "failed") ||
 		rt.State == "error" ||

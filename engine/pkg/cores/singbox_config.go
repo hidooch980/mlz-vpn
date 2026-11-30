@@ -420,6 +420,7 @@ func buildTLS(protocol string, p map[string]string, server string) (map[string]a
 		}
 		tls["reality"] = reality
 	}
+	applySingBoxTLSFragment(tls, p) // singbox_antidpi.go (feat/shutdown-resilience)
 	return tls, nil
 }
 
@@ -433,9 +434,10 @@ func buildTransport(p map[string]string) (map[string]any, error) {
 		return nil, nil
 	case "ws", "websocket":
 		tr := map[string]any{"type": "ws", "path": defaultString(p["path"], "/")}
-		if host := p["host"]; host != "" {
+		if host := cdnHostHeader(p); host != "" {
 			tr["headers"] = map[string]any{"Host": host}
 		}
+		applyWSEarlyData(tr, p)
 		return tr, nil
 	case "grpc":
 		service := firstNonEmpty(p["servicename"], strings.TrimPrefix(p["path"], "/"))
@@ -446,7 +448,7 @@ func buildTransport(p map[string]string) (map[string]any, error) {
 		return tr, nil
 	case "httpupgrade":
 		tr := map[string]any{"type": "httpupgrade", "path": defaultString(p["path"], "/")}
-		if host := p["host"]; host != "" {
+		if host := cdnHostHeader(p); host != "" {
 			tr["host"] = host
 		}
 		return tr, nil
@@ -455,6 +457,8 @@ func buildTransport(p map[string]string) (map[string]any, error) {
 	case "quic":
 		return map[string]any{"type": "quic"}, nil
 	case "xhttp", "splithttp":
+		// sing-box 1.14.4 has no XHTTP transport ("unknown transport type: xhttp");
+		// the parser routes these nodes to Xray-core (Windows).
 		return nil, fmt.Errorf("xhttp transport requires Xray-core")
 	default:
 		return nil, fmt.Errorf("unsupported sing-box transport %q", network)

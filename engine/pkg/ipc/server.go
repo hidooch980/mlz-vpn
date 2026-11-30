@@ -46,6 +46,7 @@ func NewServer(orch *orchestrator.Orchestrator, bearerToken string, onShutdown f
 	mux.HandleFunc("/v1/updates", s.auth(s.handleCheckUpdate))
 	mux.HandleFunc("/v1/download-update", s.auth(s.handleDownloadUpdate))
 	mux.HandleFunc("/v1/shutdown", s.auth(s.handleShutdown))
+	s.registerResilience(mux) // resilience hook: /v1/filtering* (resilience_handlers.go)
 
 	s.httpServer = &http.Server{
 		Handler:           mux,

@@ -8,6 +8,7 @@ import (
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/diagnostics"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/probe"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/resilience"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/subscription"
 )
 
@@ -94,9 +95,13 @@ func TestOrchestratorConnectXrayChainAndDisconnect(t *testing.T) {
 		t.Fatal("expected all cores stopped on disconnect")
 	}
 
+	orch.res.detector = resilience.NewDetector(regimeProbes{mode: resilience.ModeHeavyDPI})
 	report := orch.RunSmartDiagnostics(context.Background())
-	if len(report.Steps) != 9 {
-		t.Fatalf("expected 9 diagnostic steps, got %d", len(report.Steps))
+	if len(report.Steps) != 10 {
+		t.Fatalf("expected 9 diagnostic steps + filtering mode, got %d", len(report.Steps))
+	}
+	if last := report.Steps[9]; last.ID != "filtering_mode" || last.CanAutoFix != true {
+		t.Fatalf("filtering step: %+v", last)
 	}
 	_ = diagnostics.HealingAction{}
 }
