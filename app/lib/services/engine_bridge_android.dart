@@ -1,24 +1,68 @@
-import 'dart:convert';
 import 'package:flutter/services.dart';
 
 import '../models/vpn_models.dart';
 import 'engine_bridge.dart';
+import 'engine_errors.dart';
 
 /// Android bridge communicating with Kotlin MlzVpnService (which hosts mlz-core.aar).
 class AndroidEngineBridge implements EngineBridge {
   static const _channel = MethodChannel('com.mlzvpn.app/engine');
 
+  /// Calls the Kotlin bridge and decodes its JSON reply. Kotlin errors
+  /// (PlatformException) and Go error bodies both become [EngineApiException]
+  /// with Persian text; a missing or malformed reply never crashes the UI.
   Future<Map<String, dynamic>> _invokeJson(String method,
-      [Map<String, dynamic>? args]) async {
-    final raw = await _channel.invokeMethod<String>(method, args);
+      [Map<String, dynamic>? args, Duration? timeout]) async {
+    final String? raw;
+    try {
+      raw = await _channel
+          .invokeMethod<String>(method, args)
+          .timeout(timeout ?? _timeouts[method] ?? const Duration(seconds: 65));
+    } on PlatformException catch (e) {
+      final msg = (e.message ?? '').trim();
+      throw EngineApiException(
+        code: _platformCodes[e.code] ?? 'engine_error',
+        messageFA: msg.isNotEmpty && RegExp(r'[\u0600-\u06FF]').hasMatch(msg)
+            ? msg
+            : 'عملیات هستهٔ اندروید ناموفق بود؛ دوباره تلاش کنید.',
+        detail: msg.isEmpty ? e.code : msg,
+      );
+    } on MissingPluginException {
+      throw EngineApiException.of(EngineApiException.codeUnreachable);
+    } catch (e) {
+      throw EngineApiException.wrap(e);
+    }
     if (raw == null || raw.isEmpty) return <String, dynamic>{};
-    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    final decoded = decodeEngineJson(raw);
     final error = decoded['error'];
     if (error is String && error.isNotEmpty) {
-      throw Exception(error);
+      throw EngineApiException.fromBody(decoded);
     }
     return decoded;
   }
+
+  static const Map<String, Duration> _timeouts = {
+    'getStatus': Duration(seconds: 6),
+    'health': Duration(seconds: 6),
+    'connect': Duration(seconds: 30),
+    'disconnect': Duration(seconds: 15),
+    'testIpHealth': Duration(seconds: 35),
+    'runDiagnostics': Duration(minutes: 2),
+    'autoHealDiagnostics': Duration(minutes: 3),
+    'checkUpdate': Duration(seconds: 60),
+    'downloadUpdate': Duration(minutes: 6),
+  };
+
+  static const Map<String, String> _platformCodes = {
+    'VPN_DENIED': 'vpn_denied',
+    'CORE_UNAVAILABLE': 'core_unavailable',
+    'ENGINE_ERROR': 'engine_error',
+  };
+
+  /// Liveness and build of the engine (`/v1/health` or mobile Health()).
+  /// Kept off the [EngineBridge] interface so existing test fakes still
+  /// compile.
+  Future<Map<String, dynamic>> health() => _invokeJson('health');
 
   @override
   Future<Map<String, dynamic>> connect({

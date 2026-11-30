@@ -35,8 +35,16 @@ var (
 
 // Init initializes the shared Android Go engine inside MlzVpnService and
 // returns a JSON status string (including an error when initialization fails).
-func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, protector SocketProtector) string {
+func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, protector SocketProtector) (out string) {
+	defer recoverJSON("Init", &out)
 	mu.Lock()
+	// A re-Init (service restarted after a crash or a failed start) must not
+	// leave the previous orchestrator's cores and goroutines running.
+	if prev := orch; prev != nil {
+		mu.Unlock()
+		_ = prev.Disconnect()
+		mu.Lock()
+	}
 	runner := newAndroidRunner(cacheDir, tunFD, protector, networkJSON)
 	activeRunner = runner
 	orch = orchestrator.New(orchestrator.Config{
@@ -73,12 +81,13 @@ func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, p
 // cellular, or hotspot changes. Kotlin calls this from a ConnectivityManager
 // callback so the running tunnel can switch its underlying network without a
 // full reconnect. It is a no-op on non-Android builds.
-func UpdatePlatformNetwork(networkJSON string) string {
+func UpdatePlatformNetwork(networkJSON string) (out string) {
+	defer recoverJSON("UpdatePlatformNetwork", &out)
 	mu.Lock()
 	runner := activeRunner
 	mu.Unlock()
 	if runner == nil {
-		return `{"ok":false,"error":"engine not initialized"}`
+		return `{"ok":false,"error":"هسته هنوز راه‌اندازی نشده است.","code":"not_initialized"}`
 	}
 	updater, ok := runner.(interface{ updateNetworkJSON(string) })
 	if !ok {
@@ -90,26 +99,31 @@ func UpdatePlatformNetwork(networkJSON string) string {
 }
 
 // Connect starts the smart connection pipeline and returns JSON status.
-func Connect(engineMode, countryCode string, batterySaver bool) string {
+func Connect(engineMode, countryCode string, batterySaver bool) (out string) {
+	defer recoverJSON("Connect", &out)
 	mu.Lock()
 	o := orch
 	mu.Unlock()
 	if o == nil {
-		return `{"error":"engine not initialized"}`
+		return errNotInitializedJSON
 	}
 
 	country := model.CountryPreference{Auto: countryCode == "" || countryCode == "auto", Code: countryCode}
-	_ = o.Connect(context.Background(), orchestrator.ConnectRequest{
+	if engineMode == "" {
+		engineMode = string(model.EngineModeAuto)
+	}
+	err := o.Connect(context.Background(), orchestrator.ConnectRequest{
 		TunnelMode:   model.TunnelModeTUN,
 		EngineMode:   model.EngineMode(engineMode),
 		Country:      country,
 		BatterySaver: batterySaver,
 	})
-	return GetStatusJSON()
+	return connectResultJSON(o.Snapshot(), err)
 }
 
 // Disconnect stops all cores cleanly.
-func Disconnect() string {
+func Disconnect() (out string) {
+	defer recoverJSON("Disconnect", &out)
 	mu.Lock()
 	o := orch
 	mu.Unlock()
@@ -120,7 +134,8 @@ func Disconnect() string {
 }
 
 // TestIPHealth runs the clickable IP rectangle verification and returns JSON.
-func TestIPHealth() string {
+func TestIPHealth() (out string) {
+	defer recoverJSON("TestIPHealth", &out)
 	mu.Lock()
 	o := orch
 	mu.Unlock()
@@ -149,7 +164,8 @@ func TestIPHealth() string {
 }
 
 // RunDiagnostics runs the 9-step diagnostic pipeline and returns JSON.
-func RunDiagnostics() string {
+func RunDiagnostics() (out string) {
+	defer recoverJSON("RunDiagnostics", &out)
 	mu.Lock()
 	o := orch
 	mu.Unlock()
@@ -171,7 +187,8 @@ func RunDiagnostics() string {
 
 // AutoHealDiagnostics runs diagnostics, applies safe automatic repairs, and
 // verifies the exit IP. Exposed to Flutter through the same JSON bridge.
-func AutoHealDiagnostics() string {
+func AutoHealDiagnostics() (out string) {
+	defer recoverJSON("AutoHealDiagnostics", &out)
 	mu.Lock()
 	o := orch
 	mu.Unlock()
@@ -185,14 +202,17 @@ func AutoHealDiagnostics() string {
 }
 
 // ToggleLANSharing toggles hotspot proxy sharing on 0.0.0.0:10808.
-func ToggleLANSharing(enabled, usePIN bool) string {
+func ToggleLANSharing(enabled, usePIN bool) (out string) {
+	defer recoverJSON("ToggleLANSharing", &out)
 	mu.Lock()
 	o := orch
 	mu.Unlock()
 	if o == nil {
-		return `{"error":"engine not initialized"}`
+		return errNotInitializedJSON
 	}
-	info, err := o.SetLANSharing(context.Background(), enabled, usePIN)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	info, err := o.SetLANSharing(ctx, enabled, usePIN)
 	if err != nil {
 		b, _ := json.Marshal(map[string]string{"error": err.Error()})
 		return string(b)
@@ -202,14 +222,17 @@ func ToggleLANSharing(enabled, usePIN bool) string {
 }
 
 // CheckAppUpdate checks GitHub Releases and returns JSON for the Flutter UI.
-func CheckAppUpdate() string {
+func CheckAppUpdate() (out string) {
+	defer recoverJSON("CheckAppUpdate", &out)
 	mu.Lock()
 	o := orch
 	mu.Unlock()
 	if o == nil {
-		return `{"error":"engine not initialized"}`
+		return errNotInitializedJSON
 	}
-	res, err := o.CheckAppUpdate(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	res, err := o.CheckAppUpdate(ctx)
 	if err != nil {
 		b, _ := json.Marshal(map[string]string{"error": err.Error()})
 		return string(b)
@@ -220,8 +243,11 @@ func CheckAppUpdate() string {
 
 // CheckAppUpdateStandalone checks GitHub Releases without requiring a live
 // tunnel, so the Android UI can offer updates before connecting.
-func CheckAppUpdateStandalone(currentBuild int32, currentVersion string) string {
-	res, err := updater.CheckForUpdateVersionSigned(context.Background(), int(currentBuild), currentVersion, releaseManifestURLs, 0, releasePublicKey)
+func CheckAppUpdateStandalone(currentBuild int32, currentVersion string) (out string) {
+	defer recoverJSON("CheckAppUpdateStandalone", &out)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	res, err := updater.CheckForUpdateVersionSigned(ctx, int(currentBuild), currentVersion, releaseManifestURLs, 0, releasePublicKey)
 	if err != nil {
 		b, _ := json.Marshal(map[string]string{"error": err.Error()})
 		return string(b)
@@ -244,7 +270,8 @@ const releasePublicKey = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
 // using only the URL and SHA-256 from the signed manifest (host allowlist and
 // SHA-256 enforced). cacheDir must be the directory exposed by the
 // FileProvider (cache/updates).
-func DownloadVerifiedAppUpdate(cacheDir string, currentBuild int32, currentVersion string) string {
+func DownloadVerifiedAppUpdate(cacheDir string, currentBuild int32, currentVersion string) (out string) {
+	defer recoverJSON("DownloadVerifiedAppUpdate", &out)
 	if strings.TrimSpace(cacheDir) == "" {
 		return updateErrorJSON("مسیر کش برنامه برای دریافت به‌روزرسانی در دسترس نیست.")
 	}
@@ -279,7 +306,8 @@ func updateErrorJSON(message string) string {
 }
 
 // GetStatusJSON returns the current StatusSnapshot as JSON for Flutter EventChannel.
-func GetStatusJSON() string {
+func GetStatusJSON() (out string) {
+	defer recoverJSON("GetStatusJSON", &out)
 	mu.Lock()
 	o := orch
 	mu.Unlock()
@@ -287,5 +315,23 @@ func GetStatusJSON() string {
 		return `{"state":"disconnected"}`
 	}
 	b, _ := json.Marshal(o.Snapshot())
+	return string(b)
+}
+
+// Health reports whether the engine is initialized and which build it is, so
+// the UI can tell "engine not running" apart from a failed request.
+func Health() (out string) {
+	defer recoverJSON("Health", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	res := map[string]any{"ok": true, "api_version": 1, "initialized": o != nil, "state": "disconnected"}
+	if o != nil {
+		version, build := o.BuildInfo()
+		res["version"] = version
+		res["build"] = build
+		res["state"] = o.Snapshot().State
+	}
+	b, _ := json.Marshal(res)
 	return string(b)
 }

@@ -7,6 +7,7 @@ import '../state/vpn_controller.dart';
 import '../theme/mlz_theme.dart';
 import '../widgets/clickable_ip_card.dart';
 import '../widgets/dual_selector_row.dart';
+import '../widgets/error_banner.dart';
 import '../widgets/glowing_connect_orb.dart';
 import '../widgets/telemetry_bar.dart';
 
@@ -17,7 +18,6 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(vpnControllerProvider);
     final ctrl = ref.read(vpnControllerProvider.notifier);
-    final c = Theme.of(context).extension<MlzColors>()!;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
@@ -40,49 +40,15 @@ class HomeScreen extends ConsumerWidget {
 
           if (state.errorMessageFA != null) ...[
             const SizedBox(height: 8),
-            SpatialGlassCard(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              borderColorOverride: c.error.withValues(alpha: 0.6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Text(
-                          state.errorMessageFA!,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              color: c.error,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 2),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            foregroundColor: c.brandPrimary,
-                          ),
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                                builder: (_) => const DiagnosticsScreen()),
-                          ),
-                          icon: const Icon(Icons.health_and_safety_outlined,
-                              size: 15),
-                          label: const Text('عیب‌یابی و رفع خودکار',
-                              style: TextStyle(fontSize: 11)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 18,
-                    color: c.error,
-                    onPressed: ctrl.clearError,
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
+            ErrorBanner(
+              message: state.errorMessageFA!,
+              onDismiss: ctrl.clearError,
+              onRetry: state.connState == VpnConnectionState.error
+                  ? ctrl.toggleConnection
+                  : null,
+              onDiagnose: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                    builder: (_) => const DiagnosticsScreen()),
               ),
             ),
           ],

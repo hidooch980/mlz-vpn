@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
@@ -21,6 +23,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterFragmentActivity() {
     companion object {
@@ -31,6 +34,8 @@ class MainActivity : FlutterFragmentActivity() {
         private const val UPDATE_NOTIFICATION_ID = 4100
     }
 
+    private val engineExecutor = Executors.newCachedThreadPool()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingConnectArgs: Map<String, Any?>? = null
     private var pendingResult: MethodChannel.Result? = null
     private var pendingInstallPath: String? = null
@@ -51,6 +56,10 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success("""{"state":"disconnected"}""")
                 }
                 "getStatus" -> result.success(currentStatus())
+                "health" -> jsonCall(result) {
+                    if (MlzCoreBridge.available()) MlzCoreBridge.health()
+                    else """{"ok":false,"code":"core_unavailable"}"""
+                }
                 "testIpHealth" -> jsonCall(result) { MlzCoreBridge.testIpHealth() }
                 // Diagnostics can run without a live VPN: the Go bridge falls
                 // back to local network/DNS probes when the tunnel is stopped.
@@ -179,11 +188,24 @@ class MainActivity : FlutterFragmentActivity() {
         return obj.toString()
     }
 
-    private inline fun jsonCall(result: MethodChannel.Result, block: () -> String) {
-        try {
-            result.success(block())
-        } catch (e: Throwable) {
-            result.error("ENGINE_ERROR", e.message ?: "خطای هسته اندروید", null)
+    /**
+     * Runs a blocking Go call off the main thread. IP tests, diagnostics and
+     * auto-heal take up to minutes; running them on the platform thread froze
+     * the UI and triggered "app not responding".
+     */
+    private fun jsonCall(result: MethodChannel.Result, block: () -> String) {
+        engineExecutor.execute {
+            val outcome = try {
+                Result.success(block())
+            } catch (e: Throwable) {
+                Result.failure(e)
+            }
+            mainHandler.post {
+                outcome.fold(
+                    onSuccess = { result.success(it) },
+                    onFailure = { result.error("ENGINE_ERROR", it.message ?: "خطای هسته اندروید", null) }
+                )
+            }
         }
     }
 

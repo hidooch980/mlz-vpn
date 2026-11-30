@@ -152,7 +152,8 @@ type Orchestrator struct {
 	history    *probe.History
 	lastDelays map[string]int
 
-	res resilienceState // resilience hook: shutdown-mode state (resilience.go)
+	res   resilienceState // resilience hook: shutdown-mode state (resilience.go)
+	guard connectGuard
 }
 
 // New constructs an Orchestrator with defaults and embedded dependencies.
@@ -345,12 +346,14 @@ func (o *Orchestrator) SyncFeed(ctx context.Context, force bool) (bool, error) {
 	return o.fetcher.SyncIfDue(ctx, force, battery, proxyPort)
 }
 
-// Connect selects the optimal node using Real Delay, starts Xray/Sidecars if needed,
+// connect selects the optimal node using Real Delay, starts Xray/Sidecars if needed,
 // and launches sing-box as the master TUN/DNS router. Up to eight distinct
 // top-ranked nodes are attempted; a node is only accepted after the core
 // health check passes. When no feed server works (or the feed is empty), the
 // emergency chain WARP -> Psiphon -> Tor is tried automatically.
-func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
+// Callers go through Connect (connect_guard.go), which serializes attempts and
+// lets Disconnect cancel one in flight.
+func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
 	// A new connection replaces any watchdog or kill-switch lockdown. Server
 	// probing needs the network, so the lockdown is lifted for the attempt.
 	o.ksMu.Lock()
@@ -382,7 +385,7 @@ func (o *Orchestrator) Connect(ctx context.Context, req ConnectRequest) error {
 
 	chosen, feedMsgFA, feedErr := o.connectFeedServers(ctx, req)
 	if chosen != nil {
-		return o.finishConnect(req, &chosen.Node, chosen.Node.Engine, chosen.RealDelayMS, nil)
+		return o.finishConnect(ctx, req, &chosen.Node, chosen.Node.Engine, chosen.RealDelayMS, nil)
 	}
 	if fbErr := o.connectFallbackChain(ctx, req); fbErr == nil {
 		return nil
@@ -525,7 +528,7 @@ func (o *Orchestrator) verifyTunnel(ctx context.Context, perProbe time.Duration)
 
 // finishConnect applies the system proxy (Proxy mode), publishes the
 // connected state and starts telemetry. fb is non-nil for emergency routes.
-func (o *Orchestrator) finishConnect(req ConnectRequest, node *model.Node, core model.CoreKind, delayMS int, fb fallback.Transport) error {
+func (o *Orchestrator) finishConnect(ctx context.Context, req ConnectRequest, node *model.Node, core model.CoreKind, delayMS int, fb fallback.Transport) error {
 	if req.TunnelMode == model.TunnelModeProxy {
 		if err := ApplySystemProxy(o.cfg.LocalMixedPort); err != nil {
 			o.stopCores()
@@ -541,6 +544,15 @@ func (o *Orchestrator) finishConnect(req ConnectRequest, node *model.Node, core 
 	}
 
 	o.mu.Lock()
+	// Disconnect cancels ctx while holding o.mu, so this check and the state
+	// change below are atomic with respect to a user's disconnect.
+	if err := ctx.Err(); err != nil {
+		o.mu.Unlock()
+		if fb != nil {
+			fb.Stop()
+		}
+		return err
+	}
 	o.state = model.StateConnected
 	o.activeNode = node
 	o.activeCore = core
@@ -637,7 +649,7 @@ func (o *Orchestrator) tryFallback(ctx context.Context, t fallback.Transport, re
 	o.mu.Lock()
 	o.fallbackRoute = route
 	o.mu.Unlock()
-	return o.finishConnect(req, node, t.Kind(), delay, t)
+	return o.finishConnect(ctx, req, node, t.Kind(), delay, t)
 }
 
 // stopFallback stops the active emergency transport, if any.
@@ -844,6 +856,7 @@ func (o *Orchestrator) Disconnect() error {
 	o.releaseLockdownLocked()
 
 	o.mu.Lock()
+	o.guard.cancelInFlightLocked()
 	if o.telemetryCancel != nil {
 		o.telemetryCancel()
 		o.telemetryCancel = nil
@@ -864,6 +877,10 @@ func (o *Orchestrator) Disconnect() error {
 	o.activeNode = nil
 	o.stats.UploadBPS = 0
 	o.stats.DownloadBPS = 0
+	// A deliberate disconnect ends the session: an old failure message or the
+	// tunnel's exit IP must not stay on screen afterwards.
+	o.errorMsgFA = ""
+	o.lastIPTest = nil
 	o.mu.Unlock()
 	return nil
 }

@@ -26,12 +26,13 @@ class ClickableIpCard extends StatelessWidget {
         ? '${lastResult!.publicIp}  •  ${lastResult!.countryNameFA}'
         : (isConnected
             ? 'برای دریافت آی‌پی خروجی، این کارت را لمس کنید'
-            : 'برای بررسی آی‌پی واقعی کلیک کنید');
+            : 'برای بررسی آی‌پی واقعی، این کارت را لمس کنید');
 
     return SpatialGlassCard(
       onTap: onTapTest,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      borderColorOverride: isConnected ? c.connectedGlow.withValues(alpha: 0.35) : null,
+      borderColorOverride:
+          isConnected ? c.connectedGlow.withValues(alpha: 0.35) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -47,7 +48,8 @@ class ClickableIpCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: c.elevatedSurface,
                   borderRadius: BorderRadius.circular(20),
@@ -59,10 +61,14 @@ class ClickableIpCard extends StatelessWidget {
                       SizedBox(
                         width: 12,
                         height: 12,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: c.brandPrimary),
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: c.brandPrimary),
                       )
                     else
-                      Icon(Icons.verified_user_outlined, size: 14, color: isConnected ? c.connectedGlow : c.brandPrimary),
+                      Icon(Icons.verified_user_outlined,
+                          size: 14,
+                          color:
+                              isConnected ? c.connectedGlow : c.brandPrimary),
                     const SizedBox(width: 6),
                     Text(
                       isTesting ? 'در حال تست...' : 'تست آی‌پی',
@@ -96,7 +102,10 @@ class ClickableIpCard extends StatelessWidget {
           if (lastResult != null) ...[
             const SizedBox(height: 6),
             Text(
-              '${lastResult!.dnsProtected ? 'DNS امن ✓' : 'بدون تونل'}  •  ${lastResult!.iranDirectOk ? 'سایت‌های .ir مستقیم ✓' : 'بررسی مسیر داخلی'}  •  ${lastResult!.realDelayMs} ms',
+              // The left-to-right marks (U+200E) keep "142 ms" and ".ir" in
+              // reading order inside the RTL line (they showed as "ms 142");
+              // ✓ was dropped because Vazirmatn has no glyph for it.
+              '${lastResult!.dnsProtected ? 'DNS امن' : 'بدون تونل'}  •  ${lastResult!.iranDirectOk ? 'سایت‌های \u200E.ir\u200E مستقیم' : 'بررسی مسیر داخلی'}  •  \u200E${lastResult!.realDelayMs} ms\u200E',
               style: TextStyle(
                 color: lastResult!.dnsProtected ? c.connectedGlow : c.warning,
                 fontSize: 12,

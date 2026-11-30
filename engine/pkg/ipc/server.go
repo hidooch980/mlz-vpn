@@ -24,6 +24,7 @@ type Server struct {
 	token      string
 	httpServer *http.Server
 	shutdownFn func()
+	startedAt  time.Time
 }
 
 // NewServer constructs an authenticated local control API server.
@@ -47,9 +48,10 @@ func NewServer(orch *orchestrator.Orchestrator, bearerToken string, onShutdown f
 	mux.HandleFunc("/v1/download-update", s.auth(s.handleDownloadUpdate))
 	mux.HandleFunc("/v1/shutdown", s.auth(s.handleShutdown))
 	s.registerResilience(mux) // resilience hook: /v1/filtering* (resilience_handlers.go)
+	s.registerAPIExtras(mux)  // /v1/health and the hardened API (api.go)
 
 	s.httpServer = &http.Server{
-		Handler:           mux,
+		Handler:           s.withMiddleware(mux),
 		ReadTimeout:       30 * time.Second,
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      5 * time.Minute,
@@ -82,12 +84,12 @@ func (s *Server) Shutdown(ctx context.Context) error {
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.token == "" {
-			http.Error(w, "server token not configured", http.StatusServiceUnavailable)
+			writeError(w, http.StatusServiceUnavailable, "server token not configured")
 			return
 		}
 		hdr := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(hdr), []byte(s.token)) != 1 {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 		next(w, r)
@@ -118,6 +120,11 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	var verr error
+	if req.TunnelMode, req.EngineMode, req.Country, verr = validateConnect(req.TunnelMode, req.EngineMode, req.Country); verr != nil {
+		writeError(w, http.StatusBadRequest, verr.Error())
+		return
+	}
 	killSwitch := true
 	if req.KillSwitch != nil {
 		killSwitch = *req.KillSwitch
@@ -129,7 +136,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		BatterySaver: req.BatterySaver,
 		KillSwitch:   killSwitch,
 	}); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "status": s.orch.Snapshot()})
+		writeConnectError(w, err, s.orch.Snapshot())
 		return
 	}
 	writeJSON(w, http.StatusOK, s.orch.Snapshot())
@@ -193,8 +200,13 @@ func (s *Server) handleAutoHealDiagnostics(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleLAN(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
+	switch r.Method {
+	case http.MethodGet:
 		writeJSON(w, http.StatusOK, s.orch.LANInfo())
+		return
+	case http.MethodPost:
+	default:
+		methodNotAllowed(w, "GET, POST")
 		return
 	}
 	var req struct {
@@ -312,6 +324,17 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any, strict bool
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	// Handlers report failures as {"error": ...}; give them the shared code
+	// and Persian message so the client never has to parse English text.
+	if m, ok := v.(map[string]any); ok && code >= 400 {
+		if _, has := m["code"]; !has {
+			c := codeForStatus(code)
+			m["code"] = c
+			if _, hasFA := m["message_fa"]; !hasFA {
+				m["message_fa"] = persianForCode(c)
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)

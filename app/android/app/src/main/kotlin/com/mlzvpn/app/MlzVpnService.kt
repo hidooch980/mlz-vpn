@@ -45,7 +45,13 @@ class MlzVpnService : VpnService() {
             private set
     }
 
+    @Volatile
     private var tunInterface: ParcelFileDescriptor? = null
+
+    // Set by a stop request; the start thread checks it so a disconnect tapped
+    // while connecting is never overwritten by a late "connected".
+    @Volatile
+    private var stopRequested = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -67,6 +73,9 @@ class MlzVpnService : VpnService() {
     private fun startTunnel(engineMode: String, countryCode: String, batterySaver: Boolean) {
         if (isStarting || isRunning) return
         isStarting = true
+        stopRequested = false
+        // A new attempt must not show the previous attempt's failure.
+        lastError = null
         ensureNotificationChannel()
         startForeground(NOTIF_ID, buildNotification("در حال آماده‌سازی هسته..."))
         if (!MlzCoreBridge.available()) {
@@ -95,6 +104,10 @@ class MlzVpnService : VpnService() {
                         }
                         .establish()
                 }
+                if (stopRequested) {
+                    closeTun()
+                    return@Thread
+                }
 
                 val fd = tunInterface?.fd ?: -1
                 if (fd < 0) {
@@ -104,6 +117,17 @@ class MlzVpnService : VpnService() {
                 MlzCoreBridge.init(this, fd)
                 val rawStatus = MlzCoreBridge.connect(engineMode, countryCode, batterySaver)
                 val status = JSONObject(rawStatus)
+                if (stopRequested || status.optBoolean("aborted", false)) {
+                    // The user disconnected while connecting. This is not an
+                    // error, but the stop may have raced Init, so tear down
+                    // again (both calls are idempotent).
+                    try {
+                        MlzCoreBridge.disconnect()
+                    } catch (_: Throwable) {
+                    }
+                    closeTun()
+                    return@Thread
+                }
                 val error = status.optString("error").ifBlank {
                     status.optString("error_message_fa")
                 }
@@ -119,7 +143,9 @@ class MlzVpnService : VpnService() {
                 updateNotification("MLZ VPN متصل و امن است")
                 startNetworkMonitor()
             } catch (e: Throwable) {
-                failClosed(e.message ?: "راه‌اندازی هسته اندروید ناموفق بود.")
+                if (!stopRequested) {
+                    failClosed(e.message ?: "راه‌اندازی هسته اندروید ناموفق بود.")
+                }
             } finally {
                 isStarting = false
             }
@@ -150,20 +176,30 @@ class MlzVpnService : VpnService() {
         stopSelf()
     }
 
-    private fun stopTunnel() {
-        stopNetworkMonitor()
-        isRunning = false
-        isStarting = false
-        try {
-            MlzCoreBridge.disconnect()
-        } catch (_: Throwable) {
-        }
+    private fun closeTun() {
         try {
             tunInterface?.close()
         } catch (_: Throwable) {
         } finally {
             tunInterface = null
         }
+    }
+
+    private fun stopTunnel() {
+        stopRequested = true
+        stopNetworkMonitor()
+        isRunning = false
+        isStarting = false
+        // Go's Disconnect may wait on the core runner's lock while a start is
+        // in progress; keep that off the main thread to avoid an ANR. The TUN
+        // is closed after the cores stop so no packet escapes in between.
+        Thread {
+            try {
+                MlzCoreBridge.disconnect()
+            } catch (_: Throwable) {
+            }
+            closeTun()
+        }.start()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {

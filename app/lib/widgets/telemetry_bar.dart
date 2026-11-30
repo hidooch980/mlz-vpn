@@ -31,18 +31,29 @@ class TelemetryBar extends StatelessWidget {
 
     Color pingColor = c.textMuted;
     if (isConnected && realDelayMs > 0) {
-      pingColor = realDelayMs < 100 ? c.connectedGlow : (realDelayMs < 200 ? c.warning : c.error);
+      pingColor = realDelayMs < 100
+          ? c.connectedGlow
+          : (realDelayMs < 200 ? c.warning : c.error);
     }
 
     return SpatialGlassCard(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
       child: Row(
         children: [
-          _metric(c, 'پینگ واقعی', isConnected && realDelayMs > 0 ? '$realDelayMs ms' : '--', pingColor),
+          _metric(c, 'پینگ واقعی',
+              icon: Icons.speed_rounded,
+              value: isConnected && realDelayMs > 0 ? '$realDelayMs ms' : '--',
+              valueColor: pingColor),
           _divider(c),
-          _metric(c, 'ارسال ↑', isConnected ? _formatRate(uploadBps) : '0 KB/s', c.textPrimary),
+          _metric(c, 'ارسال',
+              icon: Icons.arrow_upward_rounded,
+              value: isConnected ? _formatRate(uploadBps) : '0 KB/s',
+              valueColor: c.textPrimary),
           _divider(c),
-          _metric(c, 'دریافت ↓', isConnected ? _formatRate(downloadBps) : '0 KB/s', c.textPrimary),
+          _metric(c, 'دریافت',
+              icon: Icons.arrow_downward_rounded,
+              value: isConnected ? _formatRate(downloadBps) : '0 KB/s',
+              valueColor: c.textPrimary),
         ],
       ),
     );
@@ -52,11 +63,28 @@ class TelemetryBar extends StatelessWidget {
     return Container(width: 1, height: 30, color: c.borderHairline);
   }
 
-  Widget _metric(MlzColors c, String label, String value, Color valueColor) {
+  // Arrow glyphs (↑ ↓) are not in every Persian font and rendered as boxes;
+  // icons are font-independent.
+  Widget _metric(MlzColors c, String label,
+      {required IconData icon,
+      required String value,
+      required Color valueColor}) {
     return Expanded(
       child: Column(
         children: [
-          Text(label, style: TextStyle(color: c.textMuted, fontSize: 12)),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 13, color: c.textMuted),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: c.textMuted, fontSize: 12)),
+              ),
+            ],
+          ),
           const SizedBox(height: 5),
           Directionality(
             textDirection: TextDirection.ltr,
