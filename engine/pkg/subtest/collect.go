@@ -28,12 +28,14 @@ type SourceStat struct {
 
 // CollectStats summarizes the fetch/parse/filter stages.
 type CollectStats struct {
-	Sources     []SourceStat `json:"sources"`
-	Parsed      int          `json:"parsed"`
-	Duplicates  int          `json:"duplicates"`
-	Insecure    int          `json:"insecure"`
-	Unsupported int          `json:"unsupported"`
-	Candidates  int          `json:"candidates"`
+	Sources        []SourceStat `json:"sources"`
+	Parsed         int          `json:"parsed"`
+	Duplicates     int          `json:"duplicates"`
+	Insecure       int          `json:"insecure"`
+	IRDomain       int          `json:"ir_domain"` // entry hosts on .ir TLDs
+	NoTLS          int          `json:"no_tls"`    // transport has no TLS at all
+	Unsupported    int          `json:"unsupported"`
+	Candidates     int          `json:"candidates"`
 }
 
 // Fetch downloads every source in parallel and parses each one with the
@@ -125,17 +127,70 @@ func IsInsecureTLS(n model.Node) bool {
 	return false
 }
 
+// IsIREntryDomain reports whether the entry host (the address the client
+// connects to) is under an .ir TLD. These are domains registered with
+// Iran's NIC, so the entry point is under domestic control, which is
+// inappropriate for a censorship-circumvention tool.
+func IsIREntryDomain(n model.Node) bool {
+	host := strings.ToLower(strings.Trim(n.Address, "[]"))
+	// Raw IPs are fine; only domain names are checked.
+	if net.ParseIP(host) != nil {
+		return false
+	}
+	return strings.HasSuffix(host, ".ir")
+}
+
+// HasNoTLS reports whether the node's transport provides no encryption at all.
+// Transport() returns "tcp" or bare "ws"/"grpc"/"httpupgrade" (without -tls)
+// for unencrypted channels; shadowsocks has its own cipher so it passes.
+func HasNoTLS(n model.Node) bool {
+	t := Transport(n)
+	switch t {
+	case "tcp", "ws", "grpc", "httpupgrade":
+		return true
+	}
+	return false
+}
+
+// UUIDKey extracts the UUID from a VLESS/VMESS/TUIC node so the feed can
+// limit the number of servers sharing the same user identity, which would
+// indicate the same operator.
+func UUIDKey(n model.Node) string {
+	proto := strings.ToLower(n.Protocol)
+	switch proto {
+	case "vless", "vmess", "tuic":
+		// Address is host:port; UUID is in the userinfo of the original URI.
+		// The parser stores it in n.UserID if present, otherwise n.Password.
+		if n.UserID != "" {
+			return strings.ToLower(n.UserID)
+		}
+		if n.Password != "" {
+			return strings.ToLower(n.Password)
+		}
+	}
+	return ""
+}
+
 var supportedProtocols = map[string]bool{
 	"vless": true, "vmess": true, "trojan": true, "shadowsocks": true, "hysteria2": true, "tuic": true,
 }
 
-// Prepare dedupes, drops insecure-TLS and unsupported nodes, then caps the
-// pool at maxCandidates by taking nodes round-robin across transport families
-// so a cap never wipes out a whole family (e.g. all Reality or all UDP).
+// Prepare dedupes, drops insecure-TLS, .ir-entry, no-TLS and unsupported
+// nodes, limits UUID repetition, then caps the pool at maxCandidates by
+// taking nodes round-robin across transport families so a cap never wipes out
+// a whole family (e.g. all Reality or all UDP).
+//
+// UUID diversity: at most maxPerUUID nodes from any single UUID are kept.
+// A UUID appearing on many servers strongly suggests a single operator; we
+// keep at most 2 to give that operator some representation while preventing
+// them from crowding out unrelated operators.
+const maxPerUUID = 2
+
 func Prepare(nodes []model.Node, maxCandidates int) ([]model.Node, CollectStats) {
 	var st CollectStats
 	st.Parsed = len(nodes)
 	nodes, st.Duplicates = Dedupe(nodes)
+	uuidCount := map[string]int{}
 	kept := make([]model.Node, 0, len(nodes))
 	for _, n := range nodes {
 		if !supportedProtocols[strings.ToLower(n.Protocol)] {
@@ -145,6 +200,20 @@ func Prepare(nodes []model.Node, maxCandidates int) ([]model.Node, CollectStats)
 		if IsInsecureTLS(n) {
 			st.Insecure++
 			continue
+		}
+		if IsIREntryDomain(n) {
+			st.IRDomain++
+			continue
+		}
+		if HasNoTLS(n) {
+			st.NoTLS++
+			continue
+		}
+		if uid := UUIDKey(n); uid != "" {
+			uuidCount[uid]++
+			if uuidCount[uid] > maxPerUUID {
+				continue
+			}
 		}
 		kept = append(kept, n)
 	}
