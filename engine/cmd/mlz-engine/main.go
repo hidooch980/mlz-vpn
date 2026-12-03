@@ -27,12 +27,13 @@ var (
 	version     = "1.0.11"
 	buildNumber = "111"
 
-	// MLZ release signing public key (same Ed25519 identity as the signed feed).
-	updatePublicKey = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
+	// Public keys are separate identities so compromise of the frequently used
+	// feed signer cannot authorize an application update.
+	feedPublicKey   = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
+	updatePublicKey = "REPLACE_WITH_MLZ_RELEASE_PUBKEY"
 
 	// manifestURLs lists where the signed version.json is published. Only the
-	// GitHub release asset exists; version.json is not committed to main, so a
-	// raw.githubusercontent.com/.../main/version.json fallback always 404s.
+	// GitHub release asset exists; version.json is not committed to main.
 	manifestURLs = []string{
 		"https://github.com/hidooch980/mlz-vpn/releases/latest/download/version.json",
 	}
@@ -67,7 +68,7 @@ func main() {
 		LANSharePort:    10808,
 		ClashAPIPort:    9090,
 		FeedSource: subscription.FeedSourceConfig{
-			PublicKeyBase64: "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8=",
+			PublicKeyBase64: feedPublicKey,
 			EmbeddedSeeds:   subscription.EmbeddedSeeds(),
 			FeedURLs: []string{
 				"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
