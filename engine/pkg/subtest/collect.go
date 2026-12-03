@@ -28,14 +28,15 @@ type SourceStat struct {
 
 // CollectStats summarizes the fetch/parse/filter stages.
 type CollectStats struct {
-	Sources        []SourceStat `json:"sources"`
-	Parsed         int          `json:"parsed"`
-	Duplicates     int          `json:"duplicates"`
-	Insecure       int          `json:"insecure"`
-	IRDomain       int          `json:"ir_domain"` // entry hosts on .ir TLDs
-	NoTLS          int          `json:"no_tls"`    // transport has no TLS at all
-	Unsupported    int          `json:"unsupported"`
-	Candidates     int          `json:"candidates"`
+	Sources     []SourceStat `json:"sources"`
+	Parsed      int          `json:"parsed"`
+	Duplicates  int          `json:"duplicates"`
+	Insecure    int          `json:"insecure"`
+	IRDomain    int          `json:"ir_domain"`  // entry hosts on .ir TLDs
+	NoTLS       int          `json:"no_tls"`     // transport has no TLS at all
+	SameIdent   int          `json:"same_ident"` // over the per-identity cap
+	Unsupported int          `json:"unsupported"`
+	Candidates  int          `json:"candidates"`
 }
 
 // Fetch downloads every source in parallel and parses each one with the
@@ -128,69 +129,137 @@ func IsInsecureTLS(n model.Node) bool {
 }
 
 // IsIREntryDomain reports whether the entry host (the address the client
-// connects to) is under an .ir TLD. These are domains registered with
-// Iran's NIC, so the entry point is under domestic control, which is
-// inappropriate for a censorship-circumvention tool.
+// connects to) is under an .ir TLD, including the second-level public
+// suffixes (.co.ir, .net.ir and friends). Those names are registered with
+// Iran's NIC, so the entry point of a circumvention tunnel would sit under
+// domestic administrative control. Raw IP literals are left alone: only the
+// registry matters here, not the hosting location.
 func IsIREntryDomain(n model.Node) bool {
-	host := strings.ToLower(strings.Trim(n.Address, "[]"))
-	// Raw IPs are fine; only domain names are checked.
-	if net.ParseIP(host) != nil {
+	host := strings.ToLower(strings.TrimSpace(strings.Trim(n.Address, "[]")))
+	host = strings.TrimSuffix(host, ".")
+	if host == "" || net.ParseIP(host) != nil {
 		return false
 	}
 	return strings.HasSuffix(host, ".ir")
 }
 
-// HasNoTLS reports whether the node's transport provides no encryption at all.
-// Transport() returns "tcp" or bare "ws"/"grpc"/"httpupgrade" (without -tls)
-// for unencrypted channels; shadowsocks has its own cipher so it passes.
+// HasNoTLS reports whether the node's transport carries the proxy protocol in
+// clear text. Transport() returns "tcp" or a bare "ws"/"grpc"/"httpupgrade"
+// (no "-tls" suffix) in exactly that case, and DPI can fingerprint those
+// handshakes trivially. Shadowsocks, Hysteria2 and TUIC encrypt at the
+// protocol layer, so they are not affected.
 func HasNoTLS(n model.Node) bool {
-	t := Transport(n)
-	switch t {
+	switch Transport(n) {
 	case "tcp", "ws", "grpc", "httpupgrade":
 		return true
 	}
 	return false
 }
 
-// UUIDKey extracts the UUID from a VLESS/VMESS/TUIC node so the feed can
-// limit the number of servers sharing the same user identity, which would
-// indicate the same operator.
-func UUIDKey(n model.Node) string {
-	proto := strings.ToLower(n.Protocol)
-	switch proto {
-	case "vless", "vmess", "tuic":
-		// Address is host:port; UUID is in the userinfo of the original URI.
-		// The parser stores it in n.UserID if present, otherwise n.Password.
-		if n.UserID != "" {
-			return strings.ToLower(n.UserID)
+// IdentityKey returns a stable fingerprint of the credential a node hands to
+// its server, so the feed can stop one operator from occupying most of the
+// list. Two signals are used:
+//
+//   - the user identity (vless/vmess/tuic UUID, trojan/hysteria2 password);
+//   - the Reality public key ("pbk"), which belongs to the server's private
+//     key and is therefore shared by every host of the same operator.
+//
+// The Reality key is checked first: in the current feed one pbk appears on
+// hosts that carry different UUIDs, so keying only on the UUID would miss it.
+// An empty string means "no identity found", and the node is never capped.
+func IdentityKey(n model.Node) string {
+	get := func(keys ...string) string {
+		for _, k := range keys {
+			if v := strings.TrimSpace(n.Params[k]); v != "" {
+				return v
+			}
 		}
-		if n.Password != "" {
-			return strings.ToLower(n.Password)
+		return ""
+	}
+	if pbk := get("pbk", "public-key", "publickey"); pbk != "" {
+		return "pbk:" + pbk
+	}
+	switch strings.ToLower(n.Protocol) {
+	case "vless", "vmess", "tuic":
+		if id := get("uuid", "id"); id != "" {
+			return "uuid:" + strings.ToLower(id)
+		}
+	case "trojan", "hysteria2":
+		if pw := get("password"); pw != "" {
+			return "pw:" + pw
 		}
 	}
 	return ""
+}
+
+// adMarkers are substrings left behind by the Telegram channels that republish
+// these configs. Collectors already strip them from the display name, but they
+// also sit inside query values such as "host" and "path", where they leak the
+// channel name into every TLS handshake the client makes.
+var adMarkers = []string{"telegram", "t.me", "@", "join", "channel", "تلگرام", "کانال"}
+
+// CleanAdParams removes advertising text from URI parameter values. A value
+// that is nothing but an advertisement is dropped; one that merely carries a
+// trailing banner (for example "/path/?Telegram---PLANB_NET") keeps the part
+// before the banner. Credential and cryptographic parameters are never
+// touched, because an "@" inside a password is legitimate.
+func CleanAdParams(n model.Node) model.Node {
+	if len(n.Params) == 0 {
+		return n
+	}
+	protected := map[string]bool{
+		"uuid": true, "id": true, "password": true, "pbk": true, "sid": true,
+		"public-key": true, "publickey": true, "method": true, "spx": true,
+	}
+	cleaned := make(map[string]string, len(n.Params))
+	for k, v := range n.Params {
+		if protected[k] {
+			cleaned[k] = v
+			continue
+		}
+		cleaned[k] = stripAdText(v)
+	}
+	n.Params = cleaned
+	return n
+}
+
+func stripAdText(v string) string {
+	lower := strings.ToLower(v)
+	cut := -1
+	for _, m := range adMarkers {
+		if i := strings.Index(lower, m); i >= 0 && (cut < 0 || i < cut) {
+			cut = i
+		}
+	}
+	if cut < 0 {
+		return v
+	}
+	// Keep the functional prefix (a real path or host) and drop the banner.
+	head := strings.TrimRight(v[:cut], "-_?&/ ")
+	return head
 }
 
 var supportedProtocols = map[string]bool{
 	"vless": true, "vmess": true, "trojan": true, "shadowsocks": true, "hysteria2": true, "tuic": true,
 }
 
-// Prepare dedupes, drops insecure-TLS, .ir-entry, no-TLS and unsupported
-// nodes, limits UUID repetition, then caps the pool at maxCandidates by
-// taking nodes round-robin across transport families so a cap never wipes out
-// a whole family (e.g. all Reality or all UDP).
-//
-// UUID diversity: at most maxPerUUID nodes from any single UUID are kept.
-// A UUID appearing on many servers strongly suggests a single operator; we
-// keep at most 2 to give that operator some representation while preventing
-// them from crowding out unrelated operators.
-const maxPerUUID = 2
+// maxPerIdentity caps how many servers may share one IdentityKey. A single
+// credential spread over many hosts means one operator sees that share of all
+// user traffic; two keeps the operator represented without letting them crowd
+// out unrelated ones. MaxPerExitIP in score.go does the same job for exits,
+// but cannot catch an operator who fronts many different exit addresses.
+const maxPerIdentity = 2
 
+// Prepare dedupes, drops insecure-TLS, .ir-entry, clear-text and unsupported
+// nodes, caps how many servers share one credential, strips advertising from
+// the remaining parameters, then caps the pool at maxCandidates by taking
+// nodes round-robin across transport families so a cap never wipes out a whole
+// family (e.g. all Reality or all UDP).
 func Prepare(nodes []model.Node, maxCandidates int) ([]model.Node, CollectStats) {
 	var st CollectStats
 	st.Parsed = len(nodes)
 	nodes, st.Duplicates = Dedupe(nodes)
-	uuidCount := map[string]int{}
+	identCount := make(map[string]int, len(nodes))
 	kept := make([]model.Node, 0, len(nodes))
 	for _, n := range nodes {
 		if !supportedProtocols[strings.ToLower(n.Protocol)] {
@@ -209,13 +278,14 @@ func Prepare(nodes []model.Node, maxCandidates int) ([]model.Node, CollectStats)
 			st.NoTLS++
 			continue
 		}
-		if uid := UUIDKey(n); uid != "" {
-			uuidCount[uid]++
-			if uuidCount[uid] > maxPerUUID {
+		if id := IdentityKey(n); id != "" {
+			if identCount[id] >= maxPerIdentity {
+				st.SameIdent++
 				continue
 			}
+			identCount[id]++
 		}
-		kept = append(kept, n)
+		kept = append(kept, CleanAdParams(n))
 	}
 	if maxCandidates > 0 && len(kept) > maxCandidates {
 		kept = roundRobinByFamily(kept, maxCandidates)
