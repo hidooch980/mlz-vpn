@@ -143,17 +143,31 @@ func IsIREntryDomain(n model.Node) bool {
 	return strings.HasSuffix(host, ".ir")
 }
 
-// HasNoTLS reports whether the node's transport carries the proxy protocol in
-// clear text. Transport() returns "tcp" or a bare "ws"/"grpc"/"httpupgrade"
-// (no "-tls" suffix) in exactly that case, and DPI can fingerprint those
-// handshakes trivially. Shadowsocks, Hysteria2 and TUIC encrypt at the
-// protocol layer, so they are not affected.
+// HasNoTLS reports whether the node carries its proxy handshake in clear
+// text, so DPI can fingerprint it on sight.
+//
+// The decision is made from the URI parameters rather than from Transport(),
+// because Transport() returns the same "xhttp" string for an XHTTP node with
+// TLS and one without, which let clear-text XHTTP through. Shadowsocks,
+// Hysteria2 and TUIC encrypt at the protocol layer and are never flagged;
+// Trojan is TLS by definition unless it explicitly says otherwise.
 func HasNoTLS(n model.Node) bool {
-	switch Transport(n) {
-	case "tcp", "ws", "grpc", "httpupgrade":
+	proto := strings.ToLower(strings.TrimSpace(n.Protocol))
+	switch proto {
+	case "shadowsocks", "hysteria2", "tuic":
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(n.Params["security"])) {
+	case "tls", "reality", "xtls":
+		return false
+	case "none":
 		return true
 	}
-	return false
+	// vmess carries the flag in "tls" instead of "security".
+	if strings.EqualFold(strings.TrimSpace(n.Params["tls"]), "tls") {
+		return false
+	}
+	return proto != "trojan"
 }
 
 // IdentityKey returns a stable fingerprint of the credential a node hands to
@@ -192,28 +206,37 @@ func IdentityKey(n model.Node) string {
 	return ""
 }
 
-// adMarkers are substrings left behind by the Telegram channels that republish
-// these configs. Collectors already strip them from the display name, but they
-// also sit inside query values such as "host" and "path", where they leak the
-// channel name into every TLS handshake the client makes.
-var adMarkers = []string{"telegram", "t.me", "@", "join", "channel", "تلگرام", "کانال"}
+// adMarkers are substrings left behind by the Telegram channels that
+// republish these configs. Collectors already strip them from the display
+// name, but they also sit inside query values such as "host" and "path",
+// where they leak the channel name into every request the client makes.
+//
+// Only strings that cannot plausibly belong to a working config are listed:
+// "join" and "channel" were tried and removed, because they also appear in
+// legitimate paths ("/joinus") and gRPC service names.
+var adMarkers = []string{"telegram", "t.me", "@", "تلگرام", "کانال"}
+
+// protectedParams never have advertising stripped from them: an "@" inside a
+// password is legitimate, and rewriting a Reality key breaks the handshake.
+var protectedParams = map[string]bool{
+	"uuid": true, "id": true, "password": true, "pbk": true, "sid": true,
+	"public-key": true, "publickey": true, "method": true, "spx": true,
+}
 
 // CleanAdParams removes advertising text from URI parameter values. A value
 // that is nothing but an advertisement is dropped; one that merely carries a
 // trailing banner (for example "/path/?Telegram---PLANB_NET") keeps the part
-// before the banner. Credential and cryptographic parameters are never
-// touched, because an "@" inside a password is legitimate.
+// before the banner.
+//
+// This cleans the parsed representation only. The feed publishes RawURI, so
+// SanitizeURI must be applied to that string as well.
 func CleanAdParams(n model.Node) model.Node {
 	if len(n.Params) == 0 {
 		return n
 	}
-	protected := map[string]bool{
-		"uuid": true, "id": true, "password": true, "pbk": true, "sid": true,
-		"public-key": true, "publickey": true, "method": true, "spx": true,
-	}
 	cleaned := make(map[string]string, len(n.Params))
 	for k, v := range n.Params {
-		if protected[k] {
+		if protectedParams[k] {
 			cleaned[k] = v
 			continue
 		}
@@ -235,8 +258,9 @@ func stripAdText(v string) string {
 		return v
 	}
 	// Keep the functional prefix (a real path or host) and drop the banner.
-	head := strings.TrimRight(v[:cut], "-_?&/ ")
-	return head
+	// "/" stays in place: trimming it would move "/?Telegram---X" from the
+	// server's root to an empty path.
+	return strings.TrimRight(v[:cut], "-_?&= ")
 }
 
 var supportedProtocols = map[string]bool{
