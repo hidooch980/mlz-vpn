@@ -39,6 +39,7 @@ type testedConfig struct {
 	minDegraded   int
 	allowDegraded bool
 	reportPath    string
+	selectedOut   string
 }
 
 // DegradedTag marks a feed published with fewer servers than -min-nodes.
@@ -48,7 +49,7 @@ const DegradedTag = "degraded"
 
 func registerTestedFlags(tc *testedConfig) {
 	flag.BoolVar(&tc.enabled, "test", false, "test every server end to end and publish only the best per exit country")
-	flag.BoolVar(&tc.reportOnly, "report-only", false, "with -test: write the report but not the signed feed (no key needed)")
+	flag.BoolVar(&tc.reportOnly, "report-only", false, "with -test: test and write artifacts without signing a feed (no key needed)")
 	flag.BoolVar(&tc.defaultSrcs, "default-sources", false, "with -test: include the built-in list of public GitHub subscription sources")
 	flag.StringVar(&tc.sourcesFile, "sources-file", "", "with -test: file with one source per line ('URL' or 'repo URL [license]')")
 	flag.StringVar(&tc.seedFeed, "seed-feed", "", "with -test: re-test the servers of this existing feed file too")
@@ -62,6 +63,8 @@ func registerTestedFlags(tc *testedConfig) {
 	flag.IntVar(&tc.minNodes, "min-nodes", 10, "below this many passed servers the feed is tagged degraded (or the run fails without -allow-degraded)")
 	flag.IntVar(&tc.minDegraded, "min-degraded", 3, "with -allow-degraded: absolute floor; below it the run fails and the previous feed stays")
 	flag.BoolVar(&tc.allowDegraded, "allow-degraded", false, "if fewer than -min-nodes servers pass, publish the ones that did with a \"degraded\" tag instead of failing")
+	flag.StringVar(&tc.reportPath, "report", "", "write a JSON run report here")
+	flag.StringVar(&tc.selectedOut, "selected-out", "", "write sanitized tested nodes as JSON for a separate signing job")
 }
 
 func envOr(k, def string) string {
@@ -162,7 +165,17 @@ func runTested(tc testedConfig, legacySources string) ([]model.Node, error) {
 		}
 		fmt.Fprintf(os.Stderr, "only %d servers passed (min %d); publishing them tagged %q\n", len(selected), tc.minNodes, DegradedTag)
 	}
-	return FeedNodesFromResults(selected, degraded), nil
+	nodes := FeedNodesFromResults(selected, degraded)
+	if tc.selectedOut != "" {
+		data, err := json.MarshalIndent(nodes, "", "  ")
+		if err != nil {
+			return nil, fmt.Errorf("marshal selected nodes: %w", err)
+		}
+		if err := os.WriteFile(tc.selectedOut, data, 0o600); err != nil {
+			return nil, fmt.Errorf("write selected nodes: %w", err)
+		}
+	}
+	return nodes, nil
 }
 
 // FeedNodesFromResults turns selected results into feed nodes: region is the
