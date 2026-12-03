@@ -47,243 +47,312 @@ func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, p
 	}
 	runner := newAndroidRunner(cacheDir, tunFD, protector, networkJSON)
 	activeRunner = runner
-	diag := diagnostics.New(probe.NewClient(probe.Config{}))
-	fs := subscription.NewFetcher(androidFeedMirrors, filepath.Join(cacheDir, "feed.v1.json"), androidFeedPublicKey)
-	ruleSets := map[string]string{
-		"geosite-ir": filepath.Join(ruleSetDir, "geosite-ir.srs"),
-		"geoip-ir":  filepath.Join(ruleSetDir, "geoip-ir.srs"),
+	orch = orchestrator.New(orchestrator.Config{
+		CurrentBuild:    111,
+		CurrentVersion:  "1.0.11",
+		UpdatePublicKey: releasePublicKey,
+		CacheDir:        cacheDir,
+		RuleSetDir:      ruleSetDir,
+		AndroidLibDir:   nativeLibDir,
+		LocalMixedPort:  10809,
+		LANSharePort:    10808,
+		FeedSource: subscription.FeedSourceConfig{
+			PublicKeyBase64: feedPublicKey,
+			EmbeddedSeeds:   subscription.EmbeddedSeeds(),
+			FeedURLs: []string{
+				"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
+				"https://cdn.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
+			},
+		},
+		ManifestURLs: releaseManifestURLs,
+	}, runner)
+	if bgCancel != nil {
+		bgCancel()
 	}
-	o := orchestrator.New(fs, diag, runner, ruleSets)
-	o.SetRuntimeConstraints(orchConstraints{networkJSON: networkJSON})
-	orch = o
+	bgCtx, cancel := context.WithCancel(context.Background())
+	bgCancel = cancel
+	o := orch
 	mu.Unlock()
-
-	return initResult(nil)
+	go o.StartBackgroundSync(bgCtx)
+	return GetStatusJSON()
 }
 
-// Connect starts the automatic diagnosis and connection flow. The selected
-// mode is the stable EngineMode string used by Flutter (for example "auto").
-func Connect(mode string) (out string) {
+// UpdatePlatformNetwork refreshes the Android interface snapshot after Wi-Fi,
+// cellular, or hotspot changes. Kotlin calls this from a ConnectivityManager
+// callback so the running tunnel can switch its underlying network without a
+// full reconnect. It is a no-op on non-Android builds.
+func UpdatePlatformNetwork(networkJSON string) (out string) {
+	defer recoverJSON("UpdatePlatformNetwork", &out)
+	mu.Lock()
+	runner := activeRunner
+	mu.Unlock()
+	if runner == nil {
+		return `{"ok":false,"error":"هسته هنوز راه‌اندازی نشده است.","code":"not_initialized"}`
+	}
+	updater, ok := runner.(interface{ updateNetworkJSON(string) })
+	if !ok {
+		return `{"ok":false,"error":"network update is not supported on this platform"}`
+	}
+	updater.updateNetworkJSON(networkJSON)
+	notifyResilienceNetworkChanged() // resilience hook: re-detect filtering mode
+	return `{"ok":true}`
+}
+
+// Connect starts the smart connection pipeline and returns JSON status.
+func Connect(engineMode, countryCode string, batterySaver bool) (out string) {
 	defer recoverJSON("Connect", &out)
 	mu.Lock()
 	o := orch
 	mu.Unlock()
 	if o == nil {
-		return statusJSON(model.ConnectionStatus{State: model.StateError, Error: "موتور اندروید مقداردهی نشده است"})
+		return errNotInitializedJSON
 	}
-	if err := o.Connect(context.Background(), model.EngineMode(mode)); err != nil {
-		return statusJSON(connectErrorStatus(o, err))
+
+	country := model.CountryPreference{Auto: countryCode == "" || countryCode == "auto", Code: countryCode}
+	if engineMode == "" {
+		engineMode = string(model.EngineModeAuto)
 	}
-	return statusJSON(o.Status())
+	err := o.Connect(context.Background(), orchestrator.ConnectRequest{
+		TunnelMode:   model.TunnelModeTUN,
+		EngineMode:   model.EngineMode(engineMode),
+		Country:      country,
+		BatterySaver: batterySaver,
+	})
+	return connectResultJSON(o.Snapshot(), err)
 }
 
-// Disconnect stops the core and cleans all temporary files created by Go.
+// Disconnect stops all cores cleanly.
 func Disconnect() (out string) {
 	defer recoverJSON("Disconnect", &out)
-	stopHealing()
 	mu.Lock()
 	o := orch
-	mu.Unlock()
-	if o == nil {
-		return statusJSON(model.ConnectionStatus{State: model.StateDisconnected})
-	}
-	if err := o.Disconnect(); err != nil {
-		return statusJSON(model.ConnectionStatus{State: model.StateError, Error: err.Error()})
-	}
-	return statusJSON(o.Status())
-}
-
-// CancelConnect aborts diagnosis/retry work but does not wait for the
-// underlying Connect call. Kotlin calls Disconnect afterwards, off the main
-// thread, to perform the bounded cleanup.
-func CancelConnect() (out string) {
-	defer recoverJSON("CancelConnect", &out)
-	stopHealing()
-	mu.Lock()
-	o := orch
-	mu.Unlock()
-	if o == nil {
-		return statusJSON(model.ConnectionStatus{State: model.StateDisconnected})
-	}
-	o.CancelConnect()
-	return statusJSON(o.Status())
-}
-
-// Status returns the current Go engine state as JSON.
-func Status() (out string) {
-	defer recoverJSON("Status", &out)
-	mu.Lock()
-	o := orch
-	mu.Unlock()
-	if o == nil {
-		return statusJSON(model.ConnectionStatus{State: model.StateDisconnected})
-	}
-	return statusJSON(o.Status())
-}
-
-// Health is a cheap liveness probe used by the UI to distinguish a real
-// disconnected state from an unreachable/crashed platform engine.
-func Health() (out string) {
-	defer recoverJSON("Health", &out)
-	return `{"ok":true}`
-}
-
-// Probe runs a diagnosis snapshot and returns it as JSON without connecting.
-func Probe(networkJSON string) (out string) {
-	defer recoverJSON("Probe", &out)
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	defer cancel()
-	d := diagnostics.New(probe.NewClient(probe.Config{}))
-	c := diagnostics.ParseConstraints(networkJSON)
-	r, err := d.Diagnose(ctx, c)
-	if err != nil {
-		return errorJSON(err)
-	}
-	return marshalJSON(r)
-}
-
-// StartHealing enables the mobile 30-second health-check loop.
-func StartHealing() (out string) {
-	defer recoverJSON("StartHealing", &out)
-	mu.Lock()
-	if orch == nil {
-		mu.Unlock()
-		return errorJSON(fmt.Errorf("موتور اندروید مقداردهی نشده است"))
-	}
-	if bgCancel != nil {
-		bgCancel()
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	bgCancel = cancel
-	o := orch
-	mu.Unlock()
-	go o.RunHealthLoop(ctx, 30*time.Second)
-	return `{"ok":true}`
-}
-
-// StopHealing disables background checks before Android tears the service down.
-func StopHealing() (out string) {
-	defer recoverJSON("StopHealing", &out)
-	stopHealing()
-	return `{"ok":true}`
-}
-
-func stopHealing() {
-	mu.Lock()
-	if bgCancel != nil {
-		bgCancel()
-		bgCancel = nil
-	}
-	mu.Unlock()
-}
-
-// CheckForUpdate returns a signed-version result as JSON. Android downloads
-// the verified APK URL itself so PackageInstaller remains in Kotlin.
-func CheckForUpdate(currentVersion string, buildNumber int64, manifestURLsJSON string) (out string) {
-	defer recoverJSON("CheckForUpdate", &out)
-	var urls []string
-	if err := json.Unmarshal([]byte(manifestURLsJSON), &urls); err != nil {
-		return errorJSON(err)
-	}
-	u := updater.New(urls, releasePublicKey, filepath.Join(os.TempDir(), "mlz-android-updates"))
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	m, available, err := u.Check(ctx, currentVersion, buildNumber)
-	if err != nil {
-		return errorJSON(err)
-	}
-	return marshalJSON(map[string]any{"available": available, "manifest": m})
-}
-
-// Shutdown releases Go-owned resources when VpnService is destroyed.
-func Shutdown() (out string) {
-	defer recoverJSON("Shutdown", &out)
-	stopHealing()
-	mu.Lock()
-	o := orch
-	orch = nil
-	activeRunner = nil
 	mu.Unlock()
 	if o != nil {
-		if err := o.Disconnect(); err != nil {
-			return errorJSON(err)
-		}
+		_ = o.Disconnect()
 	}
+	return GetStatusJSON()
+}
+
+// SetPowerState tells the engine whether the screen is on and whether
+// Android battery saver is active. The connected-server health check runs
+// every probe.ActiveHealthInterval (10 s) normally and backs off to
+// probe.ActiveHealthIntervalThrottled while the screen is off or battery
+// saver is on. Kotlin calls it from screen and power-save broadcasts.
+func SetPowerState(screenOn, powerSave bool) string {
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	if o == nil {
+		return `{"ok":false,"error":"engine not initialized"}`
+	}
+	o.SetPowerState(screenOn, powerSave)
 	return `{"ok":true}`
 }
 
-func statusJSON(s model.ConnectionStatus) string { return marshalJSON(s) }
-func errorJSON(err error) string                 { return marshalJSON(map[string]any{"error": err.Error()}) }
+// TestIPHealth runs the clickable IP rectangle verification and returns JSON.
+func TestIPHealth() (out string) {
+	defer recoverJSON("TestIPHealth", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
 
-func marshalJSON(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return fmt.Sprintf(`{"error":%q}`, err.Error())
+	// The IP rectangle must also work before the first successful VPN connection:
+	// a direct check still tells the user their real ISP IP and proves that the
+	// public-IP endpoints are reachable. It is explicitly marked as non-tunneled.
+	if o == nil {
+		res, err := probe.RunIPHealthCheck(ctx, 0)
+		if err != nil {
+			b, _ := json.Marshal(map[string]string{"error": err.Error()})
+			return string(b)
+		}
+		b, _ := json.Marshal(res)
+		return string(b)
 	}
+	res, err := o.TestIPHealth(ctx)
+	if err != nil {
+		b, _ := json.Marshal(map[string]string{"error": err.Error()})
+		return string(b)
+	}
+	b, _ := json.Marshal(res)
 	return string(b)
 }
 
-func initResult(err error) string {
+// RunDiagnostics runs the 9-step diagnostic pipeline and returns JSON.
+func RunDiagnostics() (out string) {
+	defer recoverJSON("RunDiagnostics", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if o == nil {
+		// The VPN service is not running yet (the user opened diagnostics while
+		// disconnected). Still run the local, read-only checks so the screen can
+		// explain the base network/DNS/DPI state instead of failing with a raw
+		// engine error. Core/exit checks remain informational.
+		report, _ := diagnostics.RunDiagnostics(ctx, diagnostics.NewLiveProber())
+		appendOfflineFilteringStep(ctx, &report) // resilience hook
+		b, _ := json.Marshal(report)
+		return string(b)
+	}
+	b, _ := json.Marshal(o.RunSmartDiagnostics(ctx))
+	return string(b)
+}
+
+// AutoHealDiagnostics runs diagnostics, applies safe automatic repairs, and
+// verifies the exit IP. Exposed to Flutter through the same JSON bridge.
+func AutoHealDiagnostics() (out string) {
+	defer recoverJSON("AutoHealDiagnostics", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	if o == nil {
+		return `{"error":"برای رفع خودکار، ابتدا اتصال VPN را برقرار کنید."}`
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	b, _ := json.Marshal(o.AutoHealDiagnostics(ctx))
+	return string(b)
+}
+
+// ToggleLANSharing toggles hotspot proxy sharing on 0.0.0.0:10808.
+func ToggleLANSharing(enabled, usePIN bool) (out string) {
+	defer recoverJSON("ToggleLANSharing", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	if o == nil {
+		return errNotInitializedJSON
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	info, err := o.SetLANSharing(ctx, enabled, usePIN)
 	if err != nil {
-		return errorJSON(err)
+		b, _ := json.Marshal(map[string]string{"error": err.Error()})
+		return string(b)
 	}
-	return `{"ok":true}`
+	b, _ := json.Marshal(info)
+	return string(b)
 }
 
-func connectErrorStatus(o *orchestrator.Orchestrator, err error) model.ConnectionStatus {
-	st := o.Status()
-	if st.Error == "" {
-		st.State = model.StateError
-		st.Error = err.Error()
+// CheckAppUpdate checks GitHub Releases and returns JSON for the Flutter UI.
+func CheckAppUpdate() (out string) {
+	defer recoverJSON("CheckAppUpdate", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	if o == nil {
+		return errNotInitializedJSON
 	}
-	return st
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	res, err := o.CheckAppUpdate(ctx)
+	if err != nil {
+		b, _ := json.Marshal(map[string]string{"error": err.Error()})
+		return string(b)
+	}
+	b, _ := json.Marshal(res)
+	return string(b)
 }
 
-type orchConstraints struct{ networkJSON string }
-
-func (c orchConstraints) IsRoaming() bool { return jsonBool(c.networkJSON, "is_roaming") }
-func (c orchConstraints) IsMetered() bool { return jsonBool(c.networkJSON, "is_metered") }
-func (c orchConstraints) BatteryPct() int { return jsonInt(c.networkJSON, "battery_pct") }
-
-func jsonBool(raw, key string) bool {
-	var v map[string]any
-	if json.Unmarshal([]byte(raw), &v) != nil {
-		return false
+// CheckAppUpdateStandalone checks GitHub Releases without requiring a live
+// tunnel, so the Android UI can offer updates before connecting.
+func CheckAppUpdateStandalone(currentBuild int32, currentVersion string) (out string) {
+	defer recoverJSON("CheckAppUpdateStandalone", &out)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	res, err := updater.CheckForUpdateVersionSigned(ctx, int(currentBuild), currentVersion, releaseManifestURLs, 0, releasePublicKey)
+	if err != nil {
+		b, _ := json.Marshal(map[string]string{"error": err.Error()})
+		return string(b)
 	}
-	b, _ := v[key].(bool)
-	return b
+	b, _ := json.Marshal(res)
+	return string(b)
 }
 
-func jsonInt(raw, key string) int {
-	var v map[string]any
-	if json.Unmarshal([]byte(raw), &v) != nil {
-		return 0
-	}
-	if n, ok := v[key].(float64); ok {
-		return int(n)
-	}
-	return 0
+// releaseManifestURLs lists where the signed version.json is published (the
+// GitHub release asset; version.json is not committed to main).
+var releaseManifestURLs = []string{
+	"https://github.com/hidooch980/mlz-vpn/releases/latest/download/version.json",
 }
 
-// The feed signer and release signer are deliberately separate identities.
-// The release key is provisioned once and embedded before a public release.
+// Feed and release signatures use separate identities. Replace the release
+// placeholder once with the public half generated for MLZ_RELEASE_PRIVKEY
+// before creating a release build.
 const (
-	androidFeedPublicKey = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
-	releasePublicKey     = "REPLACE_WITH_MLZ_RELEASE_PUBKEY"
+	feedPublicKey    = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
+	releasePublicKey = "REPLACE_WITH_MLZ_RELEASE_PUBKEY"
 )
 
-var androidFeedMirrors = []string{
-	"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
-	"https://cdn.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
+// DownloadVerifiedAppUpdate fetches the release manifest itself, verifies its
+// Ed25519 signature, and downloads this device's APK into cacheDir/updates
+// using only the URL and SHA-256 from the signed manifest (host allowlist and
+// SHA-256 enforced). cacheDir must be the directory exposed by the
+// FileProvider (cache/updates).
+func DownloadVerifiedAppUpdate(cacheDir string, currentBuild int32, currentVersion string) (out string) {
+	defer recoverJSON("DownloadVerifiedAppUpdate", &out)
+	if strings.TrimSpace(cacheDir) == "" {
+		return updateErrorJSON("مسیر کش برنامه برای دریافت به‌روزرسانی در دسترس نیست.")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	res, err := updater.DownloadVerifiedUpdate(ctx, updater.VerifiedDownloadOptions{
+		CurrentBuild:    int(currentBuild),
+		CurrentVersion:  currentVersion,
+		ManifestURLs:    releaseManifestURLs,
+		PublicKeyBase64: releasePublicKey,
+		DestDir:         filepath.Join(cacheDir, "updates"),
+	})
+	if err != nil {
+		return updateErrorJSON(fmt.Sprintf("دریافت به‌روزرسانی ناموفق بود: %v", err))
+	}
+	info, err := os.Stat(res.Path)
+	if err != nil || info.Size() <= 0 {
+		return updateErrorJSON("فایل به‌روزرسانی پس از دانلود معتبر نیست.")
+	}
+	b, _ := json.Marshal(map[string]any{
+		"path":    res.Path,
+		"bytes":   info.Size(),
+		"sha256":  res.SHA256,
+		"version": res.Version,
+	})
+	return string(b)
 }
 
-// Keep Android TLS policy strict even when public subscription nodes request
-// allowInsecure: the runner removes those nodes before they reach a core.
-func isTruthy(v string) bool {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "1", "true", "yes", "on":
-		return true
-	default:
-		return false
+func updateErrorJSON(message string) string {
+	b, _ := json.Marshal(map[string]string{"error": message})
+	return string(b)
+}
+
+// GetStatusJSON returns the current StatusSnapshot as JSON for Flutter EventChannel.
+func GetStatusJSON() (out string) {
+	defer recoverJSON("GetStatusJSON", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	if o == nil {
+		return `{"state":"disconnected"}`
 	}
+	b, _ := json.Marshal(o.Snapshot())
+	return string(b)
+}
+
+// Health reports whether the engine is initialized and which build it is, so
+// the UI can tell "engine not running" apart from a failed request.
+func Health() (out string) {
+	defer recoverJSON("Health", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	res := map[string]any{"ok": true, "api_version": 1, "initialized": o != nil, "state": "disconnected"}
+	if o != nil {
+		version, build := o.BuildInfo()
+		res["version"] = version
+		res["build"] = build
+		res["state"] = o.Snapshot().State
+	}
+	b, _ := json.Marshal(res)
+	return string(b)
 }
