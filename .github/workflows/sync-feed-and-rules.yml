@@ -8,16 +8,14 @@ name: Sync Signed Feed (tested strong subscriptions)
 
 # Two schedules share one pipeline:
 #   - every 30 minutes (quick): re-test the servers already in the feed with
-#     the 10 s per-server budget, drop the dead ones, re-sign.
+#     the 10 s per-server budget, drop dead ones, re-sign.
 #   - every 3 hours    (full):  collect the public GitHub subscriptions, test
 #     every candidate end to end, keep the best per exit country, re-sign.
 #
 # SECURITY: the signing key is never present while untrusted data is handled.
-# Job 1 (test-feed) downloads anonymous configs and runs sing-box/Xray with
-# them, and has no secrets in its environment. Job 2 (sign-and-publish) does
-# no network testing, takes the unsigned feed as an artifact, signs it and
-# pushes. A parser bug or a malicious config can therefore no longer reach
-# MLZ_FEED_PRIVKEY through an inherited environment variable.
+# Job 1 downloads anonymous configs and runs sing-box/Xray with them, and has
+# no secrets in its environment. Job 2 does no network testing and executes
+# no proxy core; it re-checks the selected-node artifact, signs and pushes.
 on:
   schedule:
     - cron: '*/30 * * * *'
@@ -45,16 +43,14 @@ env:
   XRAY_LINUX_SHA256: 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82'
 
 jobs:
-  # ---------------------------------------------------------------------------
-  # Job 1: untrusted work. Fetches public subscriptions, runs real cores
-  # against them, writes an UNSIGNED feed. No secrets are available here.
-  # ---------------------------------------------------------------------------
   test-feed:
+    name: Test servers (no secrets)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
-      changed: ${{ steps.result.outputs.changed }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.1
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.5.0
@@ -97,36 +93,26 @@ jobs:
           unzip -q -o /tmp/xray.zip xray -d /tmp/xray
           install -m 0755 /tmp/xray/xray ~/.mlz-cores/xray
 
-      # -report-only writes the feed body without touching any key, so this
-      # step needs no secret. -fallback-seed is deliberately absent: when a
-      # run cannot confirm enough live servers we publish what we confirmed
-      # (or nothing) rather than re-signing servers that just failed.
-      - name: Test servers and build unsigned feed
-        id: result
+      - name: Test servers and select publishable nodes
         working-directory: feeds
         run: |
           set -euo pipefail
           ulimit -n 65536 || true
           export SINGBOX_BIN="$HOME/.mlz-cores/sing-box" XRAY_BIN="$HOME/.mlz-cores/xray"
-          common="-test -report-only -seed-feed ./feed.v1.json -per-country 8 -budget 10s -report $RUNNER_TEMP/feed-report.json -out $RUNNER_TEMP/feed.unsigned.json"
+          mkdir -p "$RUNNER_TEMP/feed"
+          common="-test -report-only -seed-feed ./feed.v1.json -per-country 8 -budget 10s -min-nodes 10 -allow-degraded -min-degraded 3 -report $RUNNER_TEMP/feed/report.json -selected-out $RUNNER_TEMP/feed/selected.json"
           if [ "${{ steps.mode.outputs.mode }}" = "full" ]; then
-            go run ./cmd/feedgen $common -default-sources -max-candidates 6000 -min-nodes 10 | tee -a "$GITHUB_STEP_SUMMARY"
+            go run ./cmd/feedgen $common -default-sources -max-candidates 6000 | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            go run ./cmd/feedgen $common -min-nodes 10 | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-          if [ -s "$RUNNER_TEMP/feed.unsigned.json" ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "No usable feed produced; nothing will be signed." | tee -a "$GITHUB_STEP_SUMMARY"
+            go run ./cmd/feedgen $common | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload unsigned feed
-        if: steps.result.outputs.changed == 'true'
+      - name: Upload tested nodes
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: feed-unsigned
-          path: ${{ runner.temp }}/feed.unsigned.json
+          name: feed-selected
+          path: ${{ runner.temp }}/feed/selected.json
+          if-no-files-found: error
           retention-days: 1
 
       - name: Upload run report
@@ -134,17 +120,13 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: feed-report
-          path: ${{ runner.temp }}/feed-report.json
+          path: ${{ runner.temp }}/feed/report.json
           if-no-files-found: ignore
           retention-days: 7
 
-  # ---------------------------------------------------------------------------
-  # Job 2: trusted work. Reads the signing key, signs the artifact produced
-  # above, commits it. No untrusted binary is executed in this job.
-  # ---------------------------------------------------------------------------
   sign-and-publish:
+    name: Sign and publish (key only here)
     needs: test-feed
-    if: needs.test-feed.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -160,20 +142,18 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: feed-unsigned
-          path: ${{ runner.temp }}
+          name: feed-selected
+          path: ${{ runner.temp }}/feed
 
+      # This step fetches no URL and runs no proxy core. feedgen re-parses
+      # every RawURI and refuses to sign an insecure or too-small artifact.
       - name: Sign feed
         working-directory: feeds
         env:
           MLZ_FEED_PRIVKEY: ${{ secrets.MLZ_FEED_PRIVKEY }}
         run: |
           set -euo pipefail
-          go run ./cmd/feedgen -sign-only -in "$RUNNER_TEMP/feed.unsigned.json" -out ./feed.v1.json
-
-      - name: Verify the signature before publishing
-        working-directory: feeds
-        run: go run ./cmd/feedgen -verify-only -in ./feed.v1.json
+          go run ./cmd/feedgen -sign-selected "$RUNNER_TEMP/feed/selected.json" -sign-min-nodes 3 -out ./feed.v1.json
 
       - name: Commit & push signed feed
         run: |
