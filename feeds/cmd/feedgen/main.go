@@ -1,5 +1,10 @@
 // Command feedgen aggregates public proxy sources, deduplicates nodes,
 // signs feed.v1.json with Ed25519, and outputs the signed feed bundle.
+//
+// Two-stage use (recommended for CI, keeps the key away from untrusted input):
+//
+//	feedgen -test -report-only -selected-out selected.json ...   # no key
+//	MLZ_FEED_PRIVKEY=... feedgen -sign-selected selected.json -out feed.v1.json
 package main
 
 import (
@@ -103,26 +108,13 @@ func appendUniqueVerifiedNodes(dst []model.Node, seen map[string]struct{}, nodes
 	return dst, dropped
 }
 
-func main() {
-	sourcesFlag := flag.String("sources", "", "comma-separated URLs of upstream open-source proxy lists")
-	outPath := flag.String("out", "feed.v1.json", "output signed feed path")
-	var tc testedConfig
-	registerTestedFlags(&tc)
-	flag.Parse()
-
-	if tc.enabled && tc.reportOnly {
-		if _, err := runTested(tc, *sourcesFlag); err != nil {
-			fmt.Fprintf(os.Stderr, "tested pipeline: %v\n", err)
-			os.Exit(1)
-		}
-		return
-	}
-
+// loadFeedPrivateKey reads MLZ_FEED_PRIVKEY and exits on anything but a valid
+// Ed25519 private key. Never publish an unsigned feed: clients reject it
+// (fail closed) and a missing CI secret must surface as a failed job, not a
+// dead feed.
+func loadFeedPrivateKey() ed25519.PrivateKey {
 	privB64 := strings.TrimSpace(os.Getenv("MLZ_FEED_PRIVKEY"))
-	var privKey ed25519.PrivateKey
 	if privB64 == "" {
-		// Never publish an unsigned feed: clients reject it (fail closed) and a
-		// missing CI secret must surface as a failed job, not a dead feed.
 		fmt.Fprintf(os.Stderr, "MLZ_FEED_PRIVKEY is required\n")
 		os.Exit(1)
 	}
@@ -131,7 +123,70 @@ func main() {
 		fmt.Fprintf(os.Stderr, "invalid MLZ_FEED_PRIVKEY\n")
 		os.Exit(1)
 	}
-	privKey = ed25519.PrivateKey(raw)
+	return ed25519.PrivateKey(raw)
+}
+
+// readSelectedNodes loads the output of a -report-only -selected-out run.
+// Every node is re-parsed from its RawURI and re-checked for the publish
+// policy, so a tampered artifact cannot smuggle an insecure server past
+// the signer.
+func readSelectedNodes(path string, minNodes int) ([]model.Node, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var nodes []model.Node
+	if err := json.Unmarshal(raw, &nodes); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	out := make([]model.Node, 0, len(nodes))
+	for _, n := range nodes {
+		re, err := parser.ParseURI(n.RawURI)
+		if err != nil {
+			return nil, fmt.Errorf("selected node %q has an unparsable URI: %w", n.Name, err)
+		}
+		if parser.IsInsecureTLS(re) {
+			return nil, fmt.Errorf("selected node %q disables TLS verification; refusing to sign", n.Name)
+		}
+		out = append(out, n)
+	}
+	if len(out) < minNodes {
+		return nil, fmt.Errorf("only %d selected nodes; refusing to sign (min %d)", len(out), minNodes)
+	}
+	return out, nil
+}
+
+func main() {
+	sourcesFlag := flag.String("sources", "", "comma-separated URLs of upstream open-source proxy lists")
+	outPath := flag.String("out", "feed.v1.json", "output signed feed path")
+	signSelected := flag.String("sign-selected", "", "sign the nodes written by a previous -report-only -selected-out run; nothing is fetched or executed")
+	signMin := flag.Int("sign-min-nodes", 3, "with -sign-selected: refuse to sign fewer nodes than this")
+	var tc testedConfig
+	registerTestedFlags(&tc)
+	flag.Parse()
+
+	// Stage 2 of the two-stage pipeline: the only mode that holds the key
+	// while doing nothing else.
+	if *signSelected != "" {
+		nodes, err := readSelectedNodes(*signSelected, *signMin)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "sign-selected: %v\n", err)
+			os.Exit(1)
+		}
+		writeFeed(nodes, loadFeedPrivateKey(), *outPath)
+		return
+	}
+
+	// Stage 1: test with no key in the environment.
+	if tc.enabled && tc.reportOnly {
+		if _, err := runTested(tc, *sourcesFlag); err != nil {
+			fmt.Fprintf(os.Stderr, "tested pipeline: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	privKey := loadFeedPrivateKey()
 
 	if tc.enabled {
 		nodes, err := runTested(tc, *sourcesFlag)
