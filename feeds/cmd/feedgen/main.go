@@ -21,6 +21,7 @@ import (
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/parser"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/subtest"
 )
 
 type canonicalFeed struct {
@@ -83,22 +84,17 @@ func BuildAndSignFeed(nodes []model.Node, privKey ed25519.PrivateKey, now time.T
 // maxFeedNodes caps the published feed size.
 const maxFeedNodes = 120
 
-// appendUniqueVerifiedNodes appends nodes to dst, skipping duplicate
-// address:port:protocol endpoints and any node that disables TLS certificate
-// verification (insecure=1, allowInsecure=1, skip-cert-verify=true). It never
-// grows dst beyond limit. It returns the new slice and how many insecure
-// nodes were dropped.
+// appendUniqueVerifiedNodes applies the same publish policy used by the tested
+// pipeline, then appends unique endpoints without exceeding limit. It returns
+// how many nodes the policy removed.
 func appendUniqueVerifiedNodes(dst []model.Node, seen map[string]struct{}, nodes []model.Node, limit int) ([]model.Node, int) {
-	dropped := 0
-	for _, n := range nodes {
+	prepared, st := subtest.Prepare(nodes, 0)
+	dropped := st.Insecure + st.IRDomain + st.NoTLS + st.SameIdent + st.Unsupported
+	for _, n := range prepared {
 		if len(dst) >= limit {
 			break
 		}
-		if parser.IsInsecureTLS(n) {
-			dropped++
-			continue
-		}
-		key := fmt.Sprintf("%s:%d:%s", n.Address, n.Port, n.Protocol)
+		key := subtest.EndpointKey(n)
 		if _, dup := seen[key]; dup {
 			continue
 		}
@@ -127,9 +123,10 @@ func loadFeedPrivateKey() ed25519.PrivateKey {
 }
 
 // readSelectedNodes loads the output of a -report-only -selected-out run.
-// Every node is re-parsed from its RawURI and re-checked for the publish
-// policy, so a tampered artifact cannot smuggle an insecure server past
-// the signer.
+// Every RawURI is parsed again and the complete publish policy is re-applied,
+// so a tampered artifact cannot smuggle a clear-text, .ir, insecure, unsupported
+// or overrepresented-operator node past the signer. A mismatch is rejected
+// instead of silently changing what the test job selected.
 func readSelectedNodes(path string, minNodes int) ([]model.Node, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -139,21 +136,29 @@ func readSelectedNodes(path string, minNodes int) ([]model.Node, error) {
 	if err := json.Unmarshal(raw, &nodes); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	out := make([]model.Node, 0, len(nodes))
+	reparsed := make([]model.Node, 0, len(nodes))
 	for _, n := range nodes {
 		re, err := parser.ParseURI(n.RawURI)
 		if err != nil {
 			return nil, fmt.Errorf("selected node %q has an unparsable URI: %w", n.Name, err)
 		}
-		if parser.IsInsecureTLS(re) {
-			return nil, fmt.Errorf("selected node %q disables TLS verification; refusing to sign", n.Name)
-		}
-		out = append(out, n)
+		// Preserve measurements produced by the no-secret test job. Security-
+		// relevant protocol/address/params come only from the reparsed URI.
+		re.Name = n.Name
+		re.Region = n.Region
+		re.Engine = n.Engine
+		re.Tags = append([]string(nil), n.Tags...)
+		re.Weight = n.Weight
+		reparsed = append(reparsed, re)
 	}
-	if len(out) < minNodes {
-		return nil, fmt.Errorf("only %d selected nodes; refusing to sign (min %d)", len(out), minNodes)
+	prepared, st := subtest.Prepare(reparsed, 0)
+	if len(prepared) != len(reparsed) {
+		return nil, fmt.Errorf("selected artifact violates publish policy (insecure=%d, ir_domain=%d, no_tls=%d, same_identity=%d, unsupported=%d, duplicates=%d)", st.Insecure, st.IRDomain, st.NoTLS, st.SameIdent, st.Unsupported, st.Duplicates)
 	}
-	return out, nil
+	if len(prepared) < minNodes {
+		return nil, fmt.Errorf("only %d selected nodes; refusing to sign (min %d)", len(prepared), minNodes)
+	}
+	return prepared, nil
 }
 
 func main() {
@@ -220,7 +225,7 @@ func main() {
 		var dropped int
 		allNodes, dropped = appendUniqueVerifiedNodes(allNodes, seen, parser.ParseSubscriptionText(string(body)), maxFeedNodes)
 		if dropped > 0 {
-			fmt.Fprintf(os.Stderr, "dropped %d nodes with TLS verification disabled from %s\n", dropped, src)
+			fmt.Fprintf(os.Stderr, "dropped %d nodes that violate the feed publish policy from %s\n", dropped, src)
 		}
 	}
 
