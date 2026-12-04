@@ -36,13 +36,20 @@ type testedConfig struct {
 	maxCandidates int
 	maxNodes      int
 	minNodes      int
+	minDegraded   int
+	allowDegraded bool
 	reportPath    string
-	fallbackSeed  bool
+	selectedOut   string
 }
+
+// DegradedTag marks a feed published with fewer servers than -min-nodes.
+// Clients may show it to the user; it never replaces the "verified" tag,
+// because every published server still passed the full test.
+const DegradedTag = "degraded"
 
 func registerTestedFlags(tc *testedConfig) {
 	flag.BoolVar(&tc.enabled, "test", false, "test every server end to end and publish only the best per exit country")
-	flag.BoolVar(&tc.reportOnly, "report-only", false, "with -test: write the report but not the signed feed (no key needed)")
+	flag.BoolVar(&tc.reportOnly, "report-only", false, "with -test: test and write artifacts without signing a feed (no key needed)")
 	flag.BoolVar(&tc.defaultSrcs, "default-sources", false, "with -test: include the built-in list of public GitHub subscription sources")
 	flag.StringVar(&tc.sourcesFile, "sources-file", "", "with -test: file with one source per line ('URL' or 'repo URL [license]')")
 	flag.StringVar(&tc.seedFeed, "seed-feed", "", "with -test: re-test the servers of this existing feed file too")
@@ -53,9 +60,11 @@ func registerTestedFlags(tc *testedConfig) {
 	flag.IntVar(&tc.perCountry, "per-country", 8, "servers kept per exit country")
 	flag.IntVar(&tc.maxCandidates, "max-candidates", 6000, "cap on servers tested per run (spread across transports)")
 	flag.IntVar(&tc.maxNodes, "max-nodes", 200, "cap on servers published")
-	flag.IntVar(&tc.minNodes, "min-nodes", 10, "refuse to publish fewer tested servers than this")
+	flag.IntVar(&tc.minNodes, "min-nodes", 10, "below this many passed servers the feed is tagged degraded (or the run fails without -allow-degraded)")
+	flag.IntVar(&tc.minDegraded, "min-degraded", 3, "with -allow-degraded: absolute floor; below it the run fails and the previous feed stays")
+	flag.BoolVar(&tc.allowDegraded, "allow-degraded", false, "if fewer than -min-nodes servers pass, publish the ones that did with a \"degraded\" tag instead of failing")
 	flag.StringVar(&tc.reportPath, "report", "", "write a JSON run report here")
-	flag.BoolVar(&tc.fallbackSeed, "fallback-seed", false, "if too few servers pass, re-sign the -seed-feed servers unchanged instead of failing (keeps a 5-minute-TTL feed from expiring)")
+	flag.StringVar(&tc.selectedOut, "selected-out", "", "write sanitized tested nodes as JSON for a separate signing job")
 }
 
 func envOr(k, def string) string {
@@ -76,6 +85,7 @@ type testReport struct {
 	Countries   []countrySummary     `json:"countries"`
 	Selected    []subtest.Result     `json:"selected"`
 	PassedByCC  map[string]int       `json:"passed_by_country"`
+	Degraded    bool                 `json:"degraded"`
 	// ByTransport counts "transport stage" outcomes (stage "ok" = passed)
 	// and FailureSamples keeps a few error strings per transport, so a CI
 	// run shows whether a whole transport is failing for a tester reason.
@@ -137,7 +147,9 @@ func runTested(tc testedConfig, legacySources string) ([]model.Node, error) {
 		selected = selected[:tc.maxNodes]
 	}
 
+	degraded := len(selected) < tc.minNodes
 	report := buildReport(tc, cst, len(seed), rst, results, selected)
+	report.Degraded = degraded
 	printSummary(os.Stdout, report)
 	if tc.reportPath != "" {
 		data, _ := json.MarshalIndent(report, "", "  ")
@@ -145,38 +157,50 @@ func runTested(tc testedConfig, legacySources string) ([]model.Node, error) {
 			return nil, err
 		}
 	}
-	if len(selected) < tc.minNodes {
-		if tc.fallbackSeed && len(seed) >= 3 {
-			// The feed TTL is 5 minutes, so failing here would let clients see
-			// an expired feed. Re-sign the previous servers as they were; the
-			// app's own 10 s re-test still filters dead ones on device.
-			fmt.Fprintf(os.Stderr, "only %d servers passed; re-signing %d previous servers\n", len(selected), len(seed))
-			return seed, nil
+	if degraded {
+		// Servers that just failed the test are never re-signed as verified.
+		// Either publish the thin set honestly, or keep the previous file.
+		if !tc.allowDegraded || len(selected) < tc.minDegraded {
+			return nil, fmt.Errorf("only %d servers passed; refusing to publish (min %d, degraded floor %d)", len(selected), tc.minNodes, tc.minDegraded)
 		}
-		// Keep the previously published feed rather than shrink it to a
-		// handful of servers when sources or the runner network misbehave.
-		return nil, fmt.Errorf("only %d servers passed; refusing to publish (min %d)", len(selected), tc.minNodes)
+		fmt.Fprintf(os.Stderr, "only %d servers passed (min %d); publishing them tagged %q\n", len(selected), tc.minNodes, DegradedTag)
 	}
-	return FeedNodesFromResults(selected), nil
+	nodes := FeedNodesFromResults(selected, degraded)
+	if tc.selectedOut != "" {
+		data, err := json.MarshalIndent(nodes, "", "  ")
+		if err != nil {
+			return nil, fmt.Errorf("marshal selected nodes: %w", err)
+		}
+		if err := os.WriteFile(tc.selectedOut, data, 0o600); err != nil {
+			return nil, fmt.Errorf("write selected nodes: %w", err)
+		}
+	}
+	return nodes, nil
 }
 
 // FeedNodesFromResults turns selected results into feed nodes: region is the
 // measured exit country, weight the score, tags the transport, and the
-// display name is replaced with a clean "🇩🇪 DE-01 reality" label.
-func FeedNodesFromResults(selected []subtest.Result) []model.Node {
+// display name is replaced with a clean "🇩🇪 DE-01 reality" label. The raw
+// link is sanitized, because that is what the feed actually serializes.
+func FeedNodesFromResults(selected []subtest.Result, degraded bool) []model.Node {
 	nodes := make([]model.Node, 0, len(selected))
 	idx := map[string]int{}
 	for _, r := range selected {
 		n := r.Node
 		idx[r.Country]++
 		name := subtest.DisplayName(r.Country, idx[r.Country], r.Transport)
-		if renamed, err := subtest.RenameURI(n.RawURI, name); err == nil {
-			n.RawURI = renamed
+		raw := subtest.SanitizeURI(n.RawURI)
+		if renamed, err := subtest.RenameURI(raw, name); err == nil {
+			raw = renamed
 		}
+		n.RawURI = raw
 		n.Name = name
 		n.Region = r.Country
 		n.Weight = min(1, max(0.5, r.Score))
 		n.Tags = []string{"verified", r.Transport}
+		if degraded {
+			n.Tags = append(n.Tags, DegradedTag)
+		}
 		nodes = append(nodes, n)
 	}
 	return nodes
@@ -267,8 +291,13 @@ func printSummary(w io.Writer, rep testReport) {
 		}
 	}
 	fmt.Fprintf(w, "## Strong subscriptions run\n\n")
-	fmt.Fprintf(w, "- sources: %d ok / %d\n- parsed: %d, duplicates: %d, insecure dropped: %d, unsupported: %d\n",
-		ok, len(rep.Collect.Sources), rep.Collect.Parsed, rep.Collect.Duplicates, rep.Collect.Insecure, rep.Collect.Unsupported)
+	if rep.Degraded {
+		fmt.Fprintf(w, "> **Degraded:** fewer servers passed than the configured minimum.\n\n")
+	}
+	fmt.Fprintf(w, "- sources: %d ok / %d\n- parsed: %d, duplicates: %d, unsupported: %d\n",
+		ok, len(rep.Collect.Sources), rep.Collect.Parsed, rep.Collect.Duplicates, rep.Collect.Unsupported)
+	fmt.Fprintf(w, "- dropped: insecure TLS %d, .ir entry host %d, clear-text %d, same operator over cap %d\n",
+		rep.Collect.Insecure, rep.Collect.IRDomain, rep.Collect.NoTLS, rep.Collect.SameIdent)
 	fmt.Fprintf(w, "- seed (previous feed): %d, tested: %d, passed (<= %d ms budget): %d, elapsed: %s\n",
 		rep.SeedNodes, rep.Run.Tested, rep.BudgetMS, rep.Run.Passed, rep.Run.Elapsed.Round(time.Second))
 	stages := make([]string, 0, len(rep.Failures))

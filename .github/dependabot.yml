@@ -1,0 +1,36 @@
+# Keeps the CI supply chain current. Actions are pinned to commit SHAs in the
+# workflows, which stops a moved tag from silently changing what runs with our
+# signing secrets; Dependabot is what then tells us a pinned SHA is outdated.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
+
+  - package-ecosystem: gomod
+    directory: "/engine"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+
+  - package-ecosystem: gomod
+    directory: "/feeds"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "deps"
+
+  - package-ecosystem: pub
+    directory: "/app"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
