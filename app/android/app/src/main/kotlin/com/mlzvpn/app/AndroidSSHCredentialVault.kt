@@ -21,8 +21,10 @@ import javax.crypto.spec.GCMParameterSpec
  * GCM AAD and hashed before being used as filenames. No plaintext credential
  * is written to SharedPreferences, logs, or external storage.
  *
- * Provisioning is intentionally not exposed through Flutter MethodChannel:
- * a future native credential-entry surface must call put() directly.
+ * Credential entry is provided by a native Android dialog in MainActivity.
+ * Secret material is not sent through Flutter/Dart MethodChannel arguments;
+ * the native dialog calls put() directly. JVM/Kotlin Strings and JSON
+ * intermediates cannot be reliably zeroized, so in-memory clearing is best effort.
  */
 internal class AndroidSSHCredentialVault(context: Context) {
     private val appContext = context.applicationContext
