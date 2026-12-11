@@ -1,9 +1,13 @@
 package cores
 
 import (
+	"encoding/hex"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
@@ -23,22 +27,50 @@ func buildDNSTTArgs(listenAddr string, target model.Node) ([]string, error) {
 	if domain == "" || pubkey == "" {
 		return nil, fmt.Errorf("dnstt requires domain and pubkey")
 	}
+if len(pubkey) != 64 {
+		return nil, fmt.Errorf("dnstt pubkey must be 64 hexadecimal characters")
+	}
+	if _, err := hex.DecodeString(pubkey); err != nil {
+		return nil, fmt.Errorf("dnstt pubkey must be hexadecimal: %w", err)
+	}
+	if !validDNSTTDomain(domain) {
+		return nil, fmt.Errorf("dnstt domain is invalid")
+	}
+
 	resolver := strings.TrimSpace(p["resolver"])
+	resolverType := strings.ToLower(strings.TrimSpace(p["resolver_type"]))
+	if resolverType == "" {
+		resolverType = "doh" // backwards-compatible feed default
+	}
 	var transport []string
-	switch strings.ToLower(strings.TrimSpace(p["resolver_type"])) {
-	case "udp":
+	switch resolverType {
+	case "udp", "dot":
 		if resolver == "" {
-			return nil, fmt.Errorf("dnstt udp mode requires a resolver address")
+			return nil, fmt.Errorf("dnstt %s mode requires a resolver address", resolverType)
 		}
-		transport = []string{"-udp", resolver}
-	case "dot":
-		if resolver == "" {
-			return nil, fmt.Errorf("dnstt dot mode requires a resolver address")
+		if err := validDNSTTResolverAddr(resolver); err != nil {
+			return nil, fmt.Errorf("dnstt %s resolver: %w", resolverType, err)
 		}
-		transport = []string{"-dot", resolver}
-	default:
+		flag := "-udp"
+		if resolverType == "dot" {
+			flag = "-dot"
+		}
+		transport = []string{flag, resolver}
+	case "doh":
 		doh := firstNonEmpty(resolver, p["doh"], "https://dns.google/dns-query")
+		u, err := url.Parse(doh)
+		if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+			return nil, fmt.Errorf("dnstt doh resolver must be a valid https URL without credentials or fragment")
+		}
+		if port := u.Port(); port != "" {
+			n, err := strconv.Atoi(port)
+			if err != nil || n < 1 || n > 65535 {
+				return nil, fmt.Errorf("dnstt doh resolver has an invalid port")
+			}
+		}
 		transport = []string{"-doh", doh}
+	default:
+		return nil, fmt.Errorf("dnstt resolver_type must be udp, dot or doh")
 	}
 	args := append(transport, "-pubkey", pubkey)
 	if fp := strings.TrimSpace(p["utls"]); fp != "" {
@@ -49,6 +81,38 @@ func buildDNSTTArgs(listenAddr string, target model.Node) ([]string, error) {
 
 func dnsttSocksCredentials(target model.Node) (string, string) {
 	return target.Params["socks_user"], target.Params["socks_pass"]
+}
+
+
+func validDNSTTDomain(domain string) bool {
+	domain = strings.TrimSuffix(strings.TrimSpace(domain), ".")
+	if domain == "" || len(domain) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, ch := range label {
+			if !(ch >= 'a' && ch <= 'z') && !(ch >= 'A' && ch <= 'Z') &&
+				!(ch >= '0' && ch <= '9') && ch != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validDNSTTResolverAddr(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || strings.TrimSpace(host) == "" {
+		return fmt.Errorf("must be a host:port address")
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("port must be between 1 and 65535")
+	}
+	return nil
 }
 
 // pinnedDNSTTClientSHA256 is the SHA-256 of the dnstt-client.exe built and
