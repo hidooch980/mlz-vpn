@@ -66,10 +66,11 @@ func DetectLANAddresses() (primary string, all []string) {
 }
 
 // GeneratePIN creates a 4-digit random numeric PIN for optional LAN proxy authentication.
-func GeneratePIN() string {
+func GeneratePIN() (string, error) {
 	n, err := rand.Int(rand.Reader, big.NewInt(9000))
 	if err != nil {
-		return "4829"
+		// Never fall back to a known credential: callers must fail closed.
+		return "", fmt.Errorf("generate LAN sharing PIN: %w", err)
 	}
-	return fmt.Sprintf("%04d", 1000+n.Int64())
+	return fmt.Sprintf("%04d", 1000+n.Int64()), nil
 }
