@@ -258,7 +258,7 @@ func TestSidecarHelperProcess(t *testing.T) {
 	if os.Getenv("MLZ_SIDECAR_HELPER_WAIT") == "1" { select {} }
 }
 
-func startTestSidecar(t *testing.T, wait bool, cleanup func()) *ProcessSidecar {
+func startTestSidecar(t *testing.T, wait bool, cleanup func() error) *ProcessSidecar {
 	t.Helper()
 	args := []string{"-test.run=^TestSidecarHelperProcess$"}
 	cmd := exec.Command(os.Args[0], args...)
@@ -279,7 +279,7 @@ func startTestSidecar(t *testing.T, wait bool, cleanup func()) *ProcessSidecar {
 func TestProcessSidecarStopWaitsAndCleansSecret(t *testing.T) {
 	path := filepath.Join(t.TempDir(),"naive-secret.json")
 	if err := os.WriteFile(path,[]byte("secret"),0o600); err != nil { t.Fatal(err) }
-	p := startTestSidecar(t,true,func(){ _ = os.Remove(path) })
+	p := startTestSidecar(t,true,func() error { return os.Remove(path) })
 	if err := p.Stop(); err != nil { t.Fatalf("Stop: %v",err) }
 	if _, err := os.Stat(path); !os.IsNotExist(err) { t.Fatalf("secret config remains after Stop: %v",err) }
 	select { case <-p.done: case <-time.After(time.Second): t.Fatal("Stop returned before process exit") }
