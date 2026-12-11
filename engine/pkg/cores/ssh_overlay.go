@@ -68,7 +68,7 @@ func pinnedSSHHostKeyCallback(pin string) (ssh.HostKeyCallback, error) {
 	}, nil
 }
 
-func startSSHOverlay(ctx context.Context, transportAddr string, params map[string]string) (*SSHOverlay, error) {
+func startSSHOverlay(ctx context.Context, transportAddr string, params map[string]string, credentials SSHCredentials) (*SSHOverlay, error) {
 	host := strings.TrimSpace(params["ssh_host"])
 	if host == "" { return nil, fmt.Errorf("SSH overlay requires ssh_host") }
 	port := 22
@@ -82,16 +82,16 @@ func startSSHOverlay(ctx context.Context, transportAddr string, params map[strin
 	hostKeyCallback, err := pinnedSSHHostKeyCallback(params["ssh_host_key"])
 	if err != nil { return nil, err }
 
-	password := params["ssh_password"]
-	privateKey := params["ssh_private_key"]
-	if (password == "") == (privateKey == "") {
+	password := credentials.Password
+	privateKey := credentials.PrivateKey
+	if (password == "") == (len(privateKey) == 0) {
 		return nil, fmt.Errorf("SSH overlay requires exactly one of ssh_password or ssh_private_key")
 	}
 	auth := make([]ssh.AuthMethod, 0, 1)
 	if password != "" {
 		auth = append(auth, ssh.Password(password))
 	} else {
-		signer, err := ssh.ParsePrivateKey([]byte(privateKey))
+		signer, err := ssh.ParsePrivateKey(privateKey)
 		if err != nil { return nil, fmt.Errorf("invalid SSH private key: %w", err) }
 		auth = append(auth, ssh.PublicKeys(signer))
 	}
