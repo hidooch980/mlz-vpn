@@ -92,6 +92,10 @@ func BuildSidecarCommand(kind model.CoreKind, listenAddr, user, pass string, tar
 
 // StartProcessSidecar resolves an installed Tier 2/3 sidecar binary and launches it on loopback.
 func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, target model.Node) (SidecarInstance, error) {
+	// Serialize startup with other starts and StopAll. The child is not in
+	// active until readiness succeeds, so shutdown must also wait for this path.
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
 	binPath, err := m.ResolveBinaryPath(kind)
 	if err != nil {
 		return nil, err
@@ -140,6 +144,14 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 		inst.waitErr = err
 		inst.waitMu.Unlock()
 		close(inst.done)
+
+		// Remove only this instance: a newer process of the same kind may
+		// already have replaced it in the manager.
+		m.mu.Lock()
+		if current, ok := m.active[kind]; ok && current == inst {
+			delete(m.active, kind)
+		}
+		m.mu.Unlock()
 	}()
 
 	// Do not report a started sidecar as usable until its loopback endpoint
@@ -153,8 +165,24 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 		_ = inst.Stop()
 		return nil, fmt.Errorf("sidecar %s readiness failed: %w", kind, err)
 	}
+	if err := ctx.Err(); err != nil {
+		_ = inst.Stop()
+		return nil, fmt.Errorf("sidecar %s startup canceled: %w", kind, err)
+	}
 
 	m.mu.Lock()
+	// The child can exit immediately after opening its listener. Check while
+	// holding the same lock used by the wait goroutine's active-map cleanup.
+	select {
+	case <-inst.done:
+		m.mu.Unlock()
+		_ = inst.Stop()
+		inst.waitMu.Lock()
+		processErr := inst.waitErr
+		inst.waitMu.Unlock()
+		return nil, fmt.Errorf("sidecar %s exited during startup: %v", kind, processErr)
+	default:
+	}
 	if prev, ok := m.active[kind]; ok {
 		_ = prev.Stop()
 	}
