@@ -1189,7 +1189,10 @@ func (o *Orchestrator) SetLANSharing(ctx context.Context, enabled, usePIN bool) 
 	ip, ips := lan.DetectLANAddresses()
 	pin := ""
 	user := ""
-	if usePIN {
+	// LAN sharing must never expose an unauthenticated proxy. Keep the
+	// legacy usePIN argument for API compatibility, but credentials are
+	// mandatory whenever sharing is enabled.
+	if enabled {
 		var err error
 		pin, err = lan.GeneratePIN()
 		if err != nil {
