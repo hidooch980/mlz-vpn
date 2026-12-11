@@ -5,7 +5,9 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"encoding/json"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -148,8 +150,12 @@ func TestNaiveProxyConfigKeepsCredentialsOutOfArgs(t *testing.T) {
 	target := model.Node{Address:"proxy.example", Port:443, Params:map[string]string{"username":"alice","password":"p@ss:word"}}
 	config, err := buildNaiveProxyConfig("127.0.0.1:20801", target)
 	if err != nil { t.Fatal(err) }
-	if strings.Contains(string(config), "p@ss:word") { t.Fatal("config must URL-escape credentials") }
-	if !strings.Contains(string(config), "p%40ss:word") { t.Fatalf("escaped credential missing from JSON config: %s", config) }
+	var parsed struct { Proxy string `json:"proxy"` }
+	if err := json.Unmarshal(config, &parsed); err != nil { t.Fatal(err) }
+	proxyURL, err := url.Parse(parsed.Proxy)
+	if err != nil { t.Fatal(err) }
+	_, password, ok := proxyURL.User.Password()
+	if !ok || password != "p@ss:word" { t.Fatal("NaiveProxy JSON did not preserve the escaped upstream password") }
 	if _, err := BuildSidecarCommand(model.CoreNaiveProxy,"127.0.0.1:20801","","",target); err == nil {
 		t.Fatal("legacy command builder must not return credential-bearing argv")
 	}
