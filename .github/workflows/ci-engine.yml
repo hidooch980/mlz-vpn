@@ -2,7 +2,7 @@ name: CI Engine & App Tests
 
 on:
   push:
-    branches: [ main, feat/emergency-transports-dns-suite ] # keep emergency sidecar hardening under CI
+    branches: [ main, feat/emergency-transports-dns-suite ] # run the emergency transport branch through the same cross-platform CI
     paths-ignore:
       - 'feeds/feed.v1.json'
       - 'rules/**'
