@@ -117,6 +117,7 @@ type Manager struct {
 	// sidecarDir holds Tier 2/3 binaries. When elevated it is the install
 	// directory (admin-only), never the per-user cache.
 	sidecarDir string
+	sshCredentials SSHCredentialProvider
 }
 
 // NewManager initializes a modular sidecar manager.
@@ -140,6 +141,26 @@ func sidecarDirFor(cacheDir string, isElevated bool) string {
 		return ""
 	}
 	return filepath.Join(cacheDir, "sidecars")
+}
+
+// SSHCredentials are short-lived secrets resolved from platform secure storage.
+type SSHCredentials struct {
+	Password  string
+	PrivateKey []byte
+}
+
+// SSHCredentialProvider must retrieve credentials from an OS-backed secure store.
+// Implementations must not persist secrets in feed nodes, logs, or ordinary preferences.
+type SSHCredentialProvider interface {
+	ResolveSSHCredentials(ctx context.Context, nodeID string) (SSHCredentials, error)
+}
+
+// SetSSHCredentialProvider installs the platform keystore/credential-manager bridge.
+// No provider is configured by default, so SSH overlays fail closed.
+func (m *Manager) SetSSHCredentialProvider(provider SSHCredentialProvider) {
+	m.mu.Lock()
+	m.sshCredentials = provider
+	m.mu.Unlock()
 }
 
 // Descriptor returns metadata for a given CoreKind.
