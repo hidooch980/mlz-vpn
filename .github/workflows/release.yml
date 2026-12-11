@@ -356,6 +356,17 @@ jobs:
         env:
           MLZ_RELEASE_PRIVKEY: ${{ secrets.MLZ_RELEASE_PRIVKEY }}
         run: |
+          set -euo pipefail
+          # A digest exists even for a zero-byte file. Refuse to sign a
+          # manifest unless every expected release asset is present and non-empty.
+          for asset in \
+            dist/windows-x64/mlz-vpn-windows-x64.zip \
+            dist/windows-x64/mlz-vpn-windows-x64-setup.exe \
+            dist/android/mlz-vpn-android-arm64.apk \
+            dist/android/mlz-vpn-android-armv7.apk \
+            dist/android/mlz-vpn-android-x86_64.apk; do
+            test -s "$asset" || { echo "::error::Missing or empty release asset: $asset"; exit 1; }
+          done
           WIN_SHA=$(sha256sum dist/windows-x64/mlz-vpn-windows-x64.zip | awk '{print $1}')
           SETUP_SHA=$(sha256sum dist/windows-x64/mlz-vpn-windows-x64-setup.exe | awk '{print $1}')
           ARM64_SHA=$(sha256sum dist/android/mlz-vpn-android-arm64.apk | awk '{print $1}')
