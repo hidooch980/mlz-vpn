@@ -1,7 +1,11 @@
 package cores
 
 import (
+	"context"
+	"errors"
+	"net"
 	"testing"
+	"time"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 )
@@ -25,5 +29,35 @@ func TestBuildSidecarCommandAllCatalog(t *testing.T) {
 		if len(args) == 0 {
 			t.Fatalf("expected non-empty args for %s", kind)
 		}
+	}
+}
+
+
+func TestWaitForSidecarListenerRequiresReadyEndpoint(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	done := make(chan struct{})
+	if err := waitForSidecarListener(context.Background(), ln.Addr().String(), time.Second, done, func() error { return nil }); err != nil {
+		t.Fatalf("listener should be ready: %v", err)
+	}
+}
+
+func TestWaitForSidecarListenerFailsOnTimeout(t *testing.T) {
+	done := make(chan struct{})
+	err := waitForSidecarListener(context.Background(), "127.0.0.1:1", 20*time.Millisecond, done, func() error { return nil })
+	if err == nil {
+		t.Fatal("expected readiness timeout")
+	}
+}
+
+func TestWaitForSidecarListenerFailsWhenProcessExits(t *testing.T) {
+	done := make(chan struct{})
+	close(done)
+	err := waitForSidecarListener(context.Background(), "127.0.0.1:1", time.Second, done, func() error { return errors.New("exit status 1") })
+	if err == nil {
+		t.Fatal("expected early process-exit error")
 	}
 }
