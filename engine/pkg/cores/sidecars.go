@@ -107,6 +107,7 @@ func AllInCatalog() map[model.CoreKind]SidecarDescriptor {
 // Manager tracks active sidecar instances and resolves their executable or embedded paths.
 type Manager struct {
 	mu         sync.Mutex
+	startMu    sync.Mutex // serializes starts with StopAll so in-flight children cannot escape shutdown
 	cacheDir   string
 	androidLib string
 	catalog    map[model.CoreKind]SidecarDescriptor
@@ -265,6 +266,8 @@ func (m *Manager) EnsureBinaryDownloaded(ctx context.Context, kind model.CoreKin
 
 // StopAll cleanly shuts down all active sidecar subprocesses/instances.
 func (m *Manager) StopAll() {
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for k, inst := range m.active {
