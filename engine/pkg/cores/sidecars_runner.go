@@ -225,6 +225,9 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 		_ = inst.Stop()
 		return nil, fmt.Errorf("sidecar %s startup canceled: %w", kind, err)
 	}
+	// NaiveProxy consumes its JSON config at process startup. Remove the
+	// credential-bearing file as soon as the local listener is ready.
+	if kind == model.CoreNaiveProxy { inst.cleanupSecret() }
 
 	if kind == model.CoreDNSTT && strings.EqualFold(strings.TrimSpace(target.Params["ssh_overlay"]), "true") {
 		m.mu.Lock()
