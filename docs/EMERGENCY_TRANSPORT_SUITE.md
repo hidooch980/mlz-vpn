@@ -1,6 +1,6 @@
 # Emergency Transport Suite — Implementation Plan
 
-Status: specification only. No transport is marked implemented by this document.
+Status: implementation and security-gate record. This document distinguishes source changes from CI, device, and production verification.
 
 ## Product scope
 
@@ -259,3 +259,36 @@ The engine/app CI workflow now also listens to pushes on `feat/emergency-transpo
 ### CI evidence note
 
 The branch CI workflow was enabled for pushes to this feature branch. Early runs caught (1) a stray closing brace in `sidecars_runner.go`, (2) a brittle NaiveProxy URL assertion, and (3) an incorrect test use of `url.Userinfo.Password`'s return signature. Those source/test defects were corrected in subsequent commits. The latest run for the corrected source is queued; no green result is asserted until that run completes.
+
+
+## Follow-up security gate — 2026-12-12
+
+The current feature branch has source for protected NaiveProxy configuration, SSH host-key pinning, and an authenticated SSH-created loopback SOCKS endpoint. These are **source-level implementations**, not proof of a working DNS→SSH→SOCKS route.
+
+### Explicitly disabled until evidence exists
+
+- **Brook:** removed from the selectable sidecar catalog. The reviewed CLI path accepts its password through `-p`; no audited stdin/config/library credential path is wired. It must not be re-enabled until a pinned upstream revision exposes a safe secret-input interface and integration tests prove argv/log redaction.
+- **GOST:** removed from the selectable sidecar catalog. A JSON config builder exists, but the catalog previously described GOST as embedded while the process launcher only launches verified Tier 2/3 binaries. No GOST runtime was actually packaged or invoked. The builder is not an adapter. Re-enable only after a reproducible official release artifact, platform-specific SHA-256 manifest, license review, and process/protocol tests—or an audited in-process adapter.
+- A regression test asserts both adapters remain unavailable through descriptor lookup, binary resolution, and process launch.
+
+### Secure credential-provider status
+
+- **Windows Credential Manager:** not implemented or connected to `Manager.SetSSHCredentialProvider`.
+- **Android Keystore:** not implemented or connected to the Flutter/Go engine lifecycle. The current gomobile API has no credential callback contract; a secure implementation must avoid returning secrets to Flutter/Dart, avoid ordinary preferences, and avoid storing plaintext in Go configuration/feed data. Android Keystore-backed encryption with app-private ciphertext storage and a narrowly scoped native-to-engine handoff is the intended design, subject to code review and device tests.
+- SSH overlay therefore remains fail-closed when no platform provider is configured.
+
+### Verification status
+
+- Unit tests for catalog exclusion are added, but must be run by CI before being called passing.
+- The CI workflow has Ubuntu and Windows Go test/vet jobs, an Android-target Go compile, and Flutter analyze/test. This does not constitute a complete Android APK build or physical-device verification.
+- No live DNSTT test server, SSH server host key, Windows device, or Android device session is attached to this change. Consequently DNS/SSH/SOCKS end-to-end, abrupt network-loss, and device resource-cleanup tests remain **not verified**.
+- Do not mark the transport production-ready, and do not claim Android Device Tested or Production Verified based on CI alone.
+
+### Acceptance gates still open
+
+1. Implement Windows Credential Manager provider and tests for add/read/update/delete, missing entry, access denied, and process restart.
+2. Implement Android Keystore provider in Kotlin, expose only a narrow credential retrieval bridge to the Go engine, and test key invalidation, app reinstall/backup behavior, lock-screen/device credential policy, and process restart.
+3. Run a controlled DNSTT server forwarding to a test SSH daemon; pin the server host key; prove wrong-key rejection, authenticated SOCKS access, DNS loss, SSH loss, reconnect, and cleanup.
+4. Either ship GOST with an immutable version + per-platform SHA-256 provenance and runtime tests, or keep it disabled.
+5. Keep Brook disabled until safe secret injection is demonstrated for the exact pinned client.
+6. Obtain green Ubuntu + Windows Go test/vet, Android Go compile, and a real Flutter Android APK build; then run physical-device checks separately.
