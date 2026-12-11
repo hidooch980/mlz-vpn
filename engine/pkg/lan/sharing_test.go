@@ -3,7 +3,10 @@ package lan
 import "testing"
 
 func TestLANHelpers(t *testing.T) {
-	pin := GeneratePIN()
+	pin, err := GeneratePIN()
+	if err != nil {
+		t.Fatalf("expected secure PIN generation, got error: %v", err)
+	}
 	if len(pin) != 4 {
 		t.Fatalf("expected 4-digit PIN, got %q", pin)
 	}
