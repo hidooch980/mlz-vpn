@@ -60,8 +60,11 @@ func pinnedSSHHostKeyCallback(pin string) (ssh.HostKeyCallback, error) {
 			return nil
 		}, nil
 	}
-	pinned, _, _, _, err := ssh.ParseAuthorizedKey([]byte(pin))
+	pinned, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(pin))
 	if err != nil { return nil, fmt.Errorf("SSH host-key pin must be an authorized_keys public key or SHA256 fingerprint: %w", err) }
+	if len(options) != 0 || strings.TrimSpace(string(rest)) != "" {
+		return nil, fmt.Errorf("SSH host-key pin must contain exactly one public-key line without options")
+	}
 	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
 		if subtle.ConstantTimeCompare(pinned.Marshal(), key.Marshal()) != 1 {
 			return fmt.Errorf("SSH host key does not match pinned public key")
