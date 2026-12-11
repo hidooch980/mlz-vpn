@@ -19,6 +19,7 @@
   - [طراحی رابط کاربری و تجربه کاربری (Design System)](./docs/DESIGN_SYSTEM.md)
   - [مستندات فنی و معماری پیاده‌سازی (Architecture Spec)](./docs/ARCHITECTURE_SPEC.md)
   - [راهنمای ساخت، امضا و انتشار](./docs/BUILD_AND_RELEASE.md)
+  - [طرح توسعهٔ روش‌های اتصال اضطراری و DNS Tunneling](./docs/EMERGENCY_TRANSPORT_SUITE.md)
 
 ## ساخت سریع
 پیش‌نیازها: Go 1.25.5+، Flutter 3.50+، Android SDK/NDK 28 برای اندروید.
