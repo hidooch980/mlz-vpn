@@ -146,3 +146,46 @@ The repository's own GPL-3.0 obligations and every upstream license/notice must 
 - The development branch now makes sidecar startup fail closed when a selected sidecar cannot start or returns an empty local endpoint; it no longer silently falls through to a direct sing-box route.
 - The generic process sidecar now waits for process exit during shutdown and gates success on loopback TCP readiness. This is a transport-level check only, as clarified above.
 - New unit tests cover listener readiness, timeout and early process exit. They have not yet been executed by GitHub Actions on this branch.
+
+## Follow-up security audit — 2026-12-12
+
+This section records a source inspection of branch `feat/emergency-transports-dns-suite` at `37c60f32e20521d21b7da8342abf0d8db1a03378`. It is an audit note, not a claim that the listed gates have passed.
+
+### Confirmed source findings
+
+- `engine/pkg/cores/dnstt.go` passes the server public key with `-pubkey`; the key is public material, not the server private key. The optional `utls` profile is passed through as `-utls` without local allow-list validation. Upstream documents this flag and its fingerprint-list syntax; invalid values may still fail only when the child starts.
+- The current DNSTT adapter starts only the DNSTT TCP forwarder. No SSH child, SSH client configuration, pinned SSH host-key verifier, or SSH-created SOCKS listener is wired into the sidecar manager/orchestrator. Therefore **DNSTT → SSH → local SOCKS is not implemented** in this branch.
+- The current generic sidecar readiness check probes only TCP accept. For DNSTT this does not prove a DNS query/response, authenticated tunnel session, SSH handshake, SOCKS negotiation, or Internet reachability.
+- `BuildSidecarCommand(CoreNaiveProxy)` currently places the upstream proxy URL (including username/password when present) in the process argument list. The official NaiveProxy usage documentation supports a JSON config file as an alternative to command-line options. A follow-up should move credential-bearing configuration out of argv, write it with restrictive platform-specific ACLs, and delete it on every exit path.
+- `BuildSidecarCommand(CoreBrook)` currently places the Brook password in argv. No safe replacement was adopted in this audit because the exact Brook binary/version and its supported secret-input/config mechanism have not yet been established.
+- GOST's generated local SOCKS username/password are also present in its command arguments. They are random per launch, but process-list exposure remains a local confidentiality concern.
+- The DNSTT settings file's Unix mode-bit hardening does not establish a Windows DACL. The Windows credential-protection gate recorded above remains open.
+
+### Red-team severity and required action
+
+| Finding | Severity | Required gate |
+|---|---|---|
+| SSH overlay absent while documentation specifies its intended chain | High (feature gap) | Implement a separate SSH process/client stage with strict host-key pinning; start it only after DNSTT readiness; route sing-box to its distinct SOCKS listener; stop SSH before DNSTT |
+| NaiveProxy credentials in argv | High (local secret exposure) | Use the documented JSON config-file mode; protect file and parent directory with verified Windows ACLs; ensure cleanup on startup failure, crash recovery and Stop |
+| Brook password in argv | High (local secret exposure) | Verify the exact bundled Brook build's secure config/stdin/secret-file support before changing adapter |
+| GOST loopback credentials in argv | Medium (local secret exposure) | Prefer a supported protected config or inherited private channel; otherwise document the local process-inspection risk |
+| DNSTT TCP-only readiness | Medium (false-positive readiness) | Add protocol-level DNS/tunnel and downstream SOCKS checks; keep external reachability a separate status |
+| Unvalidated `-utls` string | Low/Medium (configuration failure) | Validate against the exact pinned DNSTT release's supported fingerprints and test accepted/rejected values |
+| Windows settings ACL unverified | High (stored credential protection) | Verify and enforce per-user ACL on both cache directory and settings file before production use |
+
+### Status after this inspection
+
+- DNSTT TCP forwarder adapter: **Source Implemented**.
+- DNSTT → remote SOCKS endpoint: **conditionally usable by design**, only when the server-side DNSTT upstream really is a SOCKS proxy; no end-to-end verification is evidenced here.
+- DNSTT → SSH → local SOCKS: **Not Implemented**.
+- SSH host-key verification: **Not Implemented** in this path.
+- NaiveProxy/Brook/GOST argv secret hardening: **Blocked / Not Implemented**.
+- Windows settings ACL: **Blocked / Not Production Protected**.
+- CI and Windows/Android runtime verification: **Not Run / Not Verified** for this branch head.
+
+### Source references reviewed
+
+- DNSTT upstream client CLI and uTLS options: https://pkg.go.dev/www.bamsoftware.com/git/dnstt.git/dnstt-client
+- DNSTT upstream tunnel and SSH/SOCKS architecture: https://pkg.go.dev/www.bamsoftware.com/git/dnstt.git
+- NaiveProxy official CLI and JSON configuration: https://github.com/klzgrad/naiveproxy/blob/master/USAGE.txt
+- NaiveProxy official client configuration example: https://github.com/klzgrad/naiveproxy
