@@ -20,9 +20,15 @@ func createProtectedSecretFile(baseDir, prefix string, data []byte) (string, fun
 		if errors.Is(err, os.ErrNotExist) { return nil }
 		return err
 	}
-	if err := f.Chmod(0o600); err != nil { _ = f.Close(); _ = cleanup(); return "", nil, err }
-	if err := protectSecretPath(path, false); err != nil { _ = f.Close(); cleanup(); return "", nil, err }
-	if _, err := f.Write(data); err != nil { _ = f.Close(); _ = cleanup(); return "", nil, err }
-	if err := f.Close(); err != nil { _ = cleanup(); return "", nil, err }
+	abort := func(cause error) (string, func() error, error) {
+		if removeErr := cleanup(); removeErr != nil {
+			return "", nil, fmt.Errorf("%w; could not remove partial secret file: %v", cause, removeErr)
+		}
+		return "", nil, cause
+	}
+	if err := f.Chmod(0o600); err != nil { _ = f.Close(); return abort(err) }
+	if err := protectSecretPath(path, false); err != nil { _ = f.Close(); return abort(err) }
+	if _, err := f.Write(data); err != nil { _ = f.Close(); return abort(err) }
+	if err := f.Close(); err != nil { return abort(err) }
 	return path, cleanup, nil
 }
