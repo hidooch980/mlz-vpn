@@ -233,6 +233,13 @@ func TestSSHOverlayStopClosesActiveSOCKSClients(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	defer conn.Close()
 	if _, err := conn.Write([]byte{5}); err != nil { t.Fatal(err) }
+	deadline := time.Now().Add(time.Second)
+	for {
+		overlay.handlerMu.Lock(); active := len(overlay.conns); overlay.handlerMu.Unlock()
+		if active > 0 { break }
+		if time.Now().After(deadline) { t.Fatal("SOCKS connection was not accepted") }
+		time.Sleep(10*time.Millisecond)
+	}
 	overlay.Stop()
 	select { case <-overlay.done: case <-time.After(time.Second): t.Fatal("SSH overlay accept loop did not stop") }
 	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
