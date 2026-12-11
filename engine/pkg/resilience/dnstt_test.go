@@ -2,6 +2,7 @@ package resilience
 
 import (
 	"testing"
+	"strings"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 )
@@ -56,5 +57,46 @@ func TestDNSTunnelCandidates(t *testing.T) {
 	s.Resolver = "192.168.1.1:53"
 	if c := DNSTunnelCandidates(s, nil); len(c) != 1 || c[0].Params["resolver"] != "192.168.1.1:53" {
 		t.Fatalf("explicit resolver: %v", c)
+	}
+}
+
+func TestDNSTunnelSettingsRejectMalformedInputs(t *testing.T) {
+	base := DNSTunnelSettings{Enabled: true, Domain: "t.example.com", PubKey: key64, ResolverType: "udp", Resolver: "1.1.1.1:53"}
+	cases := []struct {
+		name string
+		edit func(*DNSTunnelSettings)
+	}{
+		{"empty label", func(s *DNSTunnelSettings) { s.Domain = "t..example.com" }},
+		{"leading hyphen", func(s *DNSTunnelSettings) { s.Domain = "-t.example.com" }},
+		{"underscore", func(s *DNSTunnelSettings) { s.Domain = "t_bad.example.com" }},
+		{"oversized label", func(s *DNSTunnelSettings) { s.Domain = strings.Repeat("a", 64) + ".example.com" }},
+		{"invalid UDP port", func(s *DNSTunnelSettings) { s.Resolver = "1.1.1.1:70000" }},
+		{"missing UDP port", func(s *DNSTunnelSettings) { s.Resolver = "1.1.1.1" }},
+		{"DoH credentials", func(s *DNSTunnelSettings) { s.ResolverType = "doh"; s.Resolver = "https://user:pass@dns.example/dns-query" }},
+		{"DoH fragment", func(s *DNSTunnelSettings) { s.ResolverType = "doh"; s.Resolver = "https://dns.example/query#frag" }},
+		{"partial SOCKS auth", func(s *DNSTunnelSettings) { s.SocksUser = "user" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := base
+			tc.edit(&got)
+			if err := got.Validate(); err == nil {
+				t.Fatal("expected validation failure")
+			}
+		})
+	}
+}
+
+func TestDNSTunnelSettingsAcceptValidResolverForms(t *testing.T) {
+	cases := []DNSTunnelSettings{
+		{Domain: "t.example.com.", PubKey: key64, ResolverType: "udp", Resolver: "1.1.1.1:53"},
+		{Domain: "xn--bcher-kva.example", PubKey: key64, ResolverType: "dot", Resolver: "dns.example:853"},
+		{Domain: "t.example.com", PubKey: key64, ResolverType: "doh", Resolver: "https://dns.example/dns-query"},
+		{Domain: "t.example.com", PubKey: key64, ResolverType: "udp"},
+	}
+	for _, s := range cases {
+		if err := s.Validate(); err != nil {
+			t.Fatalf("valid settings rejected: %+v: %v", s, err)
+		}
 	}
 }
