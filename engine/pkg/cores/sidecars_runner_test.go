@@ -205,6 +205,9 @@ func TestPinnedSSHHostKeyCallback(t *testing.T) {
 	keyCallback, err := pinnedSSHHostKeyCallback(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
 	if err != nil { t.Fatalf("authorized_keys pin parse failed: %v", err) }
 	if err := keyCallback("host", nil, signer.PublicKey()); err != nil { t.Fatalf("authorized_keys pin rejected: %v", err) }
+	if _, err := pinnedSSHHostKeyCallback(string(ssh.MarshalAuthorizedKey(signer.PublicKey())) + string(ssh.MarshalAuthorizedKey(otherSigner.PublicKey()))); err == nil {
+		t.Fatal("multiple authorized_keys entries accepted as one pin")
+	}
 	if _, err := pinnedSSHHostKeyCallback(""); err == nil { t.Fatal("empty host-key pin accepted") }
 }
 
