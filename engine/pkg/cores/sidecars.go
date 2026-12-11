@@ -306,11 +306,14 @@ func RandomCredential() string {
 
 // ProcessSidecar wraps an external CLI sidecar binary (Tier 2 / Tier 3).
 type ProcessSidecar struct {
-	kind  model.CoreKind
-	socks string
-	user  string
-	pass  string
-	cmd   *exec.Cmd
+	kind    model.CoreKind
+	socks   string
+	user    string
+	pass    string
+	cmd     *exec.Cmd
+	done    chan struct{}
+	waitMu  sync.Mutex
+	waitErr error
 }
 
 func (p *ProcessSidecar) Kind() model.CoreKind { return p.kind }
@@ -319,8 +322,19 @@ func (p *ProcessSidecar) Username() string     { return p.user }
 func (p *ProcessSidecar) Password() string     { return p.pass }
 
 func (p *ProcessSidecar) Stop() error {
-	if p.cmd != nil && p.cmd.Process != nil {
-		return p.cmd.Process.Kill()
+	if p == nil || p.cmd == nil || p.cmd.Process == nil {
+		return nil
 	}
-	return nil
+	err := p.cmd.Process.Kill()
+	if p.done != nil {
+		select {
+		case <-p.done:
+		case <-time.After(5 * time.Second):
+			return fmt.Errorf("sidecar %s did not exit after stop", p.kind)
+		}
+	}
+	if errors.Is(err, os.ErrProcessDone) {
+		return nil
+	}
+	return err
 }
