@@ -2,7 +2,7 @@ name: CI Engine & App Tests
 
 on:
   push:
-    branches: [ main, feat/emergency-transports-dns-suite ] # run the emergency transport branch through the same cross-platform CI
+    branches: [ main, feat/emergency-transports-dns-suite ] # rerun cross-platform checks for the latest SSH lifecycle changes
     paths-ignore:
       - 'feeds/feed.v1.json'
       - 'rules/**'
