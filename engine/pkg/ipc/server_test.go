@@ -46,7 +46,7 @@ func TestIPCAuthAndEndpoints(t *testing.T) {
 	}
 
 	// Test LAN toggle endpoint
-	lanBody := bytes.NewBufferString(`{"enabled":true,"use_pin":true}`)
+	lanBody := bytes.NewBufferString(`{"enabled":true,"use_pin":false}`)
 	reqLAN := httptest.NewRequest(http.MethodPost, "/v1/lan", lanBody)
 	reqLAN.Header.Set("Authorization", "Bearer secret-token-123")
 	recLAN := httptest.NewRecorder()
