@@ -76,12 +76,12 @@ func AllInCatalog() map[model.CoreKind]SidecarDescriptor {
 		{Kind: model.CoreLyrebird, DisplayName: "Lyrebird (obfs4/Snowflake/WebTunnel)", Tier: TierEmbeddedGo, Capabilities: []string{"pluggable_transport", "emergency", "webrtc"}},
 		{Kind: model.CoreCloak, DisplayName: "Cloak", Tier: TierEmbeddedGo, Capabilities: []string{"tls_cover", "anti_probing", "modern"}},
 		{Kind: model.CorePsiphon, DisplayName: "Psiphon Tunnel", Tier: TierEmbeddedGo, Capabilities: []string{"emergency", "multi_transport"}},
-		{Kind: model.CoreBrook, DisplayName: "Brook", Tier: TierEmbeddedGo, Capabilities: []string{"emergency", "custom_crypto"}},
+		// Brook is intentionally omitted from the selectable catalog: the reviewed upstream CLI exposes its password via argv and no audited in-process adapter is wired.
 		{Kind: model.CoreTrojanGo, DisplayName: "Trojan-Go", Tier: TierEmbeddedGo, Capabilities: []string{"trojan_mux", "ws"}},
 		{Kind: model.CoreLantern, DisplayName: "Lantern Engine", Tier: TierEmbeddedGo, Capabilities: []string{"emergency", "fronted"}},
 		{Kind: model.CoreMieru, DisplayName: "Mieru", Tier: TierEmbeddedGo, Capabilities: []string{"anti_probing", "modern"}},
 		{Kind: model.CoreJuicity, DisplayName: "Juicity", Tier: TierEmbeddedGo, Capabilities: []string{"quic", "modern"}},
-		{Kind: model.CoreGost, DisplayName: "Gost v3", Tier: TierEmbeddedGo, Capabilities: []string{"relay", "chaining"}},
+		// GOST is intentionally omitted from the selectable catalog until a pinned executable or audited in-process adapter is shipped and tested.
 		{Kind: model.CoreChisel, DisplayName: "Chisel", Tier: TierEmbeddedGo, Capabilities: []string{"http_ws_tunnel", "dpi_desync"}},
 
 		// Tier 2: C/Rust Sidecar Binaries (On-demand Windows SHA-256 / Android nativeLibraryDir .so)
