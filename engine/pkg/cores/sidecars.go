@@ -127,9 +127,10 @@ func NewManager(cacheDir, androidNativeLibDir string, isElevated bool) *Manager 
 		androidLib: androidNativeLibDir,
 		catalog:    AllInCatalog(),
 		active:     make(map[model.CoreKind]SidecarInstance),
-		httpClient: &http.Client{Timeout: 45 * time.Second},
-		isElevated: isElevated,
-		sidecarDir: sidecarDirFor(cacheDir, isElevated),
+		httpClient:     &http.Client{Timeout: 45 * time.Second},
+		isElevated:     isElevated,
+		sidecarDir:     sidecarDirFor(cacheDir, isElevated),
+		sshCredentials: NewPlatformSSHCredentialProvider(),
 	}
 }
 
