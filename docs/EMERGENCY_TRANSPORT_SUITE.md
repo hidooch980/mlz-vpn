@@ -250,3 +250,7 @@ Official references checked:
 - GOST stdin config and configuration format: https://latest.gost.run/en/getting-started/configuration-overview/
 - GOST relay+TLS connector/dialer configuration: https://latest.gost.run/en/tutorials/protocols/relay/
 - Brook upstream CLI source: https://github.com/txthinking/brook/blob/master/cli/brook/main.go
+
+### CI trigger adjustment
+
+The engine/app CI workflow now also listens to pushes on `feat/emergency-transports-dns-suite`, so subsequent branch commits can be verified without opening or merging a pull request. This change only enables CI; it does not itself constitute a passing test run.
