@@ -295,7 +295,7 @@ func TestProcessSidecarReportsSecretCleanupFailure(t *testing.T) {
 func TestProcessSidecarSpontaneousExitCleansSecret(t *testing.T) {
 	path := filepath.Join(t.TempDir(),"naive-secret.json")
 	if err := os.WriteFile(path,[]byte("secret"),0o600); err != nil { t.Fatal(err) }
-	p := startTestSidecar(t,false,func(){ _ = os.Remove(path) })
+	p := startTestSidecar(t,false,func() error { return os.Remove(path) })
 	select { case <-p.done: case <-time.After(5*time.Second): t.Fatal("helper process did not exit") }
 	if _, err := os.Stat(path); !os.IsNotExist(err) { t.Fatalf("secret config remains after spontaneous exit: %v",err) }
 }
