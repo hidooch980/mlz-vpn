@@ -2,7 +2,7 @@ name: CI Engine & App Tests
 
 on:
   push:
-    branches: [ main, feat/emergency-transports-dns-suite ] # verify strict single-key SSH pin parsing and cleanup callbacks
+    branches: [ main, feat/emergency-transports-dns-suite ] # verify latest SSH lifecycle, NaiveProxy and secret cleanup changes
     paths-ignore:
       - 'feeds/feed.v1.json'
       - 'rules/**'
