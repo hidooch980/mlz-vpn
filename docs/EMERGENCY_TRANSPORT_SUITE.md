@@ -1,0 +1,116 @@
+# Emergency Transport Suite — Implementation Plan
+
+Status: specification only. No transport is marked implemented by this document.
+
+## Product scope
+
+The requested connection methods are:
+
+1. MASQUE
+2. WireGuard
+3. WARP-on-WARP (WoW)
+4. Psiphon
+5. Tor
+6. SHARD
+7. Foxy
+8. Lantern
+9. DNS Tunneling, with profiles for DNSTT, StormDNS, MasterDNS, CottenDNS, Soar, VayDNS and NoizDNS.
+
+DNS Tunneling is an emergency/last-resort mode for severely restricted networks. It is not a general-purpose high-throughput mode. The UI must warn about high latency, low throughput, resolver dependency and the need for a valid server-side tunnel configuration. The application must never imply that DNS tunneling works without a reachable resolver and a correctly delegated tunnel domain/server.
+
+## Current repository evidence (baseline: main)
+
+- The repository already has a DNSTT sidecar command adapter and user-owned DNSTT settings (domain, 64-hex public key, resolver type/address, optional SOCKS credentials).
+- The DNSTT sidecar is catalogued as a Windows-style bundled executable. It has no Android native library entry.
+- Android currently filters feed nodes to the sing-box dataplane and its runner explicitly rejects Xray. It does not currently run the DNSTT sidecar.
+- The sidecar catalog contains entries for Psiphon, Tor/Arti and Lantern, but catalog presence is not proof of working integration, packaged binaries, valid configuration, or successful end-to-end tunnel operation.
+- No SHARD core kind or verified SHARD adapter is present in the inspected model/catalog.
+- The orchestrator's documented emergency chain is WARP → Psiphon → Tor; it does not yet represent the full nine-method selector requested here.
+
+## Protocol identity and adapter boundaries
+
+Do not implement these names as aliases of DNSTT. Each DNS implementation has its own wire protocol, client/server compatibility, configuration format and lifecycle.
+
+| DNS method | Required adapter boundary | Important integration notes |
+|---|---|---|
+| DNSTT | DNSTT client process or audited embedded Go adapter | Domain + server public key + resolver; validate the upstream client and pin the release artifact |
+| StormDNS | StormDNS-compatible client | Must be interoperable with StormDNS server; separate profile parser and health check |
+| MasterDNS | MasterDNS-compatible client | Preserve account/key and tunnel-zone semantics; do not assume DNSTT compatibility |
+| CottenDNS | CottenDNS client | Verify upstream lineage, compatibility and license; do not silently substitute MasterDNS |
+| Soar | Soar client/runtime | Independent multipath protocol; resolver pool and per-path health/MTU handling |
+| VayDNS | VayDNS client/runtime | Separate KCP/DNS profile and tuning; test resolver behavior |
+| NoizDNS | NoizDNS-compatible client | Verify exact upstream implementation and DPI-evasion mode; do not relabel plain DNSTT as NoizDNS |
+
+SSH is an optional application-layer overlay for the methods explicitly requested with (+SSH): Soar, DNSTT, VayDNS and NoizDNS. The chain must be DNS transport → authenticated local tunnel endpoint → SSH client → loopback SOCKS/forward. It must not be presented as native SSH support in the DNS protocol. SSH host-key verification is mandatory; credentials/private keys must be stored using platform secure storage and never logged or placed in process command-line arguments.
+
+## Advanced configuration model
+
+A DNS profile should support, where the upstream protocol allows it:
+
+- Profile name, protocol ID, server domain/zone, public key or account material, and optional SSH overlay.
+- Resolver pool: system resolver or explicit IP:port entries; UDP/TCP/DoT/DoH only when supported by that client.
+- Resolver selection: manual, latency-ranked, round-robin or failover; bounded concurrency and per-resolver health state.
+- Connection timeout, query timeout, retry budget, keepalive/idle timeout, maximum in-flight queries, MTU/frame size, and optional redundancy/FEC only when supported upstream.
+- SSH host, port, username, authentication method, pinned host key, keepalive, and local SOCKS/forward port.
+- Explicit validation before save and before launch; secrets redacted from diagnostics and exported profiles.
+- Emergency-mode warning, expected performance warning, and a one-tap return to the normal connection strategy.
+
+Do not expose unsupported knobs as functional settings. Each field must be tied to a client capability and validated against its protocol's allowed range.
+
+## Shared runtime contract
+
+Each adapter must implement a common lifecycle:
+
+1. Validate profile and required secrets.
+2. Resolve and verify the exact bundled client/runtime (pinned version and SHA-256); no PATH lookup or unverified download in elevated mode.
+3. Allocate a loopback-only local endpoint with authentication where applicable.
+4. Start the DNS client and wait for an explicit readiness signal.
+5. If requested, start SSH only after the DNS transport is ready; verify the SSH host key.
+6. Route the application traffic through the resulting local endpoint under the single existing sing-box TUN owner.
+7. Monitor resolver/path health, tunnel liveness, byte counters and last successful DNS response.
+8. On failure, stop SSH first, then the DNS process; close listeners and release ports. Never leave an unauthenticated or orphaned local proxy.
+9. Report precise states: Not Implemented / Source Implemented / CI Built / CI Tested / Android Device Tested / Server Deployment Required / Production Verified / Blocked.
+
+## Nine-method inventory and current evidence
+
+| Method | Baseline implementation evidence | Work still required |
+|---|---|---|
+| MASQUE | Architecture references usque; catalog entry exists | Verify packaged binary, adapter, account provisioning, Android support and end-to-end tests |
+| WireGuard | sing-box protocol support exists | Verify actual node parsing, platform route handling and live tests |
+| WARP-on-WARP | No complete nested-WARP chain verified | Define supported nesting model, loop prevention, MTU and independent health checks |
+| Psiphon | Fallback sidecar/config code exists | Verify release packaging, pinned binary, readiness, platform parity and live connectivity |
+| Tor | Arti/Tor fallback code and bridge config exist | Verify packaged runtime, bridge freshness, Android support and leak tests |
+| SHARD | No verified core/adapter in baseline | Identify authoritative upstream, protocol/API, license, binary provenance and server compatibility |
+| Foxy | No verified core/adapter in baseline | Identify authoritative upstream, account model, protocol/API, license and supported platforms |
+| Lantern | Catalog entry exists | Verify exact upstream client, launch args, binary, license, readiness and actual data path |
+| DNS Tunnel | DNSTT only, Windows-sidecar oriented | Add separate adapters/profiles for all requested DNS families and platform-specific runtimes |
+
+## Security and reliability gates
+
+- No bundled server endpoints, fabricated resolver reachability or claims of nationwide availability.
+- Do not silently fall back from one protocol to another if the user selected a specific profile; explain the reason and ask/require an explicit fallback policy.
+- Keep all DNS tunnel listeners on loopback. Any LAN exposure requires separate authenticated sharing controls.
+- Rate-limit local control endpoints and redact domains, keys, passwords and SSH secrets from logs where appropriate.
+- Test malformed profiles, invalid keys, DNS truncation, resolver blocking, packet loss, replay, timeout, cancellation, rapid reconnect and process crash.
+- Test DNS leak behavior and IPv4/IPv6 routing on physical Android devices and Windows networks. CI alone cannot prove this.
+- Verify licenses and notices before bundling each upstream client. Do not copy upstream binaries or code without checking their exact license and redistribution terms.
+- Never claim production-ready or usable in an internet shutdown solely because a client starts successfully.
+
+## Delivery sequence
+
+1. **Inventory and provenance:** identify authoritative upstream repositories, exact release tags/commits, licenses, supported OS/ABIs, config formats and server requirements for every requested client.
+2. **Adapter contract:** implement typed profile models, validation, secret handling, lifecycle and readiness tests.
+3. **DNSTT hardening:** finish the existing adapter and its Windows release packaging; add explicit Android feasibility assessment rather than assuming a desktop executable can run on Android.
+4. **DNS protocol adapters:** integrate and test Soar, VayDNS, NoizDNS, MasterDNS, StormDNS and CottenDNS independently. Do not merge protocol identities.
+5. **SSH overlay:** add the optional, host-key-verified SSH chain for the four requested profiles.
+6. **Other transport audit:** validate MASQUE, WireGuard, WoW, Psiphon, Tor, SHARD, Foxy and Lantern individually.
+7. **UI and orchestration:** expose only adapters that pass build and runtime gates; show emergency warnings and truthful platform availability.
+8. **Verification:** Go tests, Windows CI, Android AAR/APK build, device tests, DNS leak tests, network-loss/reconnect tests and release artifact hash verification.
+
+## Explicit non-goals
+
+- No promise of high speed for DNS tunneling.
+- No promise that any method bypasses every carrier or national network restriction.
+- No default third-party tunnel server or hard-coded user credentials.
+- No VPN-on-VPN/WARP-on-WARP chain without a tested route and MTU model.
+- No claim that Windows CI validates Android TUN or that an emulator validates Iranian carrier networks.
