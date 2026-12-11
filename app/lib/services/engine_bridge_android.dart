@@ -59,6 +59,34 @@ class AndroidEngineBridge implements EngineBridge {
     'ENGINE_ERROR': 'engine_error',
   };
 
+  /// Opens a native Android credential editor. Secret material is entered
+  /// and stored in Kotlin/Android Keystore; it is never passed through Dart.
+  Future<bool> configureSSHCredential(String nodeId) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'configureSshCredential', {'node_id': nodeId}) ??
+          false;
+    } on PlatformException catch (e) {
+      throw EngineApiException(
+        code: _platformCodes[e.code] ?? 'engine_error',
+        messageFA: 'ذخیره امن اعتبارنامه SSH ناموفق بود.',
+        detail: e.message ?? e.code,
+      );
+    }
+  }
+
+  Future<bool> hasSSHCredential(String nodeId) async {
+    return await _channel.invokeMethod<bool>(
+          'sshCredentialExists', {'node_id': nodeId}) ??
+        false;
+  }
+
+  Future<bool> deleteSSHCredential(String nodeId) async {
+    return await _channel.invokeMethod<bool>(
+          'deleteSshCredential', {'node_id': nodeId}) ??
+        false;
+  }
+
   /// Liveness and build of the engine (`/v1/health` or mobile Health()).
   /// Kept off the [EngineBridge] interface so existing test fakes still
   /// compile.
