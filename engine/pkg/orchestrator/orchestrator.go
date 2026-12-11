@@ -1203,9 +1203,12 @@ func (o *Orchestrator) SetLANSharing(ctx context.Context, enabled, usePIN bool) 
 
 	fwManaged := false
 	if enabled {
-		if err := lan.OpenFirewallPort(o.cfg.LANSharePort); err == nil {
-			fwManaged = true
+		if err := lan.OpenFirewallPort(o.cfg.LANSharePort); err != nil {
+			// Do not report sharing as enabled if the platform firewall could
+			// not install its protection rule.
+			return lan.ShareInfo{}, fmt.Errorf("secure LAN sharing firewall setup failed: %w", err)
 		}
+		fwManaged = true
 	} else {
 		_ = lan.CloseFirewallPort()
 	}
