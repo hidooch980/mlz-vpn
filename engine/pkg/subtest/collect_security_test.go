@@ -118,7 +118,7 @@ func TestPrepareCountsEveryDropReason(t *testing.T) {
 		mustParse(t, "trojan://pw@bad.ir:443?sni=bad"),
 		mustParse(t, "vless://"+uuid+"@clear.example.com:80?type=ws&host=cdn.ex"),
 		mustParse(t, "hysteria2://pw@insecure.example.com:443?insecure=1&sni=a"),
-		mustParse(t, "wireguard://key@wg.example.com:51820"),
+		model.Node{Protocol: "wireguard", Address: "wg.example.com", Port: 51820},
 	}
 	kept, st := Prepare(nodes, 0)
 	if st.IRDomain != 1 || st.NoTLS != 1 || st.Insecure != 1 {
