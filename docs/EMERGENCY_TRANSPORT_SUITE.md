@@ -192,7 +192,7 @@ This section records a source inspection of branch `feat/emergency-transports-dn
 
 ## Implementation update — protected sidecars and SSH overlay (2026-12-12)
 
-Source changes were made on `feat/emergency-transports-dns-suite`. These are source-level changes only; no Windows/Android runtime or GitHub Actions run is claimed.
+Source changes were made on `feat/emergency-transports-dns-suite`. These are source-level changes only; no Windows/Android device runtime or successful GitHub Actions run is claimed.
 
 ### NaiveProxy
 
@@ -244,7 +244,7 @@ Source changes were made on `feat/emergency-transports-dns-suite`. These are sou
 | DNSTT → SSH → sing-box SOCKS routing | **Partially implemented; fails closed until credential provider is installed** |
 | Process Stop/crash cleanup tests | **Source Implemented; not executed** |
 | End-to-end DNS → SSH → SOCKS → Internet | **Not Verified** |
-| CI / Windows / Android tests | **Not Run** |
+| CI / Windows / Android tests | **CI attempted; earlier runs exposed syntax/test issues that were corrected; latest run is queued. Windows/Android runtime remains unverified** |
 
 Official references checked:
 - NaiveProxy JSON config and config-file invocation: https://github.com/klzgrad/naiveproxy/blob/master/USAGE.txt
@@ -255,3 +255,7 @@ Official references checked:
 ### CI trigger adjustment
 
 The engine/app CI workflow now also listens to pushes on `feat/emergency-transports-dns-suite`, so subsequent branch commits can be verified without opening or merging a pull request. This change only enables CI; it does not itself constitute a passing test run.
+
+### CI evidence note
+
+The branch CI workflow was enabled for pushes to this feature branch. Early runs caught (1) a stray closing brace in `sidecars_runner.go`, (2) a brittle NaiveProxy URL assertion, and (3) an incorrect test use of `url.Userinfo.Password`'s return signature. Those source/test defects were corrected in subsequent commits. The latest run for the corrected source is queued; no green result is asserted until that run completes.
