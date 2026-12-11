@@ -303,4 +303,3 @@ func waitForSidecarListener(ctx context.Context, addr string, timeout time.Durat
 		}
 	}
 }
-}
