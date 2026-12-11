@@ -341,14 +341,15 @@ type ProcessSidecar struct {
 	sshMu       sync.Mutex
 	ssh         *SSHOverlay
 	processExit bool
-	cleanup     func()
+	cleanup     func() error
+	cleanupErr  error
 	cleanupOnce sync.Once
 }
 
-func (p *ProcessSidecar) cleanupSecret() {
-	if p != nil && p.cleanup != nil {
-		p.cleanupOnce.Do(p.cleanup)
-	}
+func (p *ProcessSidecar) cleanupSecret() error {
+	if p == nil || p.cleanup == nil { return nil }
+	p.cleanupOnce.Do(func() { p.cleanupErr = p.cleanup() })
+	return p.cleanupErr
 }
 
 func (p *ProcessSidecar) Kind() model.CoreKind { return p.kind }
@@ -374,7 +375,8 @@ func (p *ProcessSidecar) Stop() error {
 			}
 		}
 	}
-	p.cleanupSecret()
-	if errors.Is(killErr, os.ErrProcessDone) { return nil }
-	return killErr
+	cleanupErr := p.cleanupSecret()
+	if errors.Is(killErr, os.ErrProcessDone) { killErr = nil }
+	if killErr != nil { return killErr }
+	return cleanupErr
 }
