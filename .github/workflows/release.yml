@@ -320,6 +320,7 @@ jobs:
   publish-release:
     needs: [ build-windows, build-android ]
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
     steps:
