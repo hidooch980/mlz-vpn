@@ -178,8 +178,8 @@ func TestPinnedSSHHostKeyCallback(t *testing.T) {
 
 func TestSSHOverlayRequiresPinnedHostKeyBeforeDial(t *testing.T) {
 	_, err := startSSHOverlay(context.Background(), "127.0.0.1:1", map[string]string{
-		"ssh_host":"example.test", "ssh_user":"alice", "ssh_password":"secret",
-	})
+		"ssh_host":"example.test", "ssh_user":"alice",
+	}, SSHCredentials{})
 	if err == nil || !strings.Contains(err.Error(), "host-key pin") {
 		t.Fatalf("expected mandatory host-key pin rejection, got %v", err)
 	}
