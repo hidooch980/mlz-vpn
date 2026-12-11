@@ -155,6 +155,13 @@ func TestNaiveProxyConfigKeepsCredentialsOutOfArgs(t *testing.T) {
 	}
 }
 
+func TestNaiveProxyRejectsPartialCredentials(t *testing.T) {
+	_, err := buildNaiveProxyConfig("127.0.0.1:20801", model.Node{
+		Address:"proxy.example", Port:443, Params:map[string]string{"username":"alice"},
+	})
+	if err == nil { t.Fatal("partial upstream credentials must be rejected") }
+}
+
 func TestNaiveProxyConfigDoesNotInventCredentials(t *testing.T) {
 	config, err := buildNaiveProxyConfig("127.0.0.1:20801", model.Node{Address:"proxy.example",Port:443})
 	if err != nil { t.Fatal(err) }
