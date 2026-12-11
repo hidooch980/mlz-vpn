@@ -2,11 +2,18 @@ package cores
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 )
@@ -24,12 +31,13 @@ func TestBuildSidecarCommandAllCatalog(t *testing.T) {
 
 	for kind := range AllInCatalog() {
 		args, err := BuildSidecarCommand(kind, "127.0.0.1:20801", "u", "p", target)
-		if err != nil {
-			t.Fatalf("BuildSidecarCommand failed for %s: %v", kind, err)
+		switch kind {
+		case model.CoreNaiveProxy, model.CoreGost, model.CoreBrook:
+			if err == nil { t.Fatalf("%s must refuse the legacy argv launcher", kind) }
+			continue
 		}
-		if len(args) == 0 {
-			t.Fatalf("expected non-empty args for %s", kind)
-		}
+		if err != nil { t.Fatalf("BuildSidecarCommand failed for %s: %v", kind, err) }
+		if len(args) == 0 { t.Fatalf("expected non-empty args for %s", kind) }
 	}
 }
 
@@ -117,35 +125,94 @@ func TestBuildDNSTTCommandBuildsExplicitTransports(t *testing.T) {
 }
 
 
-func TestNaiveProxyUsesTargetCredentials(t *testing.T) {
-	target := model.Node{
-		Address: "proxy.example",
-		Port:    443,
-		Params: map[string]string{
-			"username": "alice",
-			"password": "p@ss:word",
-		},
-	}
-	args, err := BuildSidecarCommand(model.CoreNaiveProxy, "127.0.0.1:20801", "must-not-be-used", "must-not-be-used", target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(args) != 2 || args[0] != "--listen=socks://127.0.0.1:20801" {
-		t.Fatalf("unexpected NaiveProxy args: %v", args)
-	}
-	if args[1] != "--proxy=https://alice:p%40ss:word@proxy.example:443" {
-		t.Fatalf("NaiveProxy must use escaped target credentials, got %q", args[1])
+func TestNaiveProxyConfigKeepsCredentialsOutOfArgs(t *testing.T) {
+	target := model.Node{Address:"proxy.example", Port:443, Params:map[string]string{"username":"alice","password":"p@ss:word"}}
+	config, err := buildNaiveProxyConfig("127.0.0.1:20801", target)
+	if err != nil { t.Fatal(err) }
+	if strings.Contains(string(config), "p@ss:word") { t.Fatal("config must URL-escape credentials") }
+	if !strings.Contains(string(config), "p%40ss:word") { t.Fatalf("escaped credential missing from JSON config: %s", config) }
+	if _, err := BuildSidecarCommand(model.CoreNaiveProxy,"127.0.0.1:20801","","",target); err == nil {
+		t.Fatal("legacy command builder must not return credential-bearing argv")
 	}
 }
 
-func TestNaiveProxyWithoutCredentialsDoesNotInventAuth(t *testing.T) {
-	target := model.Node{Address: "proxy.example", Port: 443}
-	args, err := BuildSidecarCommand(model.CoreNaiveProxy, "127.0.0.1:20801", "random-user", "random-pass", target)
-	if err != nil {
-		t.Fatal(err)
+func TestNaiveProxyConfigDoesNotInventCredentials(t *testing.T) {
+	config, err := buildNaiveProxyConfig("127.0.0.1:20801", model.Node{Address:"proxy.example",Port:443})
+	if err != nil { t.Fatal(err) }
+	if strings.Contains(string(config), "@") { t.Fatalf("unexpected auth in config: %s", config) }
+}
+
+func TestGOSTConfigKeepsCredentialsOutOfArgs(t *testing.T) {
+	config, err := buildGostConfig("127.0.0.1:20801","random-user","random-secret",model.Node{Address:"relay.example",Port:443})
+	if err != nil { t.Fatal(err) }
+	if !strings.Contains(string(config), "random-secret") { t.Fatal("GOST stdin config must contain the local SOCKS secret") }
+	if _, err := BuildSidecarCommand(model.CoreGost,"127.0.0.1:20801","random-user","random-secret",model.Node{}); err == nil {
+		t.Fatal("legacy command builder must not expose GOST credentials in argv")
 	}
-	if args[1] != "--proxy=https://proxy.example:443" {
-		t.Fatalf("unexpected proxy URL without target credentials: %q", args[1])
+}
+
+func TestBrookCommandBuilderFailsClosed(t *testing.T) {
+	args, err := BuildSidecarCommand(model.CoreBrook,"127.0.0.1:20801","","",model.Node{Address:"brook.example",Port:443,Params:map[string]string{"password":"secret"}})
+	if err == nil || len(args) != 0 { t.Fatal("Brook must be blocked until a safe secret-input API is verified") }
+}
+
+func TestPinnedSSHHostKeyCallback(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil { t.Fatal(err) }
+	pin := ssh.FingerprintSHA256(signer.PublicKey())
+	cb, err := pinnedSSHHostKeyCallback(pin)
+	if err != nil { t.Fatal(err) }
+	if err := cb("host", nil, signer.PublicKey()); err != nil { t.Fatalf("matching pin rejected: %v", err) }
+	otherPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	otherSigner, err := ssh.NewSignerFromKey(ed25519.PrivateKey(append([]byte(nil), append(otherPub, pub...)...)))
+	if err == nil {
+		if err := cb("host", nil, otherSigner.PublicKey()); err == nil { t.Fatal("mismatched host key accepted") }
 	}
+	if _, err := pinnedSSHHostKeyCallback(""); err == nil { t.Fatal("empty host-key pin accepted") }
+}
+
+func TestSidecarHelperProcess(t *testing.T) {
+	if os.Getenv("MLZ_SIDECAR_HELPER") != "1" { return }
+	if os.Getenv("MLZ_SIDECAR_HELPER_WAIT") == "1" { select {} }
+}
+
+func startTestSidecar(t *testing.T, wait bool) *ProcessSidecar {
+	t.Helper()
+	args := []string{"-test.run=^TestSidecarHelperProcess$"}
+	cmd := exec.Command(os.Args[0], args...)
+	env := append(os.Environ(), "MLZ_SIDECAR_HELPER=1")
+	if wait { env = append(env, "MLZ_SIDECAR_HELPER_WAIT=1") }
+	cmd.Env = env
+	if err := cmd.Start(); err != nil { t.Fatal(err) }
+	p := &ProcessSidecar{kind:model.CoreNaiveProxy,cmd:cmd,done:make(chan struct{})}
+	go func() {
+		err := cmd.Wait()
+		p.waitMu.Lock(); p.waitErr=err; p.waitMu.Unlock()
+		close(p.done)
+		p.cleanupSecret()
+	}()
+	return p
+}
+
+func TestProcessSidecarStopWaitsAndCleansSecret(t *testing.T) {
+	path := filepath.Join(t.TempDir(),"naive-secret.json")
+	if err := os.WriteFile(path,[]byte("secret"),0o600); err != nil { t.Fatal(err) }
+	p := startTestSidecar(t,true)
+	p.cleanup = func(){ _ = os.Remove(path) }
+	if err := p.Stop(); err != nil { t.Fatalf("Stop: %v",err) }
+	if _, err := os.Stat(path); !os.IsNotExist(err) { t.Fatalf("secret config remains after Stop: %v",err) }
+	select { case <-p.done: case <-time.After(time.Second): t.Fatal("Stop returned before process exit") }
+}
+
+func TestProcessSidecarSpontaneousExitCleansSecret(t *testing.T) {
+	path := filepath.Join(t.TempDir(),"naive-secret.json")
+	if err := os.WriteFile(path,[]byte("secret"),0o600); err != nil { t.Fatal(err) }
+	p := startTestSidecar(t,false)
+	p.cleanup = func(){ _ = os.Remove(path) }
+	select { case <-p.done: case <-time.After(5*time.Second): t.Fatal("helper process did not exit") }
+	if _, err := os.Stat(path); !os.IsNotExist(err) { t.Fatalf("secret config remains after spontaneous exit: %v",err) }
 }
 
