@@ -22,8 +22,11 @@ type SSHOverlay struct {
 	client   *ssh.Client
 	username string
 	password string
-	done     chan struct{}
-	once     sync.Once
+	done       chan struct{}
+	once       sync.Once
+	handlerMu  sync.Mutex
+	stopping   bool
+	handlers   sync.WaitGroup
 }
 
 func (s *SSHOverlay) SocksAddress() string { return s.listener.Addr().String() }
@@ -33,9 +36,13 @@ func (s *SSHOverlay) Password() string     { return s.password }
 func (s *SSHOverlay) Stop() {
 	if s == nil { return }
 	s.once.Do(func() {
-		_ = s.listener.Close()
+		s.handlerMu.Lock()
+		s.stopping = true
+		s.handlerMu.Unlock()
+		if s.listener != nil { _ = s.listener.Close() }
 		if s.client != nil { _ = s.client.Close() }
-		<-s.done
+		if s.done != nil { <-s.done }
+		s.handlers.Wait()
 	})
 }
 
@@ -51,7 +58,7 @@ func pinnedSSHHostKeyCallback(pin string) (ssh.HostKeyCallback, error) {
 			return nil
 		}, nil
 	}
-	pinned, err := ssh.ParsePublicKey([]byte(pin))
+	pinned, _, _, _, err := ssh.ParseAuthorizedKey([]byte(pin))
 	if err != nil { return nil, fmt.Errorf("SSH host-key pin must be an authorized_keys public key or SHA256 fingerprint: %w", err) }
 	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
 		if subtle.ConstantTimeCompare(pinned.Marshal(), key.Marshal()) != 1 {
@@ -114,7 +121,15 @@ func (s *SSHOverlay) serve() {
 	for {
 		conn, err := s.listener.Accept()
 		if err != nil { return }
-		go s.handleSOCKS(conn)
+		s.handlerMu.Lock()
+		if s.stopping {
+			s.handlerMu.Unlock()
+			_ = conn.Close()
+			continue
+		}
+		s.handlers.Add(1)
+		s.handlerMu.Unlock()
+		go func() { defer s.handlers.Done(); s.handleSOCKS(conn) }()
 	}
 }
 
