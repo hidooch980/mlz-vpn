@@ -32,8 +32,8 @@ internal class AndroidSSHCredentialVault(context: Context) {
         if (!exists() && !mkdirs()) throw IllegalStateException("secure credential directory unavailable")
     }
 
-    @Synchronized
     fun put(nodeId: String, password: String = "", privateKey: ByteArray? = null) {
+        synchronized(PROCESS_LOCK) {
         validateNodeId(nodeId)
         require((password.isNotEmpty()) xor (privateKey != null && privateKey.isNotEmpty())) {
             "exactly one SSH password or private key is required"
@@ -62,7 +62,7 @@ internal class AndroidSSHCredentialVault(context: Context) {
             stream.write(envelope)
             stream.fd.sync()
             target.finishWrite(stream)
-        } catch (e: Throwable) {
+        } catch (e: Exception) {
             if (stream != null) target.failWrite(stream)
             throw e
         } finally {
@@ -70,10 +70,11 @@ internal class AndroidSSHCredentialVault(context: Context) {
             encrypted.fill(0)
             envelope.fill(0)
         }
+            }
     }
 
-    @Synchronized
     fun resolve(nodeId: String): String {
+        synchronized(PROCESS_LOCK) {
         validateNodeId(nodeId)
         val file = fileFor(nodeId)
         if (!file.isFile) return ""
@@ -93,22 +94,25 @@ internal class AndroidSSHCredentialVault(context: Context) {
             ciphertext.fill(0)
             iv.fill(0)
         }
+            }
     }
 
-    @Synchronized
     fun delete(nodeId: String): Boolean {
+        synchronized(PROCESS_LOCK) {
         validateNodeId(nodeId)
         val target = AtomicFile(fileFor(nodeId))
         val file = fileFor(nodeId)
         if (!file.exists()) return true
         target.delete()
         return !file.exists()
+            }
     }
 
-    @Synchronized
     fun contains(nodeId: String): Boolean {
+        synchronized(PROCESS_LOCK) {
         validateNodeId(nodeId)
         return fileFor(nodeId).isFile
+            }
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -145,6 +149,7 @@ internal class AndroidSSHCredentialVault(context: Context) {
     }
 
     companion object {
+        private val PROCESS_LOCK = Any()
         private const val KEY_ALIAS = "mlz-vpn-ssh-credentials-v1"
     }
 }
