@@ -3,6 +3,7 @@ package cores
 import (
 	"context"
 	"errors"
+	"strings"
 	"net"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ func TestBuildSidecarCommandAllCatalog(t *testing.T) {
 		Params: map[string]string{
 			"password": "secret",
 			"domain":   "t.example.com",
-			"pubkey":   "abc123",
+			"pubkey":   "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		},
 	}
 
@@ -59,5 +60,58 @@ func TestWaitForSidecarListenerFailsWhenProcessExits(t *testing.T) {
 	err := waitForSidecarListener(context.Background(), "127.0.0.1:1", time.Second, done, func() error { return errors.New("exit status 1") })
 	if err == nil {
 		t.Fatal("expected early process-exit error")
+	}
+}
+
+func TestBuildDNSTTCommandRejectsInvalidNodeParameters(t *testing.T) {
+	base := model.Node{Params: map[string]string{
+		"domain": "t.example.com",
+		"pubkey": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		"resolver_type": "udp",
+		"resolver": "1.1.1.1:53",
+	}}
+	cases := []struct {
+		name string
+		edit func(map[string]string)
+	}{
+		{"short public key", func(p map[string]string) { p["pubkey"] = "abc123" }},
+		{"invalid public key hex", func(p map[string]string) { p["pubkey"] = strings.Repeat("z", 64) }},
+		{"malformed domain", func(p map[string]string) { p["domain"] = "bad..example.com" }},
+		{"missing UDP resolver", func(p map[string]string) { p["resolver"] = "" }},
+		{"invalid UDP port", func(p map[string]string) { p["resolver"] = "1.1.1.1:70000" }},
+		{"unknown resolver type", func(p map[string]string) { p["resolver_type"] = "tcp" }},
+		{"insecure DoH", func(p map[string]string) { p["resolver_type"] = "doh"; p["resolver"] = "http://dns.example/query" }},
+		{"DoH credentials", func(p map[string]string) { p["resolver_type"] = "doh"; p["resolver"] = "https://u:p@dns.example/query" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			node := base
+			node.Params = make(map[string]string, len(base.Params))
+			for k, v := range base.Params { node.Params[k] = v }
+			tc.edit(node.Params)
+			if _, err := buildDNSTTArgs("127.0.0.1:20801", node); err == nil {
+				t.Fatal("expected invalid DNSTT node to be rejected")
+			}
+		})
+	}
+}
+
+func TestBuildDNSTTCommandBuildsExplicitTransports(t *testing.T) {
+	for _, tc := range []struct {
+		kind, resolver, want string
+	}{
+		{"udp", "1.1.1.1:53", "-udp"},
+		{"dot", "dns.example:853", "-dot"},
+		{"doh", "https://dns.example/dns-query", "-doh"},
+	} {
+		node := model.Node{Params: map[string]string{
+			"domain": "t.example.com",
+			"pubkey": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			"resolver_type": tc.kind,
+			"resolver": tc.resolver,
+		}}
+		args, err := buildDNSTTArgs("127.0.0.1:20801", node)
+		if err != nil { t.Fatalf("%s: %v", tc.kind, err) }
+		if len(args) < 2 || args[0] != tc.want { t.Fatalf("%s args = %v", tc.kind, args) }
 	}
 }
