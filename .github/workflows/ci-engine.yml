@@ -2,7 +2,7 @@ name: CI Engine & App Tests
 
 on:
   push:
-    branches: [ main, feat/emergency-transports-dns-suite ] # verify protected-file cleanup error handling and final sidecar tests
+    branches: [ main, feat/emergency-transports-dns-suite ] # verify final URL parsing, protected cleanup and SSH lifecycle tests
     paths-ignore:
       - 'feeds/feed.v1.json'
       - 'rules/**'
