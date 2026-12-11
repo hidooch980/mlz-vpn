@@ -92,8 +92,12 @@ func buildNaiveProxyConfig(listenAddr string, target model.Node) ([]byte, error)
 	upstream := url.URL{Scheme: "https", Host: net.JoinHostPort(target.Address, strconv.Itoa(target.Port))}
 	username := target.Params["username"]
 	if username == "" { username = target.Params["user"] }
-	if username != "" || target.Params["password"] != "" {
-		upstream.User = url.UserPassword(username, target.Params["password"])
+	password := target.Params["password"]
+	if (username == "") != (password == "") {
+		return nil, fmt.Errorf("naiveproxy username and password must be supplied together")
+	}
+	if username != "" {
+		upstream.User = url.UserPassword(username, password)
 	}
 	return json.Marshal(map[string]any{
 		"listen": "socks://" + listenAddr,
