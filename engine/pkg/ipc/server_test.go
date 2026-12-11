@@ -58,7 +58,7 @@ func TestIPCAuthAndEndpoints(t *testing.T) {
 		Enabled bool   `json:"enabled"`
 		PIN     string `json:"pin"`
 	}
-	if err := json.Unmarshal(recLAN.Body.Bytes(), &lanResp); err != nil || !lanResp.Enabled || len(lanResp.PIN) != 4 {
+	if err := json.Unmarshal(recLAN.Body.Bytes(), &lanResp); err != nil || !lanResp.Enabled || len(lanResp.PIN) != 12 {
 		t.Fatalf("unexpected /v1/lan response: %s", recLAN.Body.String())
 	}
 
