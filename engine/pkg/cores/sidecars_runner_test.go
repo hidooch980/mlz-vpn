@@ -154,7 +154,7 @@ func TestNaiveProxyConfigKeepsCredentialsOutOfArgs(t *testing.T) {
 	if err := json.Unmarshal(config, &parsed); err != nil { t.Fatal(err) }
 	proxyURL, err := url.Parse(parsed.Proxy)
 	if err != nil { t.Fatal(err) }
-	_, password, ok := proxyURL.User.Password()
+	password, ok := proxyURL.User.Password()
 	if !ok || password != "p@ss:word" { t.Fatal("NaiveProxy JSON did not preserve the escaped upstream password") }
 	if _, err := BuildSidecarCommand(model.CoreNaiveProxy,"127.0.0.1:20801","","",target); err == nil {
 		t.Fatal("legacy command builder must not return credential-bearing argv")
