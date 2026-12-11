@@ -91,6 +91,9 @@ jobs:
         working-directory: engine
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+          # sing-box uses a runtime linkname that Go 1.25's linker rejects by default.
+          # Scope the compatibility override to this gomobile build only.
+          GOFLAGS: -ldflags=-checklinkname=0
         run: |
           mkdir -p ../app/android/app/libs
           gomobile bind -v -target=android/arm64 -androidapi 24 -tags 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0' -o ../app/android/app/libs/mlz-core.aar ./mobile
