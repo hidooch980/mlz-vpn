@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 	"os/exec"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
@@ -25,11 +27,21 @@ func BuildSidecarCommand(kind model.CoreKind, listenAddr, user, pass string, tar
 	case model.CoreSpoofDPI:
 		return []string{"--addr", host, "--port", port, "--enable-doh"}, nil
 	case model.CoreNaiveProxy:
-		if target.Address == "" {
-			return nil, fmt.Errorf("naiveproxy requires target node address")
+		if target.Address == "" || target.Port < 1 || target.Port > 65535 {
+			return nil, fmt.Errorf("naiveproxy requires a valid target host and port")
 		}
-		upstream := fmt.Sprintf("https://%s:%s@%s:%d", user, pass, target.Address, target.Port)
-		return []string{"--listen=socks://" + listenAddr, "--proxy=" + upstream}, nil
+		upstreamURL := url.URL{
+			Scheme: "https",
+			Host:   net.JoinHostPort(target.Address, strconv.Itoa(target.Port)),
+		}
+		username := target.Params["username"]
+		if username == "" {
+			username = target.Params["user"]
+		}
+		if username != "" || target.Params["password"] != "" {
+			upstreamURL.User = url.UserPassword(username, target.Params["password"])
+		}
+		return []string{"--listen=socks://" + listenAddr, "--proxy=" + upstreamURL.String()}, nil
 	case model.CoreArti:
 		return []string{"proxy", "--socks-port", listenAddr}, nil
 	case model.CorePsiphon:
@@ -108,8 +120,12 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 	if err != nil {
 		return nil, err
 	}
-	user := RandomCredential()
-	pass := RandomCredential()
+	// Only adapters that explicitly configure SOCKS authentication receive
+	// generated loopback credentials. Other listeners are unauthenticated.
+	user, pass := "", ""
+	if kind == model.CoreGost {
+		user, pass = RandomCredential(), RandomCredential()
+	}
 
 	args, err := BuildSidecarCommand(kind, listenAddr, user, pass, target)
 	if err != nil {
@@ -134,7 +150,11 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 		cmd:   cmd,
 		done:  make(chan struct{}),
 	}
-	if kind == model.CoreDNSTT {
+	switch kind {
+	case model.CoreGost:
+		// GOST's local SOCKS listener is explicitly configured with these credentials.
+		inst.user, inst.pass = user, pass
+	case model.CoreDNSTT:
 		// dnstt forwards raw TCP to the server-side SOCKS proxy: use its credentials.
 		inst.user, inst.pass = dnsttSocksCredentials(target)
 	}
