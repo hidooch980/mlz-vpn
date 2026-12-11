@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -124,6 +125,24 @@ func TestBuildDNSTTCommandBuildsExplicitTransports(t *testing.T) {
 	}
 }
 
+
+func TestProtectedSecretFilePermissionsAndCleanup(t *testing.T) {
+	dir := t.TempDir()
+	path, cleanup, err := createProtectedSecretFile(dir,"test",[]byte("sensitive"))
+	if err != nil { t.Fatal(err) }
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "sensitive" { t.Fatalf("secret config read failed: %v",err) }
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil { t.Fatal(err) }
+		if info.Mode().Perm() != 0o600 { t.Fatalf("secret file mode = %o, want 600",info.Mode().Perm()) }
+		info, err = os.Stat(filepath.Dir(path))
+		if err != nil { t.Fatal(err) }
+		if info.Mode().Perm() != 0o700 { t.Fatalf("secret directory mode = %o, want 700",info.Mode().Perm()) }
+	}
+	cleanup()
+	if _, err := os.Stat(path); !os.IsNotExist(err) { t.Fatalf("secret config was not removed: %v",err) }
+}
 
 func TestNaiveProxyConfigKeepsCredentialsOutOfArgs(t *testing.T) {
 	target := model.Node{Address:"proxy.example", Port:443, Params:map[string]string{"username":"alice","password":"p@ss:word"}}
