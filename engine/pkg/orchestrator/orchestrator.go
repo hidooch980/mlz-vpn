@@ -763,10 +763,18 @@ func (o *Orchestrator) startCoresForNode(ctx context.Context, node model.Node, r
 		(node.Engine != "" && node.Engine != model.CoreSingBox && node.Engine != model.CoreXray)
 
 	if useSidecar && node.Engine != "" && node.Engine != model.CoreSingBox && node.Engine != model.CoreXray {
-		if inst, err := o.sidecars.StartProcessSidecar(ctx, node.Engine, node); err == nil {
-			upstreamSocks = inst.SocksAddress()
-			upstreamUser = inst.Username()
-			upstreamPass = inst.Password()
+		inst, err := o.sidecars.StartProcessSidecar(ctx, node.Engine, node)
+		if err != nil {
+			// A node explicitly selected for a sidecar transport must never
+			// silently fall through to a direct sing-box route.
+			return fmt.Errorf("start %s sidecar: %w", node.Engine, err)
+		}
+		upstreamSocks = inst.SocksAddress()
+		upstreamUser = inst.Username()
+		upstreamPass = inst.Password()
+		if upstreamSocks == "" {
+			_ = inst.Stop()
+			return fmt.Errorf("%s sidecar returned an empty upstream endpoint", node.Engine)
 		}
 	}
 
