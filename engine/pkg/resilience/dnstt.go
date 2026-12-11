@@ -192,7 +192,22 @@ func SaveDNSTunnelSettings(dir string, s DNSTunnelSettings) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, DNSTunnelSettingsFile), b, 0o600)
+	path := filepath.Join(dir, DNSTunnelSettingsFile)
+	// WriteFile's perm argument is ignored when the file already exists.
+	// Tighten permissions on every save because the file may contain SOCKS secrets.
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := file.Chmod(0o600); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if _, err := file.Write(b); err != nil {
+		_ = file.Close()
+		return err
+	}
+	return file.Close()
 }
 
 // DNSTunnelCandidates returns user-configured and feed-provided dnstt nodes.
