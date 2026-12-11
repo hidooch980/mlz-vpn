@@ -34,7 +34,7 @@ func (s *SSHOverlay) Stop() {
 	if s == nil { return }
 	s.once.Do(func() {
 		_ = s.listener.Close()
-		_ = s.client.Close()
+		if s.client != nil { _ = s.client.Close() }
 		<-s.done
 	})
 }
