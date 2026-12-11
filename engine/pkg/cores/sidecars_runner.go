@@ -228,7 +228,16 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 	}
 
 	if kind == model.CoreDNSTT && strings.EqualFold(strings.TrimSpace(target.Params["ssh_overlay"]), "true") {
-		overlay, err := startSSHOverlay(ctx, listenAddr, target.Params)
+		m.mu.Lock()
+		provider := m.sshCredentials
+		m.mu.Unlock()
+		if provider == nil {
+			_ = inst.Stop()
+			return nil, fmt.Errorf("SSH overlay is blocked: platform secure credential provider is not configured")
+		}
+		credentials, err := provider.ResolveSSHCredentials(ctx, target.ID)
+		if err != nil { _ = inst.Stop(); return nil, fmt.Errorf("resolve SSH credentials from secure storage: %w", err) }
+		overlay, err := startSSHOverlay(ctx, listenAddr, target.Params, credentials)
 		if err != nil { _ = inst.Stop(); return nil, fmt.Errorf("start pinned SSH overlay: %w", err) }
 		inst.sshMu.Lock()
 		if inst.processExit {
