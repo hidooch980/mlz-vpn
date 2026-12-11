@@ -56,6 +56,31 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success("""{"state":"disconnected"}""")
                 }
                 "getStatus" -> result.success(currentStatus())
+                // Metadata and deletion only: credential material is never returned to Dart.
+                "sshCredentialExists" -> {
+                    val nodeId = call.argument<String>("node_id")
+                    if (nodeId.isNullOrBlank()) {
+                        result.error("INVALID_ARGUMENT", "شناسه اعتبارنامه نامعتبر است.", null)
+                    } else {
+                        try {
+                            result.success(AndroidSSHCredentialVault(this).contains(nodeId))
+                        } catch (e: Throwable) {
+                            result.error("CREDENTIAL_STORE_ERROR", e.message ?: "بررسی اعتبارنامه ناموفق بود.", null)
+                        }
+                    }
+                }
+                "deleteSshCredential" -> {
+                    val nodeId = call.argument<String>("node_id")
+                    if (nodeId.isNullOrBlank()) {
+                        result.error("INVALID_ARGUMENT", "شناسه اعتبارنامه نامعتبر است.", null)
+                    } else {
+                        try {
+                            result.success(AndroidSSHCredentialVault(this).delete(nodeId))
+                        } catch (e: Throwable) {
+                            result.error("CREDENTIAL_STORE_ERROR", e.message ?: "حذف اعتبارنامه ناموفق بود.", null)
+                        }
+                    }
+                }
                 "health" -> jsonCall(result) {
                     if (MlzCoreBridge.available()) MlzCoreBridge.health()
                     else """{"ok":false,"code":"core_unavailable"}"""
