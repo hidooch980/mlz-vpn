@@ -85,7 +85,7 @@ func startSSHOverlay(ctx context.Context, transportAddr string, params map[strin
 	password := credentials.Password
 	privateKey := credentials.PrivateKey
 	if (password == "") == (len(privateKey) == 0) {
-		return nil, fmt.Errorf("SSH overlay requires exactly one of ssh_password or ssh_private_key")
+		return nil, fmt.Errorf("SSH credential provider must return exactly one password or private key")
 	}
 	auth := make([]ssh.AuthMethod, 0, 1)
 	if password != "" {
