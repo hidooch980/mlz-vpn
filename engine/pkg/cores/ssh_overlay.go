@@ -26,6 +26,7 @@ type SSHOverlay struct {
 	once       sync.Once
 	handlerMu  sync.Mutex
 	stopping   bool
+	conns      map[net.Conn]struct{}
 	handlers   sync.WaitGroup
 }
 
@@ -38,6 +39,7 @@ func (s *SSHOverlay) Stop() {
 	s.once.Do(func() {
 		s.handlerMu.Lock()
 		s.stopping = true
+		for conn := range s.conns { _ = conn.Close() }
 		s.handlerMu.Unlock()
 		if s.listener != nil { _ = s.listener.Close() }
 		if s.client != nil { _ = s.client.Close() }
@@ -108,7 +110,7 @@ func startSSHOverlay(ctx context.Context, transportAddr string, params map[strin
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil { _ = client.Close(); return nil, err }
-	overlay := &SSHOverlay{listener: ln, client: client, username: RandomCredential(), password: RandomCredential(), done: make(chan struct{})}
+	overlay := &SSHOverlay{listener: ln, client: client, username: RandomCredential(), password: RandomCredential(), done: make(chan struct{}), conns: make(map[net.Conn]struct{})}
 	go overlay.serve()
 	// A dead DNS transport closes the SSH session; stop accepting local SOCKS
 	// clients as soon as the SSH transport itself terminates.
@@ -128,8 +130,13 @@ func (s *SSHOverlay) serve() {
 			continue
 		}
 		s.handlers.Add(1)
+		s.conns[conn] = struct{}{}
 		s.handlerMu.Unlock()
-		go func() { defer s.handlers.Done(); s.handleSOCKS(conn) }()
+		go func() {
+			defer s.handlers.Done()
+			defer func() { s.handlerMu.Lock(); delete(s.conns, conn); s.handlerMu.Unlock() }()
+			s.handleSOCKS(conn)
+		}()
 	}
 }
 
