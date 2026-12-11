@@ -27,7 +27,7 @@ func buildDNSTTArgs(listenAddr string, target model.Node) ([]string, error) {
 	if domain == "" || pubkey == "" {
 		return nil, fmt.Errorf("dnstt requires domain and pubkey")
 	}
-if len(pubkey) != 64 {
+	if len(pubkey) != 64 {
 		return nil, fmt.Errorf("dnstt pubkey must be 64 hexadecimal characters")
 	}
 	if _, err := hex.DecodeString(pubkey); err != nil {
