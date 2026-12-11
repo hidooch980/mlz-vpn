@@ -179,13 +179,21 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 		if err != nil { return nil, err }
 	}
 	if err := ctx.Err(); err != nil {
-		if cleanup != nil { cleanup() }
+		if cleanup != nil {
+			if cleanupErr := cleanup(); cleanupErr != nil {
+				return nil, fmt.Errorf("%w; protected config cleanup failed: %v", err, cleanupErr)
+			}
+		}
 		return nil, err
 	}
 	cmd := exec.Command(binPath, args...)
 	cmd.Stdin = stdin
 	if err := cmd.Start(); err != nil {
-		if cleanup != nil { cleanup() }
+		if cleanup != nil {
+			if cleanupErr := cleanup(); cleanupErr != nil {
+				return nil, fmt.Errorf("start sidecar %s: %w; protected config cleanup failed: %v", kind, err, cleanupErr)
+			}
+		}
 		return nil, fmt.Errorf("start sidecar %s: %w", kind, err)
 	}
 	inst := &ProcessSidecar{
