@@ -223,6 +223,15 @@ func withFeedState(cfg Config) subscription.FeedSourceConfig {
 	return feed
 }
 
+ // SetSSHCredentialProvider installs the OS-backed credential resolver used by SSH overlays.
+ // A nil provider deliberately leaves SSH unavailable (fail closed).
+func (o *Orchestrator) SetSSHCredentialProvider(provider cores.SSHCredentialProvider) {
+	if o == nil || o.sidecars == nil {
+		return
+	}
+	o.sidecars.SetSSHCredentialProvider(provider)
+}
+
 // Snapshot returns a thread-safe copy of the current VPN status for the UI.
 func (o *Orchestrator) Snapshot() StatusSnapshot {
 	o.mu.RLock()
