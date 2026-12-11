@@ -7,8 +7,8 @@ func TestLANHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected secure PIN generation, got error: %v", err)
 	}
-	if len(pin) != 4 {
-		t.Fatalf("expected 4-digit PIN, got %q", pin)
+	if len(pin) != 12 {
+		t.Fatalf("expected 12-digit LAN credential, got %q", pin)
 	}
 	for _, ch := range pin {
 		if ch < '0' || ch > '9' {
