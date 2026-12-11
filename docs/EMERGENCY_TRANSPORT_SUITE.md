@@ -16,7 +16,7 @@ The requested connection methods are:
 8. Lantern
 9. DNS Tunneling, with profiles for DNSTT, StormDNS, MasterDNS, CottenDNS, Soar, VayDNS and NoizDNS.
 
-DNS Tunneling is an emergency/last-resort mode for severely restricted networks. It is not a general-purpose high-throughput mode. The UI must warn about high latency, low throughput, resolver dependency and the need for a valid server-side tunnel configuration. The application must never imply that DNS tunneling works without a reachable resolver and a correctly delegated tunnel domain/server.
+DNS Tunneling is an emergency/last-resort mode for severely restricted networks. It is not a general-purpose high-throughput mode. The UI must warn about high latency, low throughput, resolver dependency and the need for a valid server-side tunnel configuration. The application must never imply that DNS tunneling works without a reachable resolver and a correctly delegated tunnel domain/server. Plain UDP DNS mode is trivially detectable; DoH/DoT encrypt DNS contents but do not make tunnel use undetectable because timing and traffic-volume metadata remain observable. Never promise censorship resistance or guaranteed connectivity.
 
 ## Current repository evidence (baseline: main)
 
