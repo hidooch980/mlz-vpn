@@ -165,12 +165,11 @@ func TestPinnedSSHHostKeyCallback(t *testing.T) {
 	cb, err := pinnedSSHHostKeyCallback(pin)
 	if err != nil { t.Fatal(err) }
 	if err := cb("host", nil, signer.PublicKey()); err != nil { t.Fatalf("matching pin rejected: %v", err) }
-	otherPub, _, err := ed25519.GenerateKey(rand.Reader)
+	_, otherPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil { t.Fatal(err) }
-	otherSigner, err := ssh.NewSignerFromKey(ed25519.PrivateKey(append([]byte(nil), append(otherPub, pub...)...)))
-	if err == nil {
-		if err := cb("host", nil, otherSigner.PublicKey()); err == nil { t.Fatal("mismatched host key accepted") }
-	}
+	otherSigner, err := ssh.NewSignerFromKey(otherPriv)
+	if err != nil { t.Fatal(err) }
+	if err := cb("host", nil, otherSigner.PublicKey()); err == nil { t.Fatal("mismatched host key accepted") }
 	if _, err := pinnedSSHHostKeyCallback(""); err == nil { t.Fatal("empty host-key pin accepted") }
 }
 
@@ -179,7 +178,7 @@ func TestSidecarHelperProcess(t *testing.T) {
 	if os.Getenv("MLZ_SIDECAR_HELPER_WAIT") == "1" { select {} }
 }
 
-func startTestSidecar(t *testing.T, wait bool) *ProcessSidecar {
+func startTestSidecar(t *testing.T, wait bool, cleanup func()) *ProcessSidecar {
 	t.Helper()
 	args := []string{"-test.run=^TestSidecarHelperProcess$"}
 	cmd := exec.Command(os.Args[0], args...)
@@ -187,7 +186,7 @@ func startTestSidecar(t *testing.T, wait bool) *ProcessSidecar {
 	if wait { env = append(env, "MLZ_SIDECAR_HELPER_WAIT=1") }
 	cmd.Env = env
 	if err := cmd.Start(); err != nil { t.Fatal(err) }
-	p := &ProcessSidecar{kind:model.CoreNaiveProxy,cmd:cmd,done:make(chan struct{})}
+	p := &ProcessSidecar{kind:model.CoreNaiveProxy,cmd:cmd,done:make(chan struct{}),cleanup:cleanup}
 	go func() {
 		err := cmd.Wait()
 		p.waitMu.Lock(); p.waitErr=err; p.waitMu.Unlock()
@@ -200,8 +199,7 @@ func startTestSidecar(t *testing.T, wait bool) *ProcessSidecar {
 func TestProcessSidecarStopWaitsAndCleansSecret(t *testing.T) {
 	path := filepath.Join(t.TempDir(),"naive-secret.json")
 	if err := os.WriteFile(path,[]byte("secret"),0o600); err != nil { t.Fatal(err) }
-	p := startTestSidecar(t,true)
-	p.cleanup = func(){ _ = os.Remove(path) }
+	p := startTestSidecar(t,true,func(){ _ = os.Remove(path) })
 	if err := p.Stop(); err != nil { t.Fatalf("Stop: %v",err) }
 	if _, err := os.Stat(path); !os.IsNotExist(err) { t.Fatalf("secret config remains after Stop: %v",err) }
 	select { case <-p.done: case <-time.After(time.Second): t.Fatal("Stop returned before process exit") }
@@ -210,8 +208,7 @@ func TestProcessSidecarStopWaitsAndCleansSecret(t *testing.T) {
 func TestProcessSidecarSpontaneousExitCleansSecret(t *testing.T) {
 	path := filepath.Join(t.TempDir(),"naive-secret.json")
 	if err := os.WriteFile(path,[]byte("secret"),0o600); err != nil { t.Fatal(err) }
-	p := startTestSidecar(t,false)
-	p.cleanup = func(){ _ = os.Remove(path) }
+	p := startTestSidecar(t,false,func(){ _ = os.Remove(path) })
 	select { case <-p.done: case <-time.After(5*time.Second): t.Fatal("helper process did not exit") }
 	if _, err := os.Stat(path); !os.IsNotExist(err) { t.Fatalf("secret config remains after spontaneous exit: %v",err) }
 }
