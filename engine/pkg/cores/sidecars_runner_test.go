@@ -170,6 +170,9 @@ func TestPinnedSSHHostKeyCallback(t *testing.T) {
 	otherSigner, err := ssh.NewSignerFromKey(otherPriv)
 	if err != nil { t.Fatal(err) }
 	if err := cb("host", nil, otherSigner.PublicKey()); err == nil { t.Fatal("mismatched host key accepted") }
+	keyCallback, err := pinnedSSHHostKeyCallback(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+	if err != nil { t.Fatalf("authorized_keys pin parse failed: %v", err) }
+	if err := keyCallback("host", nil, signer.PublicKey()); err != nil { t.Fatalf("authorized_keys pin rejected: %v", err) }
 	if _, err := pinnedSSHHostKeyCallback(""); err == nil { t.Fatal("empty host-key pin accepted") }
 }
 
