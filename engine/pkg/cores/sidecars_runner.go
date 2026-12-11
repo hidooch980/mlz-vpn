@@ -98,7 +98,6 @@ func buildNaiveProxyConfig(listenAddr string, target model.Node) ([]byte, error)
 	return json.Marshal(map[string]any{
 		"listen": "socks://" + listenAddr,
 		"proxy": upstream.String(),
-		"log": "",
 	})
 }
 
