@@ -199,6 +199,7 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(false)
                 }
                 dialog.show()
+                dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
             .setOnCancelListener { result.success(false) }
             .show()
