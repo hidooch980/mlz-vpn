@@ -199,7 +199,7 @@ Source changes were made on `feat/emergency-transports-dns-suite`. These are sou
 - The legacy launcher that placed the upstream URL and password in argv has been removed from `BuildSidecarCommand`.
 - The runtime launcher now writes the official NaiveProxy JSON format to a unique file under `<cache>/sidecar-secrets` and passes only the config path as the process argument. The config has logging disabled.
 - On Unix-like systems, the directory/file are tightened to 0700/0600. On Windows, the implementation resolves the current user SID with `whoami.exe`, removes inherited ACLs and grants access only to that SID and LocalSystem using `icacls.exe`. Failure to apply the ACL aborts launch.
-- The file is deleted on startup failure, explicit Stop and observed child-process exit. A hard application crash/power loss can leave a protected file behind; stale-file recovery/secure-store migration remains a follow-up gate.
+- The file is deleted as soon as the NaiveProxy listener passes startup readiness, and also on startup failure, explicit Stop and observed child-process exit. A hard application crash/power loss during the short interval before readiness can still leave a protected file behind; stale-file recovery remains a follow-up gate.
 - No secret appears in the process command line; the random config filename itself is not a secret.
 
 ### GOST
