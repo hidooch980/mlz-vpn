@@ -273,8 +273,8 @@ func startTestSidecar(t *testing.T, wait bool, cleanup func() error) *ProcessSid
 	go func() {
 		err := cmd.Wait()
 		p.waitMu.Lock(); p.waitErr=err; p.waitMu.Unlock()
+		_ = p.cleanupSecret()
 		close(p.done)
-		p.cleanupSecret()
 	}()
 	return p
 }
