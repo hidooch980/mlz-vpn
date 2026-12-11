@@ -1,6 +1,8 @@
 package resilience
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -103,3 +105,27 @@ func TestDNSTunnelSettingsAcceptValidResolverForms(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveDNSTunnelSettingsTightensExistingFilePermissions(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, DNSTunnelSettingsFile)
+	if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := DNSTunnelSettings{
+		Enabled: true, Domain: "t.example.com", PubKey: key64,
+		ResolverType: "udp", Resolver: "1.1.1.1:53",
+		SocksUser: "alice", SocksPass: "secret",
+	}
+	if err := SaveDNSTunnelSettings(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("settings file permissions = %04o, want 0600", got)
+	}
+}
+
