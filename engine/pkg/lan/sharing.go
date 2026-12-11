@@ -65,11 +65,12 @@ func DetectLANAddresses() (primary string, all []string) {
 	return "192.168.137.1", []string{"192.168.137.1"}
 }
 
-// GeneratePIN creates a 4-digit random numeric PIN for optional LAN proxy authentication.
-func GeneratePIN() string {
-	n, err := rand.Int(rand.Reader, big.NewInt(9000))
+// GeneratePIN creates a 12-digit cryptographically random LAN proxy credential.
+// It is mandatory for sharing; callers must fail closed if secure randomness fails.
+func GeneratePIN() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000_000_000))
 	if err != nil {
-		return "4829"
+		return "", fmt.Errorf("generate LAN sharing credential: %w", err)
 	}
-	return fmt.Sprintf("%04d", 1000+n.Int64())
+	return fmt.Sprintf("%012d", n.Int64()), nil
 }

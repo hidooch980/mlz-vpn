@@ -57,7 +57,7 @@ func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, p
 		LocalMixedPort:  10809,
 		LANSharePort:    10808,
 		FeedSource: subscription.FeedSourceConfig{
-			PublicKeyBase64: releasePublicKey,
+			PublicKeyBase64: feedPublicKey,
 			EmbeddedSeeds:   subscription.EmbeddedSeeds(),
 			FeedURLs: []string{
 				"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
@@ -278,8 +278,13 @@ var releaseManifestURLs = []string{
 	"https://github.com/hidooch980/mlz-vpn/releases/latest/download/version.json",
 }
 
-// releasePublicKey is the pinned MLZ Ed25519 release/feed public key.
-const releasePublicKey = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
+// Feed and release signatures use separate identities. Replace the release
+// placeholder once with the public half generated for MLZ_RELEASE_PRIVKEY
+// before creating a release build.
+const (
+	feedPublicKey    = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
+	releasePublicKey = "REPLACE_WITH_MLZ_RELEASE_PUBKEY"
+)
 
 // DownloadVerifiedAppUpdate fetches the release manifest itself, verifies its
 // Ed25519 signature, and downloads this device's APK into cacheDir/updates

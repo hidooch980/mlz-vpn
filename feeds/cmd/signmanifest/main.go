@@ -1,5 +1,5 @@
-// Command signmanifest signs version.json with the MLZ Ed25519 release key so
-// clients can reject tampered update manifests.
+// Command signmanifest signs version.json with the dedicated MLZ Ed25519
+// release key so clients can reject tampered update manifests.
 package main
 
 import (
@@ -18,10 +18,10 @@ func main() {
 	path := flag.String("file", "version.json", "version manifest to sign in place")
 	flag.Parse()
 
-	privB64 := strings.TrimSpace(os.Getenv("MLZ_FEED_PRIVKEY"))
+	privB64 := strings.TrimSpace(os.Getenv("MLZ_RELEASE_PRIVKEY"))
 	raw, err := base64.StdEncoding.DecodeString(privB64)
 	if privB64 == "" || err != nil || len(raw) != ed25519.PrivateKeySize {
-		fmt.Fprintln(os.Stderr, "MLZ_FEED_PRIVKEY is required and must be an Ed25519 private key")
+		fmt.Fprintln(os.Stderr, "MLZ_RELEASE_PRIVKEY is required and must be an Ed25519 private key")
 		os.Exit(1)
 	}
 
