@@ -189,3 +189,64 @@ This section records a source inspection of branch `feat/emergency-transports-dn
 - DNSTT upstream tunnel and SSH/SOCKS architecture: https://pkg.go.dev/www.bamsoftware.com/git/dnstt.git
 - NaiveProxy official CLI and JSON configuration: https://github.com/klzgrad/naiveproxy/blob/master/USAGE.txt
 - NaiveProxy official client configuration example: https://github.com/klzgrad/naiveproxy
+
+## Implementation update — protected sidecars and SSH overlay (2026-12-12)
+
+Source changes were made on `feat/emergency-transports-dns-suite`. These are source-level changes only; no Windows/Android runtime or GitHub Actions run is claimed.
+
+### NaiveProxy
+
+- The legacy launcher that placed the upstream URL and password in argv has been removed from `BuildSidecarCommand`.
+- The runtime launcher now writes the official NaiveProxy JSON format to a unique file under `<cache>/sidecar-secrets` and passes only the config path as the process argument. The config has logging disabled.
+- On Unix-like systems, the directory/file are tightened to 0700/0600. On Windows, the implementation resolves the current user SID with `whoami.exe`, removes inherited ACLs and grants access only to that SID and LocalSystem using `icacls.exe`. Failure to apply the ACL aborts launch.
+- The file is deleted on startup failure, explicit Stop and observed child-process exit. A hard application crash/power loss can leave a protected file behind; stale-file recovery/secure-store migration remains a follow-up gate.
+- No secret appears in the process command line; the random config filename itself is not a secret.
+
+### GOST
+
+- The upstream GOST v3 documentation confirms `-C -` reads JSON/YAML configuration from stdin, and its configuration schema supports SOCKS5 handler authentication plus a relay connector/TLS dialer. A source helper builds this configuration so local SOCKS credentials are not put in argv.
+- **Runtime remains blocked:** the current catalog still classifies GOST as `TierEmbeddedGo`, while this repository has no wired GOST in-process adapter or verified bundled GOST executable. The new stdin launcher cannot be reached through the current `ResolveBinaryPath` path. Do not mark GOST as operational until packaging/adapter provenance and end-to-end tests are added.
+
+### Brook
+
+- The exact upstream CLI source for the reviewed version exposes the client password as the `--password/-p` command flag. No documented stdin or protected secret-file interface was found in the inspected official CLI source.
+- The old argv command construction has been removed and the adapter now fails closed with an explicit unsupported-secure-secret-input error. Brook remains unavailable until an audited in-process adapter or upstream-supported secure secret channel is established. Do not move the password to environment variables as a substitute.
+
+### DNSTT → SSH → SOCKS
+
+- The DNSTT sidecar can now optionally request an SSH overlay using `Params["ssh_overlay"]="true"`.
+- Non-secret connection metadata: `ssh_host`, optional `ssh_port` (default 22), `ssh_user`, and mandatory `ssh_host_key`. The host-key pin accepts either an OpenSSH `SHA256:` fingerprint or a complete `authorized_keys` public-key line. Empty pins and mismatches fail closed.
+- SSH password/private-key material is **not read from feed-node Params**. It must be resolved by a platform implementation of `SSHCredentialProvider`, installed through `Manager.SetSSHCredentialProvider`. The current app has no Windows Credential Manager / Android Keystore provider wired to this interface, so SSH overlay startup currently fails closed until that integration is supplied.
+- After DNSTT's local TCP listener accepts connections, the SSH client authenticates through that raw TCP stream. Only after SSH handshake and host-key verification does it expose a separate loopback SOCKS5 listener with generated username/password. The `ProcessSidecar` exposes this SOCKS address and credentials to the existing sing-box SOCKS outbound. It does not expose the raw DNSTT port as SOCKS.
+- Shutdown closes the SSH SOCKS listener and SSH client before stopping DNSTT. SSH transport termination also closes the SOCKS listener; active SOCKS handlers are drained.
+- The SSH bridge currently implements SOCKS5 CONNECT with username/password authentication; SOCKS UDP ASSOCIATE/BIND are not implemented. DNS tunnel/SSH end-to-end reachability is not proven by TCP-listener readiness.
+
+### Tests added/updated
+
+- Legacy command builder rejects NaiveProxy/GOST/Brook credential-bearing launch paths.
+- NaiveProxy JSON config URL-escapes credentials and does not invent authentication.
+- GOST stdin JSON config includes local auth without exposing it through argv.
+- Brook fails closed.
+- SSH pin tests cover SHA-256 fingerprint match/mismatch, authorized_keys parsing and mandatory pin.
+- SSH SOCKS test rejects unauthenticated clients.
+- Process lifecycle tests cover Stop waiting for child exit, spontaneous child exit and secret-file cleanup.
+
+### Current truthful status
+
+| Item | Status |
+|---|---|
+| NaiveProxy protected config source path | **Source Implemented**; Windows ACL and runtime tests not run |
+| GOST secret-safe config builder | **Source Implemented**; runtime blocked by missing executable/in-process adapter |
+| Brook secret-safe launch | **Blocked**; no verified secure upstream secret-input interface |
+| SSH host-key pin verifier and authenticated SOCKS bridge | **Source Implemented** |
+| SSH secure credential provider | **Interface implemented; platform provider not implemented** |
+| DNSTT → SSH → sing-box SOCKS routing | **Partially implemented; fails closed until credential provider is installed** |
+| Process Stop/crash cleanup tests | **Source Implemented; not executed** |
+| End-to-end DNS → SSH → SOCKS → Internet | **Not Verified** |
+| CI / Windows / Android tests | **Not Run** |
+
+Official references checked:
+- NaiveProxy JSON config and config-file invocation: https://github.com/klzgrad/naiveproxy/blob/master/USAGE.txt
+- GOST stdin config and configuration format: https://latest.gost.run/en/getting-started/configuration-overview/
+- GOST relay+TLS connector/dialer configuration: https://latest.gost.run/en/tutorials/protocols/relay/
+- Brook upstream CLI source: https://github.com/txthinking/brook/blob/master/cli/brook/main.go
