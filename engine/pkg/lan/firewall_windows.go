@@ -18,6 +18,7 @@ func OpenFirewallPort(port int) error {
 		"action=allow",
 		"protocol=TCP",
 		fmt.Sprintf("localport=%d", port),
+		"remoteip=localsubnet",
 		"profile=private,public",
 	)
 	return cmd.Run()
