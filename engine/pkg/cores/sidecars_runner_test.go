@@ -285,6 +285,13 @@ func TestProcessSidecarStopWaitsAndCleansSecret(t *testing.T) {
 	select { case <-p.done: case <-time.After(time.Second): t.Fatal("Stop returned before process exit") }
 }
 
+func TestProcessSidecarReportsSecretCleanupFailure(t *testing.T) {
+	p := &ProcessSidecar{cleanup:func() error { return errors.New("access denied") }}
+	if err := p.Stop(); err == nil || !strings.Contains(err.Error(),"access denied") {
+		t.Fatalf("cleanup failure must be returned, got %v",err)
+	}
+}
+
 func TestProcessSidecarSpontaneousExitCleansSecret(t *testing.T) {
 	path := filepath.Join(t.TempDir(),"naive-secret.json")
 	if err := os.WriteFile(path,[]byte("secret"),0o600); err != nil { t.Fatal(err) }
