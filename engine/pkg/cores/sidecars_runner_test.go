@@ -157,7 +157,7 @@ func TestBrookCommandBuilderFailsClosed(t *testing.T) {
 }
 
 func TestPinnedSSHHostKeyCallback(t *testing.T) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil { t.Fatal(err) }
 	signer, err := ssh.NewSignerFromKey(priv)
 	if err != nil { t.Fatal(err) }
