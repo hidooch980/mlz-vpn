@@ -173,6 +173,28 @@ func TestPinnedSSHHostKeyCallback(t *testing.T) {
 	if _, err := pinnedSSHHostKeyCallback(""); err == nil { t.Fatal("empty host-key pin accepted") }
 }
 
+func TestSSHOverlayRequiresPinnedHostKeyBeforeDial(t *testing.T) {
+	_, err := startSSHOverlay(context.Background(), "127.0.0.1:1", map[string]string{
+		"ssh_host":"example.test", "ssh_user":"alice", "ssh_password":"secret",
+	})
+	if err == nil || !strings.Contains(err.Error(), "host-key pin") {
+		t.Fatalf("expected mandatory host-key pin rejection, got %v", err)
+	}
+}
+
+func TestSSHOverlayRejectsUnauthenticatedSOCKSClient(t *testing.T) {
+	server, client := net.Pipe()
+	overlay := &SSHOverlay{username:"expected-user",password:"expected-pass"}
+	done := make(chan struct{})
+	go func(){ overlay.handleSOCKS(server); close(done) }()
+	if _, err := client.Write([]byte{5,1,0}); err != nil { t.Fatal(err) }
+	var reply [2]byte
+	if _, err := client.Read(reply[:]); err != nil { t.Fatal(err) }
+	if reply != [2]byte{5,0xff} { t.Fatalf("no-auth SOCKS negotiation accepted: %v",reply) }
+	_ = client.Close()
+	select { case <-done: case <-time.After(time.Second): t.Fatal("SOCKS handler did not close") }
+}
+
 func TestSidecarHelperProcess(t *testing.T) {
 	if os.Getenv("MLZ_SIDECAR_HELPER") != "1" { return }
 	if os.Getenv("MLZ_SIDECAR_HELPER_WAIT") == "1" { select {} }
