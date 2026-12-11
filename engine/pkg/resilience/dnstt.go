@@ -215,9 +215,32 @@ func DNSTunnelCandidates(s DNSTunnelSettings, feed []model.Node) []model.Node {
 		}
 	}
 	for _, n := range feed {
-		if n.Engine == model.CoreDNSTT && n.Params["domain"] != "" && n.Params["pubkey"] != "" {
-			out = append(out, n)
+		if n.Engine != model.CoreDNSTT || n.Params == nil {
+			continue
 		}
+		// Feed nodes are untrusted input until every field used by the
+		// sidecar command has passed the same validation as user settings.
+		rt := strings.ToLower(strings.TrimSpace(n.Params["resolver_type"]))
+		if rt == "" {
+			rt = "doh" // legacy feed-node default used by the sidecar adapter
+		}
+		resolver := strings.TrimSpace(n.Params["resolver"])
+		if rt == "doh" && resolver == "" {
+			resolver = "https://dns.google/dns-query"
+		}
+		candidate := DNSTunnelSettings{
+			Enabled: true,
+			Domain: n.Params["domain"],
+			PubKey: n.Params["pubkey"],
+			ResolverType: rt,
+			Resolver: resolver,
+			SocksUser: n.Params["socks_user"],
+			SocksPass: n.Params["socks_pass"],
+		}
+		if candidate.Validate() != nil {
+			continue
+		}
+		out = append(out, n)
 	}
 	return out
 }
