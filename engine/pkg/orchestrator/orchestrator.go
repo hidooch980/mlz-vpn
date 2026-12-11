@@ -1208,7 +1208,9 @@ func (o *Orchestrator) SetLANSharing(ctx context.Context, enabled, usePIN bool) 
 			// not install its protection rule.
 			return lan.ShareInfo{}, fmt.Errorf("secure LAN sharing firewall setup failed: %w", err)
 		}
-		fwManaged = true
+		// Non-Windows implementations are intentional no-ops; do not
+		// claim that an OS firewall rule is managed on those platforms.
+		fwManaged = runtime.GOOS == "windows"
 	} else {
 		_ = lan.CloseFirewallPort()
 	}
