@@ -85,6 +85,19 @@ Each adapter must implement a common lifecycle:
 | Lantern | Catalog entry exists | Verify exact upstream client, launch args, binary, license, readiness and actual data path |
 | DNS Tunnel | DNSTT only, Windows-sidecar oriented | Add separate adapters/profiles for all requested DNS families and platform-specific runtimes |
 
+## Reference project and licensing boundary
+
+The feature list is also present in the user's reference project, [MSN-GUARD](https://github.com/mbm110/MSN-GUARD). Its repository declares **AGPL-3.0**. Its README documents SHARD and Foxy as app-specific integrations, with dedicated implementation directories, rather than identifying a broadly standardized third-party client API. Use it only as a behavior/feature reference unless the user separately approves an AGPL-compatible licensing decision. Do not copy or port its source, binaries, assets or implementation details into this GPL-3.0 project by assumption.
+
+Upstream metadata must be checked per exact source and release:
+- MasterDnsVPN declares MIT in its repository metadata.
+- Soar declares Apache-2.0 in its repository metadata.
+- VayDNS declares CC0-1.0 in its repository metadata.
+- StormDNS describes itself as a derivative of MasterDnsVPN and says it preserves MIT terms; verify the exact checked-out LICENSE and source revision before bundling.
+- CottenDNS's README states MIT, while GitHub repository metadata reports no recognized license and identifies the repository as a fork. Treat redistribution as **blocked pending exact LICENSE-file review and maintainer provenance confirmation**.
+
+The repository's own GPL-3.0 obligations and every upstream license/notice must be reconciled before any client is bundled. A permissive upstream license does not remove the need to preserve attribution and notices.
+
 ## Security and reliability gates
 
 - No bundled server endpoints, fabricated resolver reachability or claims of nationwide availability.
