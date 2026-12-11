@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"net"
+	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
@@ -49,8 +52,9 @@ type DNSTunnelSettings struct {
 
 // Validate checks the settings without touching the network.
 func (s DNSTunnelSettings) Validate() error {
-	if strings.TrimSpace(s.Domain) == "" {
-		return errors.New("dns tunnel domain is required")
+	domain := strings.TrimSuffix(strings.TrimSpace(s.Domain), ".")
+	if !validDNSTunnelDomain(domain) {
+		return errors.New("dns tunnel domain must be a valid ASCII/punycode DNS name")
 	}
 	key := strings.TrimSpace(s.PubKey)
 	if len(key) != 64 {
@@ -59,16 +63,67 @@ func (s DNSTunnelSettings) Validate() error {
 	if _, err := hex.DecodeString(key); err != nil {
 		return errors.New("dns tunnel pubkey must be hex")
 	}
-	switch strings.ToLower(s.ResolverType) {
-	case "", "udp", "dot", "doh":
+
+	rt := strings.ToLower(strings.TrimSpace(s.ResolverType))
+	if rt == "" {
+		rt = "udp"
+	}
+	switch rt {
+	case "udp", "dot":
+		if rt == "dot" && strings.TrimSpace(s.Resolver) == "" {
+			return errors.New("dot resolver address is required")
+		}
+		if resolver := strings.TrimSpace(s.Resolver); resolver != "" {
+			if err := validateResolverAddr(resolver); err != nil {
+				return fmt.Errorf("%s resolver: %w", rt, err)
+			}
+		}
+	case "doh":
+		u, err := url.Parse(strings.TrimSpace(s.Resolver))
+		if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+			return errors.New("doh resolver must be a valid https URL without credentials or fragment")
+		}
+		if port := u.Port(); port != "" {
+			n, err := strconv.Atoi(port)
+			if err != nil || n < 1 || n > 65535 {
+				return errors.New("doh resolver has an invalid port")
+			}
+		}
 	default:
 		return errors.New("resolver_type must be udp, dot or doh")
 	}
-	if strings.EqualFold(s.ResolverType, "doh") && !strings.HasPrefix(s.Resolver, "https://") {
-		return errors.New("doh resolver must be an https:// URL")
+	if (s.SocksUser == "") != (s.SocksPass == "") {
+		return errors.New("socks username and password must be supplied together")
 	}
-	if strings.EqualFold(s.ResolverType, "dot") && s.Resolver == "" {
-		return errors.New("dot resolver address is required")
+	return nil
+}
+
+func validDNSTunnelDomain(domain string) bool {
+	if domain == "" || len(domain) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, ch := range label {
+			if !(ch >= 'a' && ch <= 'z') && !(ch >= 'A' && ch <= 'Z') &&
+				!(ch >= '0' && ch <= '9') && ch != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validateResolverAddr(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || strings.TrimSpace(host) == "" {
+		return errors.New("must be a host:port address")
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return errors.New("port must be between 1 and 65535")
 	}
 	return nil
 }
