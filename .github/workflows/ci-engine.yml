@@ -68,12 +68,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - name: Analyze & Test Flutter App
+      - name: Analyze, Test & Build Android App
         working-directory: app
         run: |
           flutter pub get
           flutter analyze
           flutter test -r expanded
+          flutter build apk --debug --no-pub
