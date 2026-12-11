@@ -144,44 +144,54 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 
 	// Do not report a started sidecar as usable until its loopback endpoint
 	// accepts connections. A child exit or readiness timeout is a hard failure.
-	deadline := time.NewTimer(3 * time.Second)
+	err = waitForSidecarListener(ctx, listenAddr, 3*time.Second, inst.done, func() error {
+		inst.waitMu.Lock()
+		defer inst.waitMu.Unlock()
+		return inst.waitErr
+	})
+	if err != nil {
+		_ = inst.Stop()
+		return nil, fmt.Errorf("sidecar %s readiness failed: %w", kind, err)
+	}
+
+	m.mu.Lock()
+	if prev, ok := m.active[kind]; ok {
+		_ = prev.Stop()
+	}
+	m.active[kind] = inst
+	m.mu.Unlock()
+	return inst, nil
+}
+
+// waitForSidecarListener waits until the process is alive and its loopback
+// endpoint accepts TCP connections. It is intentionally transport-agnostic;
+// protocol-level handshakes remain the adapter's responsibility.
+func waitForSidecarListener(ctx context.Context, addr string, timeout time.Duration, done <-chan struct{}, processErr func() error) error {
+	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	ticker := time.NewTicker(75 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			_ = inst.Stop()
-			return nil, ctx.Err()
-		case <-inst.done:
-			inst.waitMu.Lock()
-			waitErr := inst.waitErr
-			inst.waitMu.Unlock()
-			return nil, fmt.Errorf("sidecar %s exited before becoming ready: %v", kind, waitErr)
+			return ctx.Err()
+		case <-done:
+			return fmt.Errorf("process exited before readiness: %v", processErr())
 		case <-deadline.C:
-			_ = inst.Stop()
-			return nil, fmt.Errorf("sidecar %s did not open its loopback endpoint within 3s", kind)
+			return fmt.Errorf("loopback endpoint %s did not become ready within %s", addr, timeout)
 		case <-ticker.C:
-			conn, dialErr := net.DialTimeout("tcp", listenAddr, 150*time.Millisecond)
-			if dialErr != nil {
+			conn, err := net.DialTimeout("tcp", addr, 150*time.Millisecond)
+			if err != nil {
 				continue
 			}
 			_ = conn.Close()
 			select {
-			case <-inst.done:
-				inst.waitMu.Lock()
-				waitErr := inst.waitErr
-				inst.waitMu.Unlock()
-				return nil, fmt.Errorf("sidecar %s exited during startup: %v", kind, waitErr)
+			case <-done:
+				return fmt.Errorf("process exited during readiness: %v", processErr())
 			default:
+				return nil
 			}
-			m.mu.Lock()
-			if prev, ok := m.active[kind]; ok {
-				_ = prev.Stop()
-			}
-			m.active[kind] = inst
-			m.mu.Unlock()
-			return inst, nil
 		}
 	}
+}
 }
