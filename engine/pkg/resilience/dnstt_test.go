@@ -40,8 +40,11 @@ func TestDNSTunnelSettingsValidateAndPersist(t *testing.T) {
 }
 
 func TestDNSTunnelCandidates(t *testing.T) {
-	feed := []model.Node{{ID: "feed-dnstt", Engine: model.CoreDNSTT, Params: map[string]string{"domain": "f.example.com", "pubkey": key64}},
-		{ID: "other", Engine: model.CoreSingBox}}
+	feed := []model.Node{
+		{ID: "feed-dnstt", Engine: model.CoreDNSTT, Params: map[string]string{"domain": "f.example.com", "pubkey": key64}},
+		{ID: "invalid-feed-dnstt", Engine: model.CoreDNSTT, Params: map[string]string{"domain": "bad..example.com", "pubkey": key64}},
+		{ID: "other", Engine: model.CoreSingBox},
+	}
 	// No user settings: only signed-feed nodes. MLZ ships no server defaults.
 	if c := DNSTunnelCandidates(DNSTunnelSettings{}, feed); len(c) != 1 || c[0].ID != "feed-dnstt" {
 		t.Fatalf("got %v", c)
