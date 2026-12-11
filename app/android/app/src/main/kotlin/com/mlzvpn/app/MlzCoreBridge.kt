@@ -117,7 +117,7 @@ object MlzCoreBridge {
         }
         val setter = mobile.getMethod("setSSHCredentialResolver", resolverClass)
         val response = setter.invoke(null, resolver) as? String ?: ""
-        if (!response.contains("\\"ok\\":true")) {
+        if (!response.contains("\"ok\":true")) {
             throw IllegalStateException("Android SSH credential resolver could not be installed")
         }
     }
