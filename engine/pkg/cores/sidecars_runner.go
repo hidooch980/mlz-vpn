@@ -113,20 +113,14 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, binPath, args...)
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start sidecar %s (%s): %w", kind, strings.Join(args, " "), err)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-
-	// Briefly wait for the loopback listener to open.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		conn, dialErr := net.DialTimeout("tcp", listenAddr, 150*time.Millisecond)
-		if dialErr == nil {
-			_ = conn.Close()
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
+	// The sidecar must outlive the short-lived connect/IPC request context.
+	// Its lifetime is owned by ProcessSidecar.Stop, not by ctx cancellation.
+	cmd := exec.Command(binPath, args...)
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start sidecar %s: %w", kind, err)
 	}
 
 	inst := &ProcessSidecar{
@@ -135,17 +129,60 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 		user:  user,
 		pass:  pass,
 		cmd:   cmd,
+		done:  make(chan struct{}),
 	}
 	if kind == model.CoreDNSTT {
 		// dnstt forwards raw TCP to the server-side SOCKS proxy: use its credentials.
 		inst.user, inst.pass = dnsttSocksCredentials(target)
 	}
+	go func() {
+		err := cmd.Wait()
+		inst.waitMu.Lock()
+		inst.waitErr = err
+		inst.waitMu.Unlock()
+		close(inst.done)
+	}()
 
-	m.mu.Lock()
-	if prev, ok := m.active[kind]; ok {
-		_ = prev.Stop()
+	// Do not report a started sidecar as usable until its loopback endpoint
+	// accepts connections. A child exit or readiness timeout is a hard failure.
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(75 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			_ = inst.Stop()
+			return nil, ctx.Err()
+		case <-inst.done:
+			inst.waitMu.Lock()
+			waitErr := inst.waitErr
+			inst.waitMu.Unlock()
+			return nil, fmt.Errorf("sidecar %s exited before becoming ready: %v", kind, waitErr)
+		case <-deadline.C:
+			_ = inst.Stop()
+			return nil, fmt.Errorf("sidecar %s did not open its loopback endpoint within 3s", kind)
+		case <-ticker.C:
+			conn, dialErr := net.DialTimeout("tcp", listenAddr, 150*time.Millisecond)
+			if dialErr != nil {
+				continue
+			}
+			_ = conn.Close()
+			select {
+			case <-inst.done:
+				inst.waitMu.Lock()
+				waitErr := inst.waitErr
+				inst.waitMu.Unlock()
+				return nil, fmt.Errorf("sidecar %s exited during startup: %v", kind, waitErr)
+			default:
+			}
+			m.mu.Lock()
+			if prev, ok := m.active[kind]; ok {
+				_ = prev.Stop()
+			}
+			m.active[kind] = inst
+			m.mu.Unlock()
+			return inst, nil
+		}
 	}
-	m.active[kind] = inst
-	m.mu.Unlock()
-	return inst, nil
 }
