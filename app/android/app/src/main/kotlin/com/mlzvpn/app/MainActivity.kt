@@ -2,6 +2,7 @@ package com.mlzvpn.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -15,6 +16,8 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
+import android.widget.EditText
+import android.text.InputType
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -57,6 +60,14 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 "getStatus" -> result.success(currentStatus())
                 // Metadata and deletion only: credential material is never returned to Dart.
+                "configureSshCredential" -> {
+                    val nodeId = call.argument<String>("node_id")
+                    if (nodeId.isNullOrBlank()) {
+                        result.error("INVALID_ARGUMENT", "شناسه اعتبارنامه نامعتبر است.", null)
+                    } else {
+                        showSSHCredentialEditor(nodeId, result)
+                    }
+                }
                 "sshCredentialExists" -> {
                     val nodeId = call.argument<String>("node_id")
                     if (nodeId.isNullOrBlank()) {
@@ -123,6 +134,74 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /**
+     * Native-only credential entry: the secret is typed into an Android
+     * EditText and written directly to the Keystore-backed vault. It is never
+     * sent through Flutter/Dart or included in a MethodChannel argument.
+     */
+    private fun showSSHCredentialEditor(nodeId: String, result: MethodChannel.Result) {
+        val choices = arrayOf("رمز عبور SSH", "کلید خصوصی SSH")
+        AlertDialog.Builder(this)
+            .setTitle("افزودن اعتبارنامه امن")
+            .setItems(choices) { _, selected ->
+                val input = EditText(this)
+                input.setSingleLine(selected == 0)
+                input.inputType = if (selected == 0) {
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                } else {
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                }
+                if (selected == 1) input.minLines = 7
+                val wasSecure = (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle(if (selected == 0) "رمز عبور SSH" else "کلید خصوصی SSH")
+                    .setView(input)
+                    .setNegativeButton("انصراف") { _, _ ->
+                        if (!wasSecure) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        result.success(false)
+                    }
+                    .setPositiveButton("ذخیره", null)
+                    .create()
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val secret = input.text?.toString() ?: ""
+                        if (secret.isBlank()) {
+                            input.error = "مقدار اعتبارنامه خالی است."
+                            return@setOnClickListener
+                        }
+                        var keyBytes: ByteArray? = null
+                        try {
+                            val vault = AndroidSSHCredentialVault(this)
+                            if (selected == 0) {
+                                vault.put(nodeId, password = secret)
+                            } else {
+                                keyBytes = secret.toByteArray(Charsets.UTF_8)
+                                vault.put(nodeId, privateKey = keyBytes)
+                            }
+                            keyBytes?.fill(0)
+                            input.text?.clear()
+                            dialog.dismiss()
+                            if (!wasSecure) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            result.success(true)
+                        } catch (e: Throwable) {
+                            keyBytes?.fill(0)
+                            input.text?.clear()
+                            input.error = e.message ?: "ذخیره اعتبارنامه ناموفق بود."
+                        }
+                    }
+                }
+                dialog.setOnCancelListener {
+                    if (!wasSecure) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    result.success(false)
+                }
+                dialog.show()
+            }
+            .setOnCancelListener { result.success(false) }
+            .show()
     }
 
     private fun requestNotificationPermission() {
