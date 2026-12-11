@@ -1,8 +1,8 @@
 package resilience
 
 import (
-	"testing"
 	"strings"
+	"testing"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 )
