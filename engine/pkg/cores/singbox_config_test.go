@@ -11,6 +11,24 @@ import (
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 )
 
+func TestBuildSingBoxConfigUsesAuthenticatedSSHOverlaySOCKS(t *testing.T) {
+	data, err := BuildSingBoxConfig(SingBoxBuildOptions{
+		TunnelMode: model.TunnelModeProxy,
+		UpstreamSocks: "127.0.0.1:23456",
+		UpstreamUser: "ephemeral-user",
+		UpstreamPassword: "ephemeral-pass",
+	})
+	if err != nil { t.Fatal(err) }
+	var cfg struct { Outbounds []map[string]any `json:"outbounds"` }
+	if err := json.Unmarshal(data, &cfg); err != nil { t.Fatal(err) }
+	if len(cfg.Outbounds) == 0 { t.Fatal("missing upstream outbound") }
+	ob := cfg.Outbounds[0]
+	if ob["type"] != "socks" || ob["server"] != "127.0.0.1" || ob["server_port"] != float64(23456) ||
+		ob["username"] != "ephemeral-user" || ob["password"] != "ephemeral-pass" {
+		t.Fatalf("sing-box did not receive the authenticated SSH SOCKS endpoint: %#v", ob)
+	}
+}
+
 func TestBuildSingBoxConfigProtocols(t *testing.T) {
 	tests := []struct {
 		name string
