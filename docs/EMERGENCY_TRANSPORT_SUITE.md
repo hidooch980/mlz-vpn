@@ -43,6 +43,17 @@ Do not implement these names as aliases of DNSTT. Each DNS implementation has it
 
 SSH is an optional application-layer overlay for the methods explicitly requested with (+SSH): Soar, DNSTT, VayDNS and NoizDNS. The chain must be DNS transport → authenticated local tunnel endpoint → SSH client → loopback SOCKS/forward. It must not be presented as native SSH support in the DNS protocol. SSH host-key verification is mandatory; credentials/private keys must be stored using platform secure storage and never logged or placed in process command-line arguments.
 
+## DNSTT data-path clarification
+
+The upstream `dnstt-client` is a TCP port forwarder, not a SOCKS5 server. Its local listener carries an opaque TCP byte stream to the remote TCP target. Therefore:
+
+- **DNSTT → remote SOCKS proxy:** valid when the server-side DNSTT target is an actual SOCKS proxy. The SOCKS handshake from sing-box is transported unchanged through the DNSTT byte stream; the configured SOCKS username/password authenticate to that remote proxy.
+- **DNSTT → SSH server:** the local DNSTT port is an SSH TCP endpoint, not a SOCKS endpoint. Start an SSH client against that local port, verify the server host key, and expose a separate authenticated local SOCKS listener with SSH dynamic forwarding (`ssh -D`). Sing-box must chain to the SSH-created SOCKS listener, not directly to the DNSTT TCP port.
+- **DNSTT → arbitrary TCP service:** expose it only as a TCP forward; do not label it SOCKS or HTTP.
+- The generic sidecar TCP-listener readiness check proves only that a local port accepted a TCP connection. It does not prove DNS queries reached the tunnel server, that the remote proxy authenticated, or that end-to-end traffic works. Keep protocol-level and external connectivity checks as separate gates.
+
+This distinction is mandatory for every future DNS adapter: describe whether its local endpoint is raw TCP, SOCKS5, HTTP, or TUN, and only chain it into a matching sing-box outbound.
+
 ## Advanced configuration model
 
 A DNS profile should support, where the upstream protocol allows it:
@@ -127,3 +138,10 @@ The repository's own GPL-3.0 obligations and every upstream license/notice must 
 - No default third-party tunnel server or hard-coded user credentials.
 - No VPN-on-VPN/WARP-on-WARP chain without a tested route and MTU model.
 - No claim that Windows CI validates Android TUN or that an emulator validates Iranian carrier networks.
+
+
+## Branch implementation notes
+
+- The development branch now makes sidecar startup fail closed when a selected sidecar cannot start or returns an empty local endpoint; it no longer silently falls through to a direct sing-box route.
+- The generic process sidecar now waits for process exit during shutdown and gates success on loopback TCP readiness. This is a transport-level check only, as clarified above.
+- New unit tests cover listener readiness, timeout and early process exit. They have not yet been executed by GitHub Actions on this branch.
