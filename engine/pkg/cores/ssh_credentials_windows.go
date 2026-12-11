@@ -70,7 +70,7 @@ func (windowsSSHCredentialProvider) ResolveSSHCredentials(ctx context.Context, n
 	if err != nil {
 		return SSHCredentials{}, err
 	}
-	var raw uintptr
+	var raw unsafe.Pointer
 	ok, _, callErr := procCredReadW.Call(
 		uintptr(unsafe.Pointer(targetPtr)),
 		uintptr(credTypeGeneric),
@@ -83,8 +83,8 @@ func (windowsSSHCredentialProvider) ResolveSSHCredentials(ctx context.Context, n
 		}
 		return SSHCredentials{}, fmt.Errorf("Windows Credential Manager read failed: %v", callErr)
 	}
-	defer procCredFree.Call(raw)
-	entry := (*credentialW)(unsafe.Pointer(raw))
+	defer procCredFree.Call(uintptr(raw))
+	entry := (*credentialW)(raw)
 	if entry.Type != credTypeGeneric || entry.CredentialBlob == nil ||
 		entry.CredentialBlobSize == 0 || entry.CredentialBlobSize > maxCredentialBlobBytes {
 		return SSHCredentials{}, errors.New("invalid Windows SSH credential record")
