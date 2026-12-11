@@ -309,14 +309,25 @@ func RandomCredential() string {
 
 // ProcessSidecar wraps an external CLI sidecar binary (Tier 2 / Tier 3).
 type ProcessSidecar struct {
-	kind    model.CoreKind
-	socks   string
-	user    string
-	pass    string
-	cmd     *exec.Cmd
-	done    chan struct{}
-	waitMu  sync.Mutex
-	waitErr error
+	kind        model.CoreKind
+	socks       string
+	user        string
+	pass        string
+	cmd         *exec.Cmd
+	done        chan struct{}
+	waitMu      sync.Mutex
+	waitErr     error
+	sshMu       sync.Mutex
+	ssh         *SSHOverlay
+	processExit bool
+	cleanup     func()
+	cleanupOnce sync.Once
+}
+
+func (p *ProcessSidecar) cleanupSecret() {
+	if p != nil && p.cleanup != nil {
+		p.cleanupOnce.Do(p.cleanup)
+	}
 }
 
 func (p *ProcessSidecar) Kind() model.CoreKind { return p.kind }
@@ -325,19 +336,24 @@ func (p *ProcessSidecar) Username() string     { return p.user }
 func (p *ProcessSidecar) Password() string     { return p.pass }
 
 func (p *ProcessSidecar) Stop() error {
-	if p == nil || p.cmd == nil || p.cmd.Process == nil {
-		return nil
-	}
-	err := p.cmd.Process.Kill()
-	if p.done != nil {
-		select {
-		case <-p.done:
-		case <-time.After(5 * time.Second):
-			return fmt.Errorf("sidecar %s did not exit after stop", p.kind)
+	if p == nil { return nil }
+	p.sshMu.Lock()
+	overlay := p.ssh
+	p.ssh = nil
+	p.sshMu.Unlock()
+	if overlay != nil { overlay.Stop() }
+	var killErr error
+	if p.cmd != nil && p.cmd.Process != nil {
+		killErr = p.cmd.Process.Kill()
+		if p.done != nil {
+			select {
+			case <-p.done:
+			case <-time.After(5 * time.Second):
+				return fmt.Errorf("sidecar %s did not exit after stop", p.kind)
+			}
 		}
 	}
-	if errors.Is(err, os.ErrProcessDone) {
-		return nil
-	}
-	return err
+	p.cleanupSecret()
+	if errors.Is(killErr, os.ErrProcessDone) { return nil }
+	return killErr
 }
