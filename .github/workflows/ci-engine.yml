@@ -82,3 +82,10 @@ jobs:
           flutter analyze
           flutter test -r expanded
           flutter build apk --debug --no-pub
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlz-vpn-android-debug-apk
+          path: app/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
