@@ -157,7 +157,7 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 	user, pass := "", ""
 	var args []string
 	var stdin io.Reader
-	var cleanup func()
+	var cleanup func() error
 	switch kind {
 	case model.CoreNaiveProxy:
 		config, err := buildNaiveProxyConfig(listenAddr, target)
@@ -208,7 +208,7 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 		inst.ssh = nil
 		inst.sshMu.Unlock()
 		if overlay != nil { overlay.Stop() }
-		inst.cleanupSecret()
+		_ = inst.cleanupSecret()
 		m.mu.Lock()
 		if current, ok := m.active[kind]; ok && current == inst { delete(m.active, kind) }
 		m.mu.Unlock()
@@ -231,7 +231,12 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 	}
 	// NaiveProxy consumes its JSON config at process startup. Remove the
 	// credential-bearing file as soon as the local listener is ready.
-	if kind == model.CoreNaiveProxy { inst.cleanupSecret() }
+	if kind == model.CoreNaiveProxy {
+		if err := inst.cleanupSecret(); err != nil {
+			_ = inst.Stop()
+			return nil, fmt.Errorf("remove protected NaiveProxy config after startup: %w", err)
+		}
+	}
 
 	if kind == model.CoreDNSTT && strings.EqualFold(strings.TrimSpace(target.Params["ssh_overlay"]), "true") {
 		m.mu.Lock()
