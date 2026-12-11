@@ -96,8 +96,13 @@ func startSSHOverlay(ctx context.Context, transportAddr string, params map[strin
 	if password != "" {
 		auth = append(auth, ssh.Password(password))
 	} else {
-		signer, err := ssh.ParsePrivateKey(privateKey)
-		if err != nil { return nil, fmt.Errorf("invalid SSH private key: %w", err) }
+		signer, parseErr := ssh.ParsePrivateKey(privateKey)
+		// The provider hands this short-lived byte slice to the SSH parser;
+		// clear our copy immediately after parsing, including on failure.
+		for i := range privateKey {
+			privateKey[i] = 0
+		}
+		if parseErr != nil { return nil, fmt.Errorf("invalid SSH private key: %w", parseErr) }
 		auth = append(auth, ssh.PublicKeys(signer))
 	}
 	cfg := &ssh.ClientConfig{User: user, Auth: auth, HostKeyCallback: hostKeyCallback, Timeout: 12 * time.Second}
