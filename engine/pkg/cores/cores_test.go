@@ -13,12 +13,15 @@ func TestAllInCatalogAndConfigBuilders(t *testing.T) {
 		model.CoreAmneziaWG, model.CoreSpoofDPI, model.CoreUsque,
 		model.CoreLyrebird, model.CoreDNSTT, model.CoreByeDPI,
 		model.CoreArti, model.CoreNaiveProxy, model.CorePsiphon,
-		model.CoreBrook, model.CoreLantern, model.CoreTrojanGo,
+		model.CoreLantern, model.CoreTrojanGo,
 	}
 	for _, k := range expected {
 		if _, ok := cat[k]; !ok {
 			t.Fatalf("expected sidecar %s in All-In catalog", k)
 		}
+	}
+	if _, ok := cat[model.CoreBrook]; ok {
+		t.Fatal("Brook must remain unavailable until a verified secret-input adapter exists")
 	}
 
 	sbJSON, err := BuildSingBoxConfig(SingBoxBuildOptions{
