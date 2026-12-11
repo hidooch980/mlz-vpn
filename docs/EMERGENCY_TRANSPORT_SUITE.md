@@ -51,6 +51,7 @@ The upstream `dnstt-client` is a TCP port forwarder, not a SOCKS5 server. Its lo
 - **DNSTT → SSH server:** the local DNSTT port is an SSH TCP endpoint, not a SOCKS endpoint. Start an SSH client against that local port, verify the server host key, and expose a separate authenticated local SOCKS listener with SSH dynamic forwarding (`ssh -D`). Sing-box must chain to the SSH-created SOCKS listener, not directly to the DNSTT TCP port.
 - **DNSTT → arbitrary TCP service:** expose it only as a TCP forward; do not label it SOCKS or HTTP.
 - The generic sidecar TCP-listener readiness check proves only that a local port accepted a TCP connection. It does not prove DNS queries reached the tunnel server, that the remote proxy authenticated, or that end-to-end traffic works. Keep protocol-level and external connectivity checks as separate gates.
+- User DNSTT settings may contain remote SOCKS credentials. The file writer requests mode `0600` and now reapplies it on every save, but Unix permission bits do not establish a Windows DACL. Because the current DNSTT sidecar is Windows-only, verify that the cache directory inherits a user-restricted ACL (or add an explicit per-user DACL) before treating stored credentials as production-protected.
 
 This distinction is mandatory for every future DNS adapter: describe whether its local endpoint is raw TCP, SOCKS5, HTTP, or TUN, and only chain it into a matching sing-box outbound.
 
