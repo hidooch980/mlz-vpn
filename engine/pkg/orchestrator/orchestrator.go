@@ -1190,8 +1190,12 @@ func (o *Orchestrator) SetLANSharing(ctx context.Context, enabled, usePIN bool) 
 	pin := ""
 	user := ""
 	if usePIN {
+		var err error
+		pin, err = lan.GeneratePIN()
+		if err != nil {
+			return lan.ShareInfo{}, err
+		}
 		user = "mlz"
-		pin = lan.GeneratePIN()
 	}
 
 	fwManaged := false
