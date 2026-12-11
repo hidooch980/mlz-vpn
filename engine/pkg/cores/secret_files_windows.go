@@ -25,6 +25,10 @@ func protectSecretPath(path string, directory bool) error {
 		userGrant = "*" + sid + ":(OI)(CI)F"
 		systemGrant = "*S-1-5-18:(OI)(CI)F"
 	}
+	reset := exec.Command("icacls.exe", path, "/reset")
+	if output, err := reset.CombinedOutput(); err != nil {
+		return fmt.Errorf("reset Windows ACL before hardening: %w: %s", err, strings.TrimSpace(string(output)))
+	}
 	cmd := exec.Command("icacls.exe", path, "/inheritance:r", "/grant:r", userGrant, systemGrant)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("apply restrictive Windows ACL: %w: %s", err, strings.TrimSpace(string(output)))
