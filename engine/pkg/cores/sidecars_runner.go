@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os/exec"
 	"net/url"
+	"os/exec"
 	"strconv"
 	"time"
 
