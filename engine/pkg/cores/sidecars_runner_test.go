@@ -115,3 +115,37 @@ func TestBuildDNSTTCommandBuildsExplicitTransports(t *testing.T) {
 		if len(args) < 2 || args[0] != tc.want { t.Fatalf("%s args = %v", tc.kind, args) }
 	}
 }
+
+
+func TestNaiveProxyUsesTargetCredentials(t *testing.T) {
+	target := model.Node{
+		Address: "proxy.example",
+		Port:    443,
+		Params: map[string]string{
+			"username": "alice",
+			"password": "p@ss:word",
+		},
+	}
+	args, err := BuildSidecarCommand(model.CoreNaiveProxy, "127.0.0.1:20801", "must-not-be-used", "must-not-be-used", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(args) != 2 || args[0] != "--listen=socks://127.0.0.1:20801" {
+		t.Fatalf("unexpected NaiveProxy args: %v", args)
+	}
+	if args[1] != "--proxy=https://alice:p%40ss:word@proxy.example:443" {
+		t.Fatalf("NaiveProxy must use escaped target credentials, got %q", args[1])
+	}
+}
+
+func TestNaiveProxyWithoutCredentialsDoesNotInventAuth(t *testing.T) {
+	target := model.Node{Address: "proxy.example", Port: 443}
+	args, err := BuildSidecarCommand(model.CoreNaiveProxy, "127.0.0.1:20801", "random-user", "random-pass", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if args[1] != "--proxy=https://proxy.example:443" {
+		t.Fatalf("unexpected proxy URL without target credentials: %q", args[1])
+	}
+}
+
