@@ -224,6 +224,22 @@ func TestSSHOverlayRejectsUnauthenticatedSOCKSClient(t *testing.T) {
 	select { case <-done: case <-time.After(time.Second): t.Fatal("SOCKS handler did not close") }
 }
 
+func TestSSHOverlayStopClosesActiveSOCKSClients(t *testing.T) {
+	ln, err := net.Listen("tcp","127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	overlay := &SSHOverlay{listener:ln,done:make(chan struct{}),conns:make(map[net.Conn]struct{})}
+	go overlay.serve()
+	conn, err := net.Dial("tcp",ln.Addr().String())
+	if err != nil { t.Fatal(err) }
+	defer conn.Close()
+	if _, err := conn.Write([]byte{5}); err != nil { t.Fatal(err) }
+	overlay.Stop()
+	select { case <-overlay.done: case <-time.After(time.Second): t.Fatal("SSH overlay accept loop did not stop") }
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	var b [1]byte
+	if _, err := conn.Read(b[:]); err == nil { t.Fatal("active SOCKS client was not closed on Stop") }
+}
+
 func TestSidecarHelperProcess(t *testing.T) {
 	if os.Getenv("MLZ_SIDECAR_HELPER") != "1" { return }
 	if os.Getenv("MLZ_SIDECAR_HELPER_WAIT") == "1" { select {} }
