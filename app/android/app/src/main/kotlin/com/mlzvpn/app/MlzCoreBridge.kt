@@ -77,12 +77,48 @@ object MlzCoreBridge {
                 tunFd,
                 protector
             ) as? String ?: ""
+            installSSHCredentialResolver(context, cls)
             initialized = true
             lastError = null
             result
         } catch (e: Throwable) {
             initialized = false
             fail(unwrap(e))
+        }
+    }
+
+    /**
+     * Installs a native callback. Secrets are decrypted inside Android Keystore
+     * storage and passed directly to the Go provider; Flutter/Dart never sees
+     * the password or private-key bytes.
+     */
+    private fun installSSHCredentialResolver(context: Context, mobile: Class<*>) {
+        val resolverClass = Class.forName("mobile.SSHCredentialResolver")
+        val vault = AndroidSSHCredentialVault(context)
+        val resolver = Proxy.newProxyInstance(
+            resolverClass.classLoader,
+            arrayOf(resolverClass)
+        ) { proxy, method, args ->
+            when (method.name) {
+                "resolveSSHCredentials" -> {
+                    val nodeId = args?.firstOrNull() as? String ?: return@newProxyInstance ""
+                    try {
+                        vault.resolve(nodeId)
+                    } catch (_: Throwable) {
+                        // Missing, corrupt, or Keystore-invalidated credentials fail closed.
+                        ""
+                    }
+                }
+                "toString" -> "AndroidSSHCredentialResolver"
+                "hashCode" -> System.identityHashCode(proxy)
+                "equals" -> proxy === args?.firstOrNull()
+                else -> null
+            }
+        }
+        val setter = mobile.getMethod("setSSHCredentialResolver", resolverClass)
+        val response = setter.invoke(null, resolver) as? String ?: ""
+        if (!response.contains("\\"ok\\":true")) {
+            throw IllegalStateException("Android SSH credential resolver could not be installed")
         }
     }
 
