@@ -3,6 +3,7 @@ package resilience
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -107,6 +108,9 @@ func TestDNSTunnelSettingsAcceptValidResolverForms(t *testing.T) {
 }
 
 func TestSaveDNSTunnelSettingsTightensExistingFilePermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ACLs are not represented by Go's Unix permission bits; cache-directory ACL must be audited separately")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, DNSTunnelSettingsFile)
 	if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
