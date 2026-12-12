@@ -127,6 +127,13 @@ class _FakeBridge implements EngineBridge {
       {'state': connected ? 'connected' : 'disconnected'};
 
   @override
+  Future<Map<String, dynamic>> getAsiStatus() async => {
+        'mode': 'recommendation_only',
+        'read_only': true,
+        'decision': {'code': 'DATA_UNTRUSTED', 'requires_human_approval': true},
+      };
+
+  @override
   Future<Map<String, dynamic>> connect({
     required TunnelModeOption tunnelMode,
     required EngineModeOption engineMode,
