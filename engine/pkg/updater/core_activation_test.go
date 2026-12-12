@@ -10,7 +10,7 @@ import (
 
 func testActivePointer(version, body string) ActiveCorePointer {
 	sum:=sha256.Sum256([]byte(body))
-	return ActiveCorePointer{Version:version,EntryPoint:"core.exe",SHA256:hex.EncodeToString(sum[:])}
+	return ActiveCorePointer{Version:version,EntryPoint:"sing-box.exe",SHA256:hex.EncodeToString(sum[:])}
 }
 
 func TestActivateVerifiedCoreRollsBackOnHealthFailure(t *testing.T) {
@@ -19,8 +19,8 @@ func TestActivateVerifiedCoreRollsBackOnHealthFailure(t *testing.T) {
 	if err:=os.MkdirAll(coreDir,0o700);err!=nil{t.Fatal(err)}
 	payload:=[]byte("trusted core")
 	sum:=sha256.Sum256(payload)
-	if err:=os.WriteFile(filepath.Join(coreDir,"core.exe"),payload,0o700);err!=nil{t.Fatal(err)}
-	asset:=CoreAsset{ArchiveFormat:"zip",EntryPoint:"core.exe",Files:[]CoreArchiveFile{{Path:"core.exe",Size:int64(len(payload)),SHA256:hex.EncodeToString(sum[:])}}}
+	if err:=os.WriteFile(filepath.Join(coreDir,"sing-box.exe"),payload,0o700);err!=nil{t.Fatal(err)}
+	asset:=CoreAsset{ArchiveFormat:"zip",EntryPoint:"sing-box.exe",Files:[]CoreArchiveFile{{Path:"sing-box.exe",Size:int64(len(payload)),SHA256:hex.EncodeToString(sum[:])}}}
 	activeDir:=filepath.Join(root,"active")
 	if err:=os.MkdirAll(activeDir,0o700);err!=nil{t.Fatal(err)}
 	pointerPath:=filepath.Join(activeDir,"sing-box.active")
