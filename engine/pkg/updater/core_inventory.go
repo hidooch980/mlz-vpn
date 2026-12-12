@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
@@ -98,15 +97,3 @@ func rejectSymlinkParents(root, relative string) error {
 	return nil
 }
 
-func verifyRealDirectoryPath(path string) error {
-	info,err:=os.Lstat(path)
-	if err!=nil{return err}
-	if !info.IsDir()||info.Mode()&os.ModeSymlink!=0{return fmt.Errorf("path is not a real directory")}
-	resolved,err:=filepath.EvalSymlinks(path)
-	if err!=nil{return err}
-	left,right:=filepath.Clean(path),filepath.Clean(resolved)
-	equal:=left==right
-	if runtime.GOOS=="windows"{equal=strings.EqualFold(left,right)}
-	if !equal{return fmt.Errorf("path traverses a symbolic link or reparse point")}
-	return nil
-}
