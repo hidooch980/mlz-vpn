@@ -20,11 +20,19 @@ func AcquireCoreUpdateLock(ctx context.Context, lockPath string) (*CoreUpdateLoc
 	if lockPath == "" { return nil, fmt.Errorf("core update lock path is empty") }
 	if err := ctx.Err(); err != nil { return nil, err }
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil { return nil, err }
+	if err:=verifyRealDirectoryPath(filepath.Dir(lockPath));err!=nil{return nil,fmt.Errorf("core update lock directory is not protected: %w",err)}
 	if info,err:=os.Lstat(lockPath); err==nil {
 		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink!=0 { return nil,fmt.Errorf("core update lock path is not a regular file") }
 	} else if !os.IsNotExist(err) { return nil,err }
 	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil { return nil, err }
+	openedInfo,statErr:=f.Stat()
+	pathInfo,pathErr:=os.Lstat(lockPath)
+	if statErr!=nil||pathErr!=nil||!openedInfo.Mode().IsRegular()||!os.SameFile(openedInfo,pathInfo) {
+		_ = f.Close()
+		if statErr!=nil{return nil,statErr};if pathErr!=nil{return nil,pathErr}
+		return nil,fmt.Errorf("core update lock file changed while opening")
+	}
 	for {
 		locked, lockErr := tryCoreFileLock(f)
 		if lockErr != nil { f.Close(); return nil, lockErr }
