@@ -174,7 +174,7 @@ func VerifyCoreManifest(publicKeyBase64 string, m *CoreManifest, now time.Time, 
 		default:
 			return fmt.Errorf("unrecognized core component %q", name)
 		}
-		if strings.TrimSpace(release.Version) == "" || len(release.Platforms) == 0 {
+		if !validVersionToken(release.Version) || len(release.Platforms) == 0 {
 			return fmt.Errorf("incomplete release metadata for %q", name)
 		}
 		for platform, asset := range release.Platforms {
