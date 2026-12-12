@@ -29,8 +29,8 @@ must not be interpreted as conflicting measurements.
 - Fresh independent sources that disagree produce `CONFLICTED`.
 - Fresh sources that agree collapse to the freshest observation and remain
   `VALID`; expired sources do not override a fresh observation.
-- If all source values have expired, the newest expired value is reported
-  `STALE`.
+- If all source values have expired, or timestamps are in the future, the newest
+  unusable value is reported `STALE`. Future-dated evidence is never treated as fresh.
 - The registry limits each observation kind to 64 sources and is in-memory only.
 - It does not discover sources, execute probes, infer DNS/route/transport health,
   or connect itself to the VPN orchestrator.
