@@ -24,6 +24,9 @@ abstract class EngineBridge {
 
   Future<Map<String, dynamic>> getStatus();
 
+  /// Read-only ASI evidence and recommendation; never starts probes or mutates networking.
+  Future<Map<String, dynamic>> getAsiStatus();
+
   Future<IpTestResultModel> testIpHealth();
 
   Future<DiagnosticsReportModel> runDiagnostics();
