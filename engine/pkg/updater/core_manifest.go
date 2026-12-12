@@ -42,7 +42,7 @@ type CoreAsset struct {
 	Size int64 `json:"size"`
 	ArchiveFormat string `json:"archive_format,omitempty"`
 	EntryPoint string `json:"entry_point,omitempty"`
-	Files []CoreArchiveFile `json:"files,omitempty"
+	Files []CoreArchiveFile `json:"files,omitempty"`
 }
 
 type CoreArchiveFile struct {
