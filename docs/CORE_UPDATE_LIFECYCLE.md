@@ -1,0 +1,27 @@
+# Core update lifecycle
+
+## Supported packaging model
+
+- Windows: independently packaged sidecar executables may be checked and staged by the core-update subsystem.
+- Android: core binaries are bundled with the signed application/AAR. A core-only update is unsupported; update the application package instead.
+
+## Security gates
+
+1. Obtain the catalog only from a configured trusted endpoint. Do not invent a release URL or embed a development signing key.
+2. Verify Ed25519 signature, schema, sequence, issue/expiry window, component allowlist, platform, HTTPS host allowlist, SHA-256 and exact byte size.
+3. Persist the highest accepted catalog sequence in protected local storage before accepting a later catalog. The current verifier accepts the caller's last sequence; persistence and the caller are not yet wired.
+4. Compare the signed release version to a known installed version. Unknown baselines are skipped; equal versions and downgrades are not candidates.
+5. Download only to a version-specific staging path. Verify exact size and digest before considering the file staged.
+6. Never extract or activate while the VPN is connected. Activation must be a separate transaction with a retained previous binary, health check, and rollback.
+7. Do not log secrets, signing material, or credential data.
+
+## Implemented source surface
+
+- `core_manifest.go`: signed catalog validation and anti-rollback input.
+- `core_download.go`: Windows core asset staging with redirect allowlist, exact size, SHA-256, restricted temp permissions, fsync, and atomic rename.
+- `core_plan.go`: forward-only candidate planning for Windows x64/ARM64; requires known installed versions.
+- Unit tests cover signature tampering, expiry, sequence rollback, URL policy, Android rejection, download integrity, and planner behavior.
+
+## Not yet operational
+
+The subsystem is not yet connected to a periodic scheduler, trusted production catalog URL/public key, durable sequence store, installed-core inventory, Windows service/sidecar activation, health-check, rollback, or settings/dashboard. No binary is installed or replaced by these APIs. Physical Windows validation is required before enabling activation. Android updates remain app-package updates.
