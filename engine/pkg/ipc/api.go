@@ -223,7 +223,15 @@ func (s *Server) handleASIStatus(w http.ResponseWriter, r *http.Request) {
 	if snap.Stats.RealDelayMS > 0 {
 		latencyMS = snap.Stats.RealDelayMS
 	}
-	evidence := asi.CaptureRuntimeSnapshot(time.Now(), snap.State, snap.ActiveCore, latencyMS, time.Minute)
+	now := time.Now()
+	evidence := asi.CaptureRuntimeSnapshot(now, snap.State, snap.ActiveCore, latencyMS, time.Minute)
+	platformSnapshots := []asi.Snapshot{evidence}
+	for _, observer := range asi.PlatformObservers() {
+		observations, err := observer.Observe(r.Context(), now)
+		if err != nil { continue }
+		platformSnapshots = append(platformSnapshots, asi.BuildSnapshot(now, observations))
+	}
+	evidence = asi.MergeSnapshots(now, platformSnapshots...)
 	decision := asi.EvaluateEvidence(evidence)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"mode": "recommendation_only",
