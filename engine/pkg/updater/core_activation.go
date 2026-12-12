@@ -40,6 +40,15 @@ func validVersionToken(version string) bool {
 	return version!="."&&version!=".."
 }
 
+func currentWindowsCorePlatform() (string,error) {
+	if runtime.GOOS!="windows"{return "",fmt.Errorf("standalone core assets are Windows-only")}
+	switch runtime.GOARCH {
+	case "amd64": return "windows_amd64",nil
+	case "arm64": return "windows_arm64",nil
+	default: return "",fmt.Errorf("unsupported Windows core architecture %q",runtime.GOARCH)
+	}
+}
+
 func validActivatableCoreComponent(component string) bool {
 	return component == "sing-box" || component == "xray"
 }
@@ -62,9 +71,8 @@ func validateActivePointer(pointer ActiveCorePointer) error {
 }
 
 func ActivateVerifiedCore(root,component,version string,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,gate ActivationGate,health CoreHealthCheck) error {
-	if runtime.GOOS!="windows" { return fmt.Errorf("core activation is Windows-only") }
-	platform:="windows_amd64"
-	if runtime.GOARCH=="arm64" { platform="windows_arm64" }
+	platform,platformErr:=currentWindowsCorePlatform()
+	if platformErr!=nil{return platformErr}
 	asset,err:=verifiedCoreAssetFromManifest(manifest,publicKey,now,lastSequence,component,version,platform)
 	if err!=nil{return err}
 	return activateCoreFromVerifiedAsset(root,component,version,asset,gate,health)
