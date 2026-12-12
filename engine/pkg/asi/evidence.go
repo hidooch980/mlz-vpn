@@ -4,7 +4,8 @@ package asi
 
 import (
 	"errors"
-	"fmt"\n\t"strings"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -86,8 +87,8 @@ func (o Observation) Validate() error {
 	default:
 		return fmt.Errorf("unsupported observation kind %q", o.Kind)
 	}
-	if o.Source == "" || len(o.Source) > 80 {
-		return errors.New("source must contain 1..80 characters")
+	if o.Source == "" || len(o.Source) > 80 || strings.Trim(o.Source, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:/") != "" {
+		return errors.New("source must be a 1..80 character identifier")
 	}
 	if o.ObservedAt.IsZero() || o.ExpiresAt.IsZero() || !o.ExpiresAt.After(o.ObservedAt) {
 		return errors.New("observation timestamps are invalid")
@@ -96,8 +97,8 @@ func (o Observation) Validate() error {
 }
 
 // BuildSnapshot evaluates evidence at the supplied time. Duplicate observations
-// for a kind are marked CONFLICTED unless they are byte-for-byte equivalent
-// after timestamp normalization; this prevents silent last-write-wins behavior.
+// for a kind are marked CONFLICTED unless all normalized fields and timestamps
+// match; this prevents silent last-write-wins behavior.
 func BuildSnapshot(now time.Time, observations []Observation) Snapshot {
 	out := Snapshot{GeneratedAt: now, Evidence: make(map[ObservationKind]Evidence)}
 	seen := make(map[ObservationKind]Observation)
