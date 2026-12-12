@@ -251,6 +251,22 @@ class WindowsEngineBridge implements EngineBridge {
   }
 
   @override
+  Future<Map<String, dynamic>> getAsiStatus() async {
+    if (_api == null) {
+      return {
+        'mode': 'recommendation_only',
+        'read_only': true,
+        'decision': {
+          'code': 'DATA_UNTRUSTED',
+          'requires_human_approval': true,
+          'reasons': ['engine_not_started'],
+        },
+      };
+    }
+    return _request('GET', '/v1/asi/status');
+  }
+
+  @override
   Future<Map<String, dynamic>> getStatus() async {
     if (_api == null) return {'state': 'disconnected'};
     return _request('GET', '/v1/status');
