@@ -37,9 +37,8 @@ func downloadCoreAsset(ctx context.Context, asset CoreAsset, destPath string, lo
 		return fmt.Errorf("core update destination is empty")
 	}
 	dir := filepath.Dir(destPath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
+	if err := os.MkdirAll(dir, 0o700); err != nil { return err }
+	if err:=verifyRealDirectoryPath(dir);err!=nil{return fmt.Errorf("core staging directory is not a real protected directory: %w",err)}
 	client := &http.Client{
 		Timeout: 3 * time.Minute,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
