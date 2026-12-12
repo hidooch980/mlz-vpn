@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/asi"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/orchestrator"
 )
@@ -107,6 +108,7 @@ func writeError(w http.ResponseWriter, status int, detail string) {
 // goroutine (and its sockets) forever. Unlisted routes get defaultTimeout.
 var routeTimeouts = map[string]time.Duration{
 	"/v1/health":           5 * time.Second,
+	"/v1/asi/status":       5 * time.Second,
 	"/v1/status":           5 * time.Second,
 	"/v1/connect":          3 * time.Minute,
 	"/v1/disconnect":       30 * time.Second,
@@ -205,6 +207,30 @@ func (j *jsonErrorWriter) finish() {
 func (s *Server) registerAPIExtras(mux *http.ServeMux) {
 	s.startedAt = time.Now()
 	mux.HandleFunc("/v1/health", s.auth(s.handleHealth))
+	mux.HandleFunc("/v1/asi/status", s.auth(s.handleASIStatus))
+}
+
+// handleASIStatus returns deterministic, read-only evidence and a council
+// recommendation. It does not probe or mutate the network. Missing independent
+// DNS, route, or transport evidence remains DATA_UNTRUSTED.
+func (s *Server) handleASIStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	snap := s.orch.Snapshot()
+	latencyMS := -1
+	if snap.Stats.RealDelayMS > 0 {
+		latencyMS = snap.Stats.RealDelayMS
+	}
+	evidence := asi.CaptureRuntimeSnapshot(time.Now(), snap.State, snap.ActiveCore, latencyMS, time.Minute)
+	decision := asi.EvaluateEvidence(evidence)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mode": "recommendation_only",
+		"read_only": true,
+		"evidence": evidence,
+		"decision": decision,
+	})
 }
 
 // handleHealth is a cheap liveness probe for the UI: it proves the engine is
