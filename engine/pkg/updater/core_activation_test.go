@@ -38,3 +38,30 @@ func TestActivateVerifiedCoreRequiresDisconnectedGateAndHealthCheck(t *testing.T
 		t.Fatal("activation without safety gates accepted")
 	}
 }
+
+func TestRecoverCoreActivationRestoresUncommittedJournal(t *testing.T) {
+	root:=t.TempDir()
+	active:=filepath.Join(root,"active")
+	if err:=os.MkdirAll(active,0o700);err!=nil{t.Fatal(err)}
+	pointer:=filepath.Join(active,"sing-box.active")
+	if err:=os.WriteFile(pointer,[]byte("1.0.0\n"),0o600);err!=nil{t.Fatal(err)}
+	journal:=activationJournal{Previous:"0.9.0",Candidate:"1.0.0",HadPrevious:true}
+	if err:=writeActivationJournal(filepath.Join(active,"sing-box.pending"),journal);err!=nil{t.Fatal(err)}
+	if err:=RecoverCoreActivation(root,"sing-box");err!=nil{t.Fatal(err)}
+	got,err:=os.ReadFile(pointer);if err!=nil{t.Fatal(err)}
+	if string(got)!="0.9.0\n"{t.Fatalf("crash recovery did not restore old version: %q",got)}
+	if _,err:=os.Stat(filepath.Join(active,"sing-box.pending"));!os.IsNotExist(err){t.Fatal("recovered journal was not removed")}
+}
+
+func TestRecoverCoreActivationKeepsCommittedJournal(t *testing.T) {
+	root:=t.TempDir()
+	active:=filepath.Join(root,"active")
+	if err:=os.MkdirAll(active,0o700);err!=nil{t.Fatal(err)}
+	pointer:=filepath.Join(active,"sing-box.active")
+	if err:=os.WriteFile(pointer,[]byte("0.9.0\n"),0o600);err!=nil{t.Fatal(err)}
+	journal:=activationJournal{Previous:"0.9.0",Candidate:"1.0.0",HadPrevious:true,Committed:true}
+	if err:=writeActivationJournal(filepath.Join(active,"sing-box.pending"),journal);err!=nil{t.Fatal(err)}
+	if err:=RecoverCoreActivation(root,"sing-box");err!=nil{t.Fatal(err)}
+	got,err:=os.ReadFile(pointer);if err!=nil{t.Fatal(err)}
+	if string(got)!="1.0.0\n"{t.Fatalf("committed recovery lost candidate: %q",got)}
+}
