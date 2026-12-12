@@ -256,8 +256,8 @@ Adopt a **local-first, safety-supervised, multi-agent architecture**. Build obse
 
 ### Windows
 - `WindowsNetworkObserver` is a read-only observer registered in the Windows IPC status path.
-- It queries the active IPv4 default-route table and the DNS-server configuration associated with the selected default-route interface through fixed PowerShell NetTCPIP cmdlets.
-- It emits `route_state=up/down` based on the presence of a Windows IPv4 default route. This is route configuration evidence, not proof that packets traverse the VPN tunnel. It deliberately emits DNS `unknown`. A configured resolver is not proof of reachability, and a generic system lookup may be answered by the local hosts file rather than DNS.
+- It queries the active IPv4 and IPv6 default-route tables and the DNS-server configuration associated with the selected default-route interface through fixed PowerShell NetTCPIP cmdlets.
+- It emits `route_state=up/down` based on the presence of a Windows IPv4 or IPv6 default route. This is route configuration evidence, not proof that packets traverse the VPN tunnel. It deliberately emits DNS `unknown`. A configured resolver is not proof of reachability, and a generic system lookup may be answered by the local hosts file rather than DNS.
 - The fixed PowerShell executable is resolved from the protected Windows SystemRoot path. The query is bounded by a two-second default timeout and a 16 KiB output limit. It does not change routes, DNS, firewall, or VPN state.
 
 ### Android
