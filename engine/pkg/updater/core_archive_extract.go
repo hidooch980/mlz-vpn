@@ -123,9 +123,18 @@ func ExtractVerifiedCoreArchive(archivePath, destDir string, asset CoreAsset) er
 	}
 	// The parent must be private and the caller must use unique versioned paths.
 	// Rename is used only for publication into a previously absent staging path.
-	if err := os.Rename(tmpDir, destDir); err != nil {
-		return fmt.Errorf("publish extracted staging directory: %w", err)
+	if err := os.Mkdir(destDir,0o700); err != nil {
+		return fmt.Errorf("reserve fresh extraction destination without replacement: %w",err)
 	}
+	published := false
+	defer func(){ if !published { _ = os.RemoveAll(destDir) } }()
+	for _, item := range asset.Files {
+		source := filepath.Join(tmpDir,filepath.FromSlash(item.Path))
+		target := filepath.Join(destDir,filepath.FromSlash(item.Path))
+		if err := os.MkdirAll(filepath.Dir(target),0o700); err != nil { return err }
+		if err := os.Rename(source,target); err != nil { return fmt.Errorf("publish staged member %q: %w",item.Path,err) }
+	}
+	published = true
 	return nil
 }
 
