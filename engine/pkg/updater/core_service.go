@@ -35,6 +35,8 @@ type CoreUpdateCheck struct {
 	manifest *CoreManifest
 	previousSequence int64
 	fingerprint string
+	platform string
+	installedVersions map[string]string
 }
 
 // Check downloads a bounded signed catalog, validates it, persists its
@@ -96,6 +98,9 @@ func (s CoreUpdateService) Check(ctx context.Context, installed map[string]strin
 	out.manifest = manifest
 	out.previousSequence = verifySequence
 	out.fingerprint = fingerprint
+	out.platform = platform
+	out.installedVersions = make(map[string]string,len(installed))
+	for name,version:=range installed { out.installedVersions[name]=version }
 	return out, nil
 }
 
@@ -130,10 +135,13 @@ func (s CoreUpdateService) validateAcceptedCheck(check CoreUpdateCheck) error {
 
 func (s CoreUpdateService) candidateFromCheck(check CoreUpdateCheck,component,version string)(CoreUpdateCandidate,error) {
 	if err:=s.validateAcceptedCheck(check);err!=nil{return CoreUpdateCandidate{},err}
-	for _,candidate:=range check.Candidates {
+	if check.platform==""||check.platform!=s.Platform&&s.Platform!=""{return CoreUpdateCandidate{},fmt.Errorf("update check platform is inconsistent")}
+	planned,err:=PlanCoreUpdates(check.manifest,check.platform,check.installedVersions)
+	if err!=nil{return CoreUpdateCandidate{},err}
+	for _,candidate:=range planned {
 		if candidate.Component==component&&candidate.Version==version{return candidate,nil}
 	}
-	return CoreUpdateCandidate{},fmt.Errorf("requested candidate is not part of this verified update check")
+	return CoreUpdateCandidate{},fmt.Errorf("requested candidate is not part of this verified forward-update plan")
 }
 
 // DownloadCandidate downloads only a candidate returned by this service's
