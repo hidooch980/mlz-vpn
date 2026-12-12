@@ -70,7 +70,7 @@ func validateActivePointer(pointer ActiveCorePointer) error {
 	return nil
 }
 
-func ActivateVerifiedCore(root,component,version string,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,gate ActivationGate,health CoreHealthCheck) error {
+func activateCoreFromManifest(root,component,version string,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,gate ActivationGate,health CoreHealthCheck) error {
 	platform,platformErr:=currentWindowsCorePlatform()
 	if platformErr!=nil{return platformErr}
 	asset,err:=verifiedCoreAssetFromManifest(manifest,publicKey,now,lastSequence,component,version,platform)
