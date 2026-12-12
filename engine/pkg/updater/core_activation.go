@@ -148,11 +148,8 @@ func runActivationGate(gate ActivationGate,transaction func()error) error {
 		return err
 	})
 	if state.CompareAndSwap(0,3){return fmt.Errorf("activation gate returned without executing the transaction")}
-	if state.Load()==1 {
-		// A gate may synchronously wait for another goroutine; do not return
-		// while a delayed callback could still mutate the active pointer.
-		<-done
-	}
+	// If the gate returned while its callback was already running, wait for
+	// completion; never return while a delayed callback can still mutate state.
 	transactionErr:=<-done
 	if duplicate.Load(){return fmt.Errorf("activation gate invoked transaction more than once")}
 	if transactionErr!=nil{return transactionErr}
