@@ -8,7 +8,7 @@ import (
 
 // CaptureRuntimeSnapshot converts already-known orchestrator state into bounded
 // evidence. It performs no probes, reads no OS state, and never changes the VPN.
-func CaptureRuntimeSnapshot(now time.Time, state model.ConnectionState, core model.CoreKind, latencyMS int, ttl time.Duration) Snapshot {
+func CaptureRuntimeSnapshot(now time.Time, state model.ConnectionState, _ model.CoreKind, latencyMS int, ttl time.Duration) Snapshot {
 	if ttl <= 0 || ttl > 5*time.Minute {
 		ttl = time.Minute
 	}
@@ -30,16 +30,11 @@ func CaptureRuntimeSnapshot(now time.Time, state model.ConnectionState, core mod
 		ObservedAt: observedAt, ExpiresAt: expiresAt,
 	})
 
-	transportState := StateUnknown
-	if core != "" {
-		if state == model.StateConnected {
-			transportState = StateUp
-		} else if state == model.StateDisconnected || state == model.StateError {
-			transportState = StateDown
-		}
-	}
+	// A selected core and a connected orchestrator state do not prove that
+	// the underlying transport is independently healthy. Keep this evidence
+	// unknown until a dedicated, read-only transport observer is wired in.
 	observations = append(observations, Observation{
-		Kind: ObservationTransportState, State: transportState, Source: "orchestrator.runtime",
+		Kind: ObservationTransportState, State: StateUnknown, Source: "orchestrator.runtime",
 		ObservedAt: observedAt, ExpiresAt: expiresAt,
 	})
 
