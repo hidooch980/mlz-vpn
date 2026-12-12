@@ -98,3 +98,34 @@ func writeCoreSequence(path string, sequence int64) error {
 	if err := f.Close(); err != nil { return err }
 	return os.Rename(tmp, path)
 }
+
+ 
+// Run checks immediately and then at the requested interval (default: six hours).
+// The inventory callback must report versions read from trusted installed binaries;
+// onCheck receives recommendations only. This loop never downloads or activates.
+func (s CoreUpdateService) Run(ctx context.Context, interval time.Duration, installed func() map[string]string, onCheck func(CoreUpdateCheck, error)) {
+	if interval <= 0 {
+		interval = 6 * time.Hour
+	}
+	check := func() {
+		var versions map[string]string
+		if installed != nil {
+			versions = installed()
+		}
+		result, err := s.Check(ctx, versions)
+		if onCheck != nil {
+			onCheck(result, err)
+		}
+	}
+	check()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			check()
+		}
+	}
+}
