@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 )
@@ -23,6 +24,24 @@ func TestCoreSequencePersistence(t *testing.T) {
 	if err := writeCoreSequence(path, 10); err != nil { t.Fatalf("monotonic sequence advance failed: %v", err) }
 	if err := os.WriteFile(path, []byte("not-a-number"), 0o600); err != nil { t.Fatal(err) }
 	if _, err := readCoreSequence(path); err == nil { t.Fatal("corrupt sequence state accepted") }
+}
+
+
+func TestCoreSequenceConcurrentWritesNeverRollback(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "core.sequence")
+	const writers = 32
+	var wg sync.WaitGroup
+	for sequence := int64(1); sequence <= writers; sequence++ {
+		wg.Add(1)
+		go func(value int64) {
+			defer wg.Done()
+			_ = writeCoreSequence(path, value)
+		}(sequence)
+	}
+	wg.Wait()
+	got, err := readCoreSequence(path)
+	if err != nil { t.Fatal(err) }
+	if got != writers { t.Fatalf("concurrent writes left sequence %d, want %d", got, writers) }
 }
 
 func TestCoreUpdateServiceIsWindowsOnly(t *testing.T) {
