@@ -61,7 +61,7 @@ class MainActivity : FlutterFragmentActivity() {
                 "getStatus" -> result.success(currentStatus())
                 "getAsiStatus" -> jsonCall(result) {
                     if (MlzCoreBridge.available() && MlzCoreBridge.initialized) MlzCoreBridge.asiStatus()
-                    else """{"mode":"recommendation_only","read_only":true,"decision":{"code":"DATA_UNTRUSTED","requires_human_approval":true,"reasons":["engine_not_initialized"]}}"""
+                    else """{"mode":"recommendation_only","read_only":true,"evidence":{},"decision":{"code":"DATA_UNTRUSTED","requires_human_approval":true,"reasons":["engine_not_initialized"]}}"""
                 }
                 // Metadata and deletion only: credential material is never returned to Dart.
                 "configureSshCredential" -> {
