@@ -102,3 +102,14 @@ func TestDecodeCoreManifestRejectsCaseFoldedKeys(t *testing.T) {
 		t.Fatal("case-folded duplicate JSON keys accepted")
 	}
 }
+
+func TestVerifyCoreManifestRejectsUnsafeVersionTokens(t *testing.T) {
+	now:=time.Now().UTC()
+	pub,priv,m:=signedCoreManifest(t,now)
+	release:=m.Components["sing-box"]
+	release.Version="../escape"
+	m.Components["sing-box"]=release
+	raw,err:=CanonicalCoreManifestBytes(m);if err!=nil{t.Fatal(err)}
+	m.Signature=base64.StdEncoding.EncodeToString(ed25519.Sign(priv,raw))
+	if err:=VerifyCoreManifest(pub,m,now,1);err==nil{t.Fatal("unsafe version token accepted")}
+}
