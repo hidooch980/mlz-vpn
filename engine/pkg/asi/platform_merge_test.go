@@ -39,3 +39,14 @@ func TestMergeSnapshotsConflictSelectionIsDeterministic(t *testing.T) {
 		t.Fatalf("merge order changed conflicted representative: %+v vs %+v",gotA,gotB)
 	}
 }
+
+func TestMergeSnapshotsDoesNotEraseExistingConflictQuality(t *testing.T) {
+	now:=time.Now()
+	conflicted:=BuildSnapshot(now,[]Observation{
+		{Kind:ObservationDNSState,State:StateUp,Source:"dns.a",ObservedAt:now,ExpiresAt:now.Add(time.Minute)},
+		{Kind:ObservationDNSState,State:StateDown,Source:"dns.b",ObservedAt:now,ExpiresAt:now.Add(time.Minute)},
+	})
+	if conflicted.Evidence[ObservationDNSState].Quality!=QualityConflicted{t.Fatal("fixture is not conflicted")}
+	merged:=MergeSnapshots(now,conflicted)
+	if merged.Evidence[ObservationDNSState].Quality!=QualityConflicted{t.Fatal("merge erased pre-existing conflict quality")}
+}
