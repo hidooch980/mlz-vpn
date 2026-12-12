@@ -250,3 +250,35 @@ Do not collapse these into one percentage. A green build is not proof of a worki
 ## 11. Initial decision
 
 Adopt a **local-first, safety-supervised, multi-agent architecture**. Build observation and evidence first, then recommendation, then narrowly allowlisted recovery. Keep the current VPN data plane independent and stable throughout.
+
+
+## Platform observer implementation status (December 2026)
+
+### Windows
+- `WindowsNetworkObserver` is a read-only observer registered in the Windows IPC status path.
+- It queries the active IPv4 default-route table and the DNS-server configuration associated with the selected default-route interface through fixed PowerShell NetTCPIP cmdlets.
+- It emits `route_state=up/down` based on default-route presence. DNS remains `unknown`: configured resolver addresses do not prove DNS reachability.
+- The query is bounded by a two-second default timeout and a 16 KiB output limit. It does not change routes, DNS, firewall, or VPN state.
+
+### Android
+- Kotlin's existing `ConnectivityManager.activeNetwork` snapshot is now ingested by the Go mobile API into the ASI evidence registry.
+- A non-empty authoritative active interface name and positive interface index produce `route_state=up`. Missing default-network information remains `unknown`.
+- DNS remains `unknown` even when resolver addresses are configured. Resolver configuration is not a DNS health test.
+- Evidence expires after 30 seconds and is refreshed by the existing platform network callback. No route or DNS mutation is performed.
+
+### Shared status behavior
+- Windows IPC merges runtime and live platform snapshots. Conflicting independent observations become `CONFLICTED`.
+- Android status merges its latest platform registry snapshot with orchestrator state.
+- Both platforms remain recommendation-only. Missing transport proof remains `MISSING/unknown`; neither observer reconnects, changes DNS, or edits routes.
+
+### Device validation gate
+CI tests validate compilation, pure-Go evidence semantics, archive extraction, and lock behavior. They do not prove a real tunnel's traffic path. Physical validation is still required on Windows and Android:
+1. Capture baseline route and DNS configuration while disconnected.
+2. Connect the VPN and verify the OS default route, tunnel interface, and actual egress path independently.
+3. Resolve a controlled test hostname through the configured resolver and record success/failure, latency, and whether the query traversed the tunnel. Do not mark DNS healthy from server configuration alone.
+4. Disconnect and verify the TUN descriptor/interface and owned processes are released, then confirm normal default routing returns.
+5. Switch Wi-Fi to cellular (Android) and change adapters (Windows); verify observer freshness and default-interface changes without arbitrary interface fallback.
+6. Interrupt the network during an active session; verify stale evidence expires, the council returns DATA_UNTRUSTED/INVESTIGATE, and no autonomous route/DNS mutation occurs.
+7. Repeat with airplane mode, DNS unavailable, no default route, and process termination. Preserve logs with secrets and raw DNS payloads excluded.
+
+No physical Windows or Android device run has been performed by this repository automation. Do not label these scenarios device-tested or production-verified until their results are attached.
