@@ -69,6 +69,12 @@ func DownloadVerifiedCoreAsset(ctx context.Context, asset CoreAsset, destPath st
 	}
 	if err := tmp.Sync(); err != nil { tmp.Close(); return err }
 	if err := tmp.Close(); err != nil { return err }
-	if err := os.Rename(tmpPath, destPath); err != nil { return err }
+	// Publish without replacing an existing versioned staging artifact.
+	// The temporary file is created in the destination directory, so the hard
+	// link is same-volume and atomic. If the filesystem cannot provide this
+	// no-replace operation, fail closed rather than overwrite an artifact.
+	if err := os.Link(tmpPath, destPath); err != nil {
+		return fmt.Errorf("publish staged core without replacement: %w", err)
+	}
 	return nil
 }
