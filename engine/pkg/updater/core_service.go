@@ -29,9 +29,12 @@ type CoreUpdateService struct {
 }
 
 type CoreUpdateCheck struct {
-	CheckedAt  time.Time            `json:"checked_at"`
-	Sequence   int64                `json:"sequence"`
+	CheckedAt time.Time `json:"checked_at"`
+	Sequence int64 `json:"sequence"`
 	Candidates []CoreUpdateCandidate `json:"candidates"`
+	manifest *CoreManifest
+	previousSequence int64
+	fingerprint string
 }
 
 // Check downloads a bounded signed catalog, validates it, persists its
@@ -74,12 +77,8 @@ func (s CoreUpdateService) Check(ctx context.Context, installed map[string]strin
 	if err != nil { return out, err }
 	state, err := readCoreSequenceState(s.SequencePath)
 	if err != nil { return out, err }
-	canonical,err:=CanonicalCoreManifestBytes(manifest)
+	fingerprint,err:=coreManifestFingerprint(manifest)
 	if err!=nil{return out,err}
-	fingerprintInput:=append(canonical,0)
-	fingerprintInput=append(fingerprintInput,[]byte(manifest.Signature)...)
-	fingerprintSum:=sha256.Sum256(fingerprintInput)
-	fingerprint:=hex.EncodeToString(fingerprintSum[:])
 	verifySequence:=state.Sequence
 	if manifest.Sequence==state.Sequence {
 		if state.ManifestSHA256=="" { return out,fmt.Errorf("legacy sequence state has no catalog fingerprint; a newer signed sequence is required") }
@@ -94,12 +93,68 @@ func (s CoreUpdateService) Check(ctx context.Context, installed map[string]strin
 	}
 	out.Sequence = manifest.Sequence
 	out.Candidates = candidates
+	out.manifest = manifest
+	out.previousSequence = verifySequence
+	out.fingerprint = fingerprint
 	return out, nil
 }
 
 type coreSequenceState struct {
 	Sequence int64 `json:"sequence"`
 	ManifestSHA256 string `json:"manifest_sha256,omitempty"`
+}
+
+func coreManifestFingerprint(manifest *CoreManifest)(string,error) {
+	canonical,err:=CanonicalCoreManifestBytes(manifest)
+	if err!=nil{return "",err}
+	fingerprintInput:=append(canonical,0)
+	fingerprintInput=append(fingerprintInput,[]byte(manifest.Signature)...)
+	sum:=sha256.Sum256(fingerprintInput)
+	return hex.EncodeToString(sum[:]),nil
+}
+
+func (s CoreUpdateService) validateAcceptedCheck(check CoreUpdateCheck) error {
+	if check.manifest==nil||check.Sequence<=0||check.fingerprint==""||check.manifest.Sequence!=check.Sequence {
+		return fmt.Errorf("update check does not contain a verified catalog")
+	}
+	state,err:=readCoreSequenceState(s.SequencePath)
+	if err!=nil{return err}
+	if state.Sequence!=check.Sequence||!strings.EqualFold(state.ManifestSHA256,check.fingerprint) {
+		return fmt.Errorf("update check is stale; a newer or different catalog has been accepted")
+	}
+	fingerprint,err:=coreManifestFingerprint(check.manifest)
+	if err!=nil{return err}
+	if !strings.EqualFold(fingerprint,check.fingerprint){return fmt.Errorf("verified catalog was modified after checking")}
+	return nil
+}
+
+func (s CoreUpdateService) candidateFromCheck(check CoreUpdateCheck,component,version string)(CoreUpdateCandidate,error) {
+	if err:=s.validateAcceptedCheck(check);err!=nil{return CoreUpdateCandidate{},err}
+	for _,candidate:=range check.Candidates {
+		if candidate.Component==component&&candidate.Version==version{return candidate,nil}
+	}
+	return CoreUpdateCandidate{},fmt.Errorf("requested candidate is not part of this verified update check")
+}
+
+// DownloadCandidate downloads only a candidate returned by this service's
+// accepted signed catalog. Revalidation prevents stale checks and catalog swaps.
+func (s CoreUpdateService) DownloadCandidate(ctx context.Context,check CoreUpdateCheck,component,version,destPath string,localProxyPort int) error {
+	candidate,err:=s.candidateFromCheck(check,component,version);if err!=nil{return err}
+	return DownloadVerifiedCoreAsset(ctx,check.manifest,s.PublicKeyBase64,time.Now().UTC(),check.previousSequence,component,version,candidate.Platform,destPath,localProxyPort)
+}
+
+// ExtractCandidate extracts only the exact signed v2 inventory for a candidate
+// that remains the currently accepted catalog.
+func (s CoreUpdateService) ExtractCandidate(check CoreUpdateCheck,component,version,archivePath,destDir string) error {
+	candidate,err:=s.candidateFromCheck(check,component,version);if err!=nil{return err}
+	return ExtractVerifiedCoreArchive(archivePath,destDir,check.manifest,s.PublicKeyBase64,time.Now().UTC(),check.previousSequence,component,version,candidate.Platform)
+}
+
+// ActivateCandidate switches only a previously checked and extracted sing-box
+// or xray candidate. The gate and health check remain mandatory caller inputs.
+func (s CoreUpdateService) ActivateCandidate(root string,check CoreUpdateCheck,component,version string,gate ActivationGate,health CoreHealthCheck) error {
+	if _,err:=s.candidateFromCheck(check,component,version);err!=nil{return err}
+	return ActivateVerifiedCore(root,component,version,check.manifest,s.PublicKeyBase64,time.Now().UTC(),check.previousSequence,gate,health)
 }
 
 func readCoreSequenceState(path string)(coreSequenceState,error) {
