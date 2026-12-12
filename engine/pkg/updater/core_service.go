@@ -76,7 +76,8 @@ func (s CoreUpdateService) Check(ctx context.Context, installed map[string]strin
 	if err != nil { return out, err }
 	canonical,err:=CanonicalCoreManifestBytes(manifest)
 	if err!=nil{return out,err}
-	fingerprintInput:=append(canonical,[]byte(manifest.Signature)...)
+	fingerprintInput:=append(canonical,0)
+	fingerprintInput=append(fingerprintInput,[]byte(manifest.Signature)...)
 	fingerprintSum:=sha256.Sum256(fingerprintInput)
 	fingerprint:=hex.EncodeToString(fingerprintSum[:])
 	verifySequence:=state.Sequence
@@ -118,7 +119,7 @@ func readCoreSequenceState(path string)(coreSequenceState,error) {
 	if err:=decoder.Decode(&state);err!=nil{return coreSequenceState{},fmt.Errorf("stored core sequence state is corrupt: %w",err)}
 	var trailing any
 	if err:=decoder.Decode(&trailing);err!=io.EOF{return coreSequenceState{},fmt.Errorf("stored core sequence state has trailing data")}
-	if state.Sequence<0||(state.Sequence>0&&!validSHA256Hex(state.ManifestSHA256)){return coreSequenceState{},fmt.Errorf("stored core sequence state is invalid")}
+	if state.Sequence<0||(state.ManifestSHA256!=""&&!validSHA256Hex(state.ManifestSHA256))||(state.Sequence>0&&state.ManifestSHA256==""){return coreSequenceState{},fmt.Errorf("stored core sequence state is invalid")}
 	return state,nil
 }
 
