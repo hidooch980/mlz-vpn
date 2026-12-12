@@ -108,3 +108,14 @@ func TestEvidenceRegistryNilReceiverIsSafe(t *testing.T) {
 		t.Fatalf("nil registry quality = %q, want MISSING", got)
 	}
 }
+
+func TestEvidenceRegistryFutureDatedValueIsNotFresh(t *testing.T) {
+	now := time.Now()
+	registry := NewEvidenceRegistry()
+	observation := registryObservation(now.Add(time.Minute), "dns.system", StateUp, time.Minute)
+	if err := registry.Upsert(observation); err != nil { t.Fatal(err) }
+	if got := registry.Snapshot(now).Evidence[ObservationDNSState].Quality; got != QualityStale {
+		t.Fatalf("future-dated evidence quality = %q, want STALE", got)
+	}
+}
+
