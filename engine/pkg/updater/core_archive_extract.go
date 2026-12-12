@@ -122,7 +122,8 @@ func ExtractVerifiedCoreArchive(archivePath, destDir string, asset CoreAsset) er
 		return fmt.Errorf("archive is missing signed inventory members")
 	}
 	// The parent must be private and the caller must use unique versioned paths.
-	// Rename is used only for publication into a previously absent staging path.
+	// Mkdir reserves the destination atomically without replacing an existing path;
+	// files are moved into this inert staging directory only after full verification.
 	if err := os.Mkdir(destDir,0o700); err != nil {
 		return fmt.Errorf("reserve fresh extraction destination without replacement: %w",err)
 	}
