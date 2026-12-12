@@ -48,10 +48,9 @@ func (s CoreUpdateService) Check(ctx context.Context, installed map[string]strin
 	lock, err := AcquireCoreUpdateLock(ctx, s.SequencePath+".lock")
 	if err != nil { return out, fmt.Errorf("acquire core update process lock: %w", err) }
 	defer lock.Close()
-	platform := s.Platform
-	if platform == "" {
-		if runtime.GOARCH == "arm64" { platform = "windows_arm64" } else { platform = "windows_amd64" }
-	}
+	platform,platformErr:=currentWindowsCorePlatform()
+	if platformErr!=nil{return out,platformErr}
+	if s.Platform!=""&&s.Platform!=platform{return out,fmt.Errorf("requested core platform %q does not match this device %q",s.Platform,platform)}
 	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= maxDownloadRedirects || !AllowedDownloadURL(req.URL.String()) {
 			return fmt.Errorf("core manifest redirect rejected")
