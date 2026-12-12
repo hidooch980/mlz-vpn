@@ -60,10 +60,13 @@ func coreExeName(base string) string {
 func (r *DesktopRunner) resolveTrustedCoreBinary(base string) (string, error) {
 	name := coreExeName(base)
 	if base != "sing-box" && base != "xray" { return "", fmt.Errorf("unsupported elevated core component %q",base) }
-	version, hasActive, err := updater.ReadActiveCoreVersion(r.installDir,base)
+	active, hasActive, err := updater.ReadActiveCorePointer(r.installDir,base)
 	if err != nil { return "", fmt.Errorf("refusing unsafe active core pointer: %w",err) }
 	candidates := make([]string,0,3)
-	if hasActive { candidates = append(candidates,filepath.Join(r.installDir,"cores",base,version,name)) } else { candidates = append(candidates,filepath.Join(r.installDir,"cores",name),filepath.Join(r.installDir,name)) }
+	if hasActive {
+		if filepath.Clean(filepath.FromSlash(active.EntryPoint)) != filepath.Clean(filepath.FromSlash(active.EntryPoint)) { return "",fmt.Errorf("invalid active entry point") }
+		candidates = append(candidates,filepath.Join(r.installDir,"cores",base,active.Version,filepath.FromSlash(active.EntryPoint)))
+	} else { candidates = append(candidates,filepath.Join(r.installDir,"cores",name),filepath.Join(r.installDir,name)) }
 	for _, p := range candidates {
 		info, statErr := os.Lstat(p)
 		if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { continue }
