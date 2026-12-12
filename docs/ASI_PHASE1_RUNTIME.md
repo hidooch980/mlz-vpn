@@ -18,3 +18,24 @@ the normalized evidence model. It is intentionally passive:
   TTLs use a one-minute default.
 
 This adapter is a data-normalization boundary, not a live health monitor.
+
+## Android platform interface selection
+
+The Android libbox platform adapter consumes a Kotlin snapshot from
+`ConnectivityManager` and `NetworkInterface`. The snapshot's default
+interface is selected only from the app-visible `ConnectivityManager.activeNetwork`
+when that network is eligible and has an interface name. The Kotlin collector
+does not promote the first enumerated interface when that evidence is absent.
+
+The Go platform adapter likewise does not substitute an arbitrary addressed
+interface when the snapshot has no authoritative default. Its monitor remains
+active and waits for a later snapshot that identifies a default interface.
+This avoids silently telling the dataplane that an arbitrary interface is the
+default route.
+
+This is still a platform-integration hint for sing-box, not ASI evidence that
+DNS, routing, or transport is healthy. DNS server configuration and interface
+presence are not reachability tests. No active probes or network mutations are
+performed by this adapter. Device validation is still required, especially
+when Android VPN routing and per-app bypass affect which network is visible to
+the application.
