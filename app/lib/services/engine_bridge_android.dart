@@ -43,6 +43,7 @@ class AndroidEngineBridge implements EngineBridge {
 
   static const Map<String, Duration> _timeouts = {
     'getStatus': Duration(seconds: 6),
+    'getAsiStatus': Duration(seconds: 6),
     'health': Duration(seconds: 6),
     'connect': Duration(seconds: 30),
     'disconnect': Duration(seconds: 15),
@@ -92,7 +93,7 @@ class AndroidEngineBridge implements EngineBridge {
   /// compile.
   Future<Map<String, dynamic>> health() => _invokeJson('health');
 
-  /// Read-only ASI evidence snapshot; not yet part of the shared UI contract.
+  /// Read-only ASI evidence snapshot; shared by the Windows and Android bridges.
   @override
   Future<Map<String, dynamic>> getAsiStatus() => _invokeJson('getAsiStatus');
 
