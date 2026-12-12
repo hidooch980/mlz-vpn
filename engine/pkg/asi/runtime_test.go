@@ -13,8 +13,8 @@ func TestCaptureRuntimeSnapshotIsReadOnlyAndBounded(t *testing.T) {
 	if got.Evidence[ObservationVPNState].Quality != QualityValid || got.Evidence[ObservationVPNState].Observation.State != StateUp {
 		t.Fatalf("unexpected VPN evidence: %#v", got.Evidence[ObservationVPNState])
 	}
-	if got.Evidence[ObservationTransportState].Observation.State != StateUp {
-		t.Fatalf("unexpected transport evidence: %#v", got.Evidence[ObservationTransportState])
+	if got.Evidence[ObservationTransportState].Observation.State != StateUnknown {
+		t.Fatalf("selected core must not be treated as independent transport health: %#v", got.Evidence[ObservationTransportState])
 	}
 	latency := got.Evidence[ObservationLatencyMS].Observation
 	if !latency.HasValue || latency.Value != 42 {
@@ -44,5 +44,15 @@ func TestCaptureRuntimeSnapshotDisconnected(t *testing.T) {
 	got := CaptureRuntimeSnapshot(now, model.StateDisconnected, "", 0, time.Minute)
 	if got.Evidence[ObservationVPNState].Observation.State != StateDown {
 		t.Fatalf("disconnected state = %q, want down", got.Evidence[ObservationVPNState].Observation.State)
+	}
+}
+
+func TestCaptureRuntimeSnapshotNeverInfersTransportHealthFromCoreSelection(t *testing.T) {
+	now := time.Now()
+	for _, state := range []model.ConnectionState{model.StateConnected, model.StateDisconnected, model.StateError} {
+		got := CaptureRuntimeSnapshot(now, state, model.CoreSingBox, 10, time.Minute)
+		if got.Evidence[ObservationTransportState].Observation.State != StateUnknown {
+			t.Fatalf("state %q inferred transport health: %#v", state, got.Evidence[ObservationTransportState])
+		}
 	}
 }
