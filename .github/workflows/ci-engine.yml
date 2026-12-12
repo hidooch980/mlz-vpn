@@ -2,7 +2,7 @@ name: CI Engine & App Tests
 
 on:
   push:
-    branches: [ main, feat/emergency-transports-dns-suite ] # verify latest SSH lifecycle, NaiveProxy and secret cleanup changes
+    branches: [ main, feat/emergency-transports-dns-suite, feat/asi-architecture-v1 ] # verify transport security and ASI read-only evidence work
     paths-ignore:
       - 'feeds/feed.v1.json'
       - 'rules/**'
