@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -221,6 +222,40 @@ func TestMiddlewareAppliesRouteTimeouts(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/connect", nil))
 	if got < time.Minute {
 		t.Fatalf("connect needs a long deadline, got %v", got)
+	}
+}
+
+func TestASIStatusConcurrentReadOnlyRequests(t *testing.T) {
+	s := newTestServer(t)
+	const workers = 64
+	var wg sync.WaitGroup
+	errs := make(chan string, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest(http.MethodGet, "/v1/asi/status", nil)
+			req.Header.Set("Authorization", "Bearer "+testToken)
+			rec := httptest.NewRecorder()
+			s.httpServer.Handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				errs <- fmt.Sprintf("status=%d body=%s", rec.Code, rec.Body.String())
+				return
+			}
+			var body map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				errs <- "invalid JSON: " + err.Error()
+				return
+			}
+			if body["read_only"] != true || body["mode"] != "recommendation_only" {
+				errs <- "unexpected ASI response contract"
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
 	}
 }
 
