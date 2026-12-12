@@ -52,7 +52,7 @@ func validArchiveMemberPath(name string) bool {
 		return false
 	}
 	parts := strings.Split(name, "/")
-	for i, part := range parts {
+	for _, part := range parts {
 		if part == "" || part == "." || part == ".." || strings.HasSuffix(part, ".") {
 			return false
 		}
@@ -61,7 +61,6 @@ func validArchiveMemberPath(name string) bool {
 			(device>= "COM1" && device <= "COM9") || (device >= "LPT1" && device <= "LPT9") {
 			return false
 		}
-		if i < 0 { return false }
 		for _, r := range part {
 			if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') &&
 				!(r >= '0' && r <= '9') && r != '.' && r != '_' && r != '-' {
