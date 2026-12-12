@@ -163,7 +163,7 @@ func TestSignedV2CandidateDownloadExtractAndActivatePipeline(t *testing.T) {
 	if err:=os.MkdirAll(componentRoot,0o700);err!=nil{t.Fatal(err)}
 	versionDir:=filepath.Join(componentRoot,"1.0.0")
 	if err:=service.ExtractCandidate(check,"sing-box","1.0.0",archivePath,versionDir);err!=nil{t.Fatal(err)}
-	gate:=func(fn func()error)error{return fn()}
+	gate:=func()(func(),error){return func(){},nil}
 	health:=func(installed InstalledCore)error{
 		info,err:=os.Stat(installed.EntryPointPath)
 		if err!=nil||!info.Mode().IsRegular(){return fmt.Errorf("candidate entrypoint unavailable: %v",err)}
