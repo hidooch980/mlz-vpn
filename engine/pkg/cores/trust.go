@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/updater"
 )
 
 // InstallDir returns the directory of the running executable with symlinks
@@ -57,22 +59,19 @@ func coreExeName(base string) string {
 
 func (r *DesktopRunner) resolveTrustedCoreBinary(base string) (string, error) {
 	name := coreExeName(base)
-	for _, p := range []string{
-		filepath.Join(r.installDir, "cores", name),
-		filepath.Join(r.installDir, name),
-	} {
-		info, err := os.Stat(p)
-		if err != nil || info.IsDir() {
-			continue
-		}
-		if want := r.expectedSHA256[base]; want != "" {
-			if err := verifyFileSHA256(p, want); err != nil {
-				return "", fmt.Errorf("refusing to launch %s elevated: %w", p, err)
-			}
-		}
-		return p, nil
+	if base != "sing-box" && base != "xray" { return "", fmt.Errorf("unsupported elevated core component %q",base) }
+	version, hasActive, err := updater.ReadActiveCoreVersion(r.installDir,base)
+	if err != nil { return "", fmt.Errorf("refusing unsafe active core pointer: %w",err) }
+	candidates := make([]string,0,3)
+	if hasActive { candidates = append(candidates,filepath.Join(r.installDir,"cores",base,version,name)) } else { candidates = append(candidates,filepath.Join(r.installDir,"cores",name),filepath.Join(r.installDir,name)) }
+	for _, p := range candidates {
+		info, statErr := os.Lstat(p)
+		if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { continue }
+		if want := r.expectedSHA256[base]; want != "" { if err := verifyFileSHA256(p,want); err != nil { return "",fmt.Errorf("refusing to launch %s elevated: %w",p,err) } }
+		return p,nil
 	}
-	return "", fmt.Errorf("core binary %q not found in install dir %s (elevated mode never uses PATH or per-user directories)", name, r.installDir)
+	if hasActive { return "",fmt.Errorf("active %s core version %q is missing or not a regular file; refusing legacy fallback",base,version) }
+	return "",fmt.Errorf("core binary %q not found in install dir %s (elevated mode never uses PATH or per-user directories)",name,r.installDir)
 }
 
 func verifyFileSHA256(path, want string) error {
