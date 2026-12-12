@@ -15,8 +15,9 @@ import (
 const windowsNetworkObserverID = "windows.iphelper.readonly"
 
 // WindowsNetworkObserver reads the active Windows default-route table and
-// DNS-server configuration using fixed, read-only PowerShell queries. It does
-// not probe public hosts, change routes/DNS, or control the VPN.
+// DNS-server configuration using a fixed, read-only PowerShell query. It also
+// performs one bounded lookup of a fixed public hostname to test resolver
+// reachability. It never changes routes/DNS or controls the VPN.
 type WindowsNetworkObserver struct {
 	Timeout time.Duration
 }
