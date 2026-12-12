@@ -68,3 +68,12 @@ func TestInvalidObservationDoesNotEnterSnapshot(t *testing.T) {
 		t.Fatalf("invalid observation quality = %q, want %q", got, QualityMissing)
 	}
 }
+
+func TestSourceMustBeIdentifierNotFreeFormText(t *testing.T) {
+	now := time.Now()
+	observation := validObservation(ObservationDNSState, StateUp, now)
+	observation.Source = "local probe: token=secret"
+	if err := observation.Validate(); err == nil {
+		t.Fatal("free-form source unexpectedly validated")
+	}
+}
