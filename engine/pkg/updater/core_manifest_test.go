@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func signedCoreManifest(t *testing.T, now time.Time) (string, *CoreManifest) {
+func signedCoreManifest(t *testing.T, now time.Time) (string, ed25519.PrivateKey, *CoreManifest) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil { t.Fatal(err) }
@@ -25,12 +25,12 @@ func signedCoreManifest(t *testing.T, now time.Time) (string, *CoreManifest) {
 	raw, err := CanonicalCoreManifestBytes(m)
 	if err != nil { t.Fatal(err) }
 	m.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, raw))
-	return base64.StdEncoding.EncodeToString(pub), m
+	return base64.StdEncoding.EncodeToString(pub), priv, m
 }
 
 func TestVerifyCoreManifest(t *testing.T) {
 	now := time.Now().UTC()
-	pub, m := signedCoreManifest(t, now)
+	pub, _, m := signedCoreManifest(t, now)
 	if err := VerifyCoreManifest(pub, m, now, 1); err != nil { t.Fatalf("valid manifest rejected: %v", err) }
 	if err := VerifyCoreManifest(pub, m, now, 2); err == nil { t.Fatal("manifest rollback accepted") }
 	tampered := *m
@@ -40,17 +40,15 @@ func TestVerifyCoreManifest(t *testing.T) {
 
 func TestVerifyCoreManifestRejectsUntrustedAssetAndExpiredManifest(t *testing.T) {
 	now := time.Now().UTC()
-	pub, m := signedCoreManifest(t, now)
+	pub, priv, m := signedCoreManifest(t, now)
 	m.Components["sing-box"].Platforms["windows_amd64"] = CoreAsset{
 		URL:"https://evil.example/evil.zip", SHA256:m.Components["sing-box"].Platforms["windows_amd64"].SHA256, Size:1024,
 	}
-	raw, _ := CanonicalCoreManifestBytes(m)
-	// Re-sign so the test isolates URL policy rather than signature failure.
-	_, priv, _ := ed25519.GenerateKey(rand.Reader)
-	_ = raw
-	_ = priv
+	raw, err := CanonicalCoreManifestBytes(m)
+	if err != nil { t.Fatal(err) }
+	m.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, raw))
 	if err := VerifyCoreManifest(pub, m, now, 1); err == nil { t.Fatal("untrusted asset URL accepted") }
 
-	_, expired := signedCoreManifest(t, now.Add(-10*24*time.Hour))
+	_, _, expired := signedCoreManifest(t, now.Add(-10*24*time.Hour))
 	if err := VerifyCoreManifest(pub, expired, now, 1); err == nil { t.Fatal("expired manifest accepted") }
 }
