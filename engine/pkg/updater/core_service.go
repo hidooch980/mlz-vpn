@@ -21,7 +21,6 @@ type CoreUpdateService struct {
 	PublicKeyBase64  string
 	SequencePath     string
 	Platform         string
-	HTTPClient       *http.Client
 }
 
 type CoreUpdateCheck struct {
@@ -47,15 +46,12 @@ func (s CoreUpdateService) Check(ctx context.Context, installed map[string]strin
 	if platform == "" {
 		if runtime.GOARCH == "arm64" { platform = "windows_arm64" } else { platform = "windows_amd64" }
 	}
-	client := s.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= maxDownloadRedirects || !AllowedDownloadURL(req.URL.String()) {
-				return fmt.Errorf("core manifest redirect rejected")
-			}
-			return nil
-		}}
-	}
+	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= maxDownloadRedirects || !AllowedDownloadURL(req.URL.String()) {
+			return fmt.Errorf("core manifest redirect rejected")
+		}
+		return nil
+	}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.ManifestURL, nil)
 	if err != nil { return out, err }
 	resp, err := client.Do(req)
