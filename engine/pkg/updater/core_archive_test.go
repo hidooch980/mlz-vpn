@@ -44,7 +44,7 @@ func TestV2ManifestRequiresSignedArchiveInventory(t *testing.T) {
 	}
 }
 
-func TestExtractVerifiedCoreArchive(t *testing.T) {
+func TestextractCoreArchive(t *testing.T) {
 	payload := []byte("verified executable")
 	sum := sha256.Sum256(payload)
 	asset := CoreAsset{ArchiveFormat:"zip",EntryPoint:"bin/core.exe",Files:[]CoreArchiveFile{{Path:"bin/core.exe",Size:int64(len(payload)),SHA256:hex.EncodeToString(sum[:])}}}
@@ -68,12 +68,12 @@ func TestExtractVerifiedCoreArchive(t *testing.T) {
 	destParent := filepath.Join(t.TempDir(),"staged")
 	if err:=os.MkdirAll(destParent,0o700);err!=nil{t.Fatal(err)}
 	dest := filepath.Join(destParent,"version-1")
-	if err := ExtractVerifiedCoreArchive(archivePath,dest,asset); err != nil {
+	if err := extractCoreArchive(archivePath,dest,asset); err != nil {
 		t.Fatalf("valid archive rejected: %v",err)
 	}
 	got, err := os.ReadFile(filepath.Join(dest,"bin","core.exe"))
 	if err != nil || string(got) != string(payload) { t.Fatalf("extracted file mismatch: %v",err) }
-	if err := ExtractVerifiedCoreArchive(archivePath,dest,asset); err == nil {
+	if err := extractCoreArchive(archivePath,dest,asset); err == nil {
 		t.Fatal("existing destination accepted")
 	}
 }
@@ -153,7 +153,7 @@ func TestExtractVerifiedCoreArchiveRejectsSymlinkParent(t *testing.T) {
 	archiveBytes,err:=os.ReadFile(archivePath);if err!=nil{t.Fatal(err)}
 	archiveSum:=sha256.Sum256(archiveBytes)
 	asset:=CoreAsset{ArchiveFormat:"zip",EntryPoint:"sing-box.exe",Size:int64(len(archiveBytes)),SHA256:hex.EncodeToString(archiveSum[:]),Files:[]CoreArchiveFile{{Path:"sing-box.exe",Size:int64(len(payload)),SHA256:hex.EncodeToString(memberSum[:])}}}
-	if err:=ExtractVerifiedCoreArchive(archivePath,filepath.Join(link,"version"),asset);err==nil{
+	if err:=extractCoreArchive(archivePath,filepath.Join(link,"version"),asset);err==nil{
 		t.Fatal("extraction through symlinked parent accepted")
 	}
 }
