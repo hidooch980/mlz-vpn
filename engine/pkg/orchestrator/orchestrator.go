@@ -112,6 +112,7 @@ type StatusSnapshot struct {
 // Orchestrator owns the complete VPN runtime state machine.
 type Orchestrator struct {
 	mu       sync.RWMutex
+	maintenanceMu sync.RWMutex // excludes connect/disconnect and live core restarts during signed core activation
 	runnerMu sync.Mutex // serializes core/sidecar start and stop operations
 	cfg      Config
 	fetcher  *subscription.Fetcher
@@ -372,6 +373,8 @@ func (o *Orchestrator) SyncFeed(ctx context.Context, force bool) (bool, error) {
 // Callers go through Connect (connect_guard.go), which serializes attempts and
 // lets Disconnect cancel one in flight.
 func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
+	o.maintenanceMu.RLock()
+	defer o.maintenanceMu.RUnlock()
 	o.stopHealthMonitor()
 	// A new connection replaces any watchdog or kill-switch lockdown. Server
 	// probing needs the network, so the lockdown is lifted for the attempt.
@@ -893,6 +896,8 @@ func (o *Orchestrator) launchSingBox(ctx context.Context, req ConnectRequest, op
 
 // Disconnect cleanly tears down cores, temporary Windows firewall rules, and system proxy.
 func (o *Orchestrator) Disconnect() error {
+	o.maintenanceMu.RLock()
+	defer o.maintenanceMu.RUnlock()
 	o.stopHealthMonitor()
 	o.resilienceOnUserDisconnect() // resilience hook: stop automatic reconnects
 	o.ksMu.Lock()
@@ -1263,6 +1268,18 @@ func (o *Orchestrator) SetLANSharing(ctx context.Context, enabled, usePIN bool) 
 	o.mu.Unlock()
 
 	if connected && hasActive {
+		o.maintenanceMu.RLock()
+		defer o.maintenanceMu.RUnlock()
+		// Refresh the session snapshot after acquiring the maintenance lease.
+		o.mu.RLock()
+		connected = o.state == model.StateConnected
+		hasActive = o.activeNode != nil
+		if hasActive { active = *o.activeNode }
+		onFallback = o.activeFallback != nil
+		route = o.fallbackRoute
+		req = ConnectRequest{TunnelMode:o.tunnelMode,EngineMode:o.engineMode,Country:o.country,BatterySaver:o.batterySaver,KillSwitch:o.killSwitch}
+		o.mu.RUnlock()
+		if !connected || (!hasActive && !onFallback) { return info,nil }
 		// Restarting sing-box must not look like a crash to the watchdog.
 		o.ksMu.Lock()
 		o.disarmKillSwitchLocked()
