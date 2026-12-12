@@ -103,12 +103,28 @@ func writeActivationJournal(path string,journal activationJournal) error {
 	return atomicReplaceFile(tmp,path)
 }
 
-func readActivePointer(path string)(ActiveCorePointer,bool,error){
+func readProtectedRegularFile(path string,maxBytes int64)([]byte,error) {
 	info,err:=os.Lstat(path)
+	if err!=nil{return nil,err}
+	if !info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0||info.Size()<0||info.Size()>maxBytes {
+		return nil,fmt.Errorf("protected state path is not a bounded regular file")
+	}
+	f,err:=os.Open(path);if err!=nil{return nil,err}
+	openedInfo,statErr:=f.Stat()
+	if statErr!=nil{f.Close();return nil,statErr}
+	if !openedInfo.Mode().IsRegular()||!os.SameFile(info,openedInfo){f.Close();return nil,fmt.Errorf("protected state file changed while opening")}
+	raw,readErr:=io.ReadAll(io.LimitReader(f,maxBytes+1))
+	closeErr:=f.Close()
+	if readErr!=nil{return nil,readErr}
+	if closeErr!=nil{return nil,closeErr}
+	if int64(len(raw))!=info.Size()||int64(len(raw))>maxBytes{return nil,fmt.Errorf("protected state file changed or exceeded its size limit")}
+	return raw,nil
+}
+
+func readActivePointer(path string)(ActiveCorePointer,bool,error){
+	raw,err:=readProtectedRegularFile(path,512)
 	if os.IsNotExist(err){return ActiveCorePointer{},false,nil}
 	if err!=nil{return ActiveCorePointer{},false,err}
-	if !info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0||info.Size()>512{return ActiveCorePointer{},false,fmt.Errorf("active pointer is not a small regular file")}
-	raw,err:=os.ReadFile(path);if err!=nil{return ActiveCorePointer{},false,err}
 	if err:=rejectDuplicateJSONKeys(raw);err!=nil{return ActiveCorePointer{},false,err}
 	var pointer ActiveCorePointer
 	decoder:=json.NewDecoder(strings.NewReader(string(raw)));decoder.DisallowUnknownFields()
@@ -160,14 +176,9 @@ func RecoverCoreActivation(root,component string)error{
 	if activeErr!=nil{return activeErr}
 	if !activeInfo.IsDir()||activeInfo.Mode()&os.ModeSymlink!=0{return fmt.Errorf("activation directory is not a real directory")}
 	journalPath:=filepath.Join(activeDir,component+".pending")
-	info,err:=os.Lstat(journalPath)
+	raw,err:=readProtectedRegularFile(journalPath,2048)
 	if os.IsNotExist(err){return nil}
 	if err!=nil{return err}
-	if !info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0||info.Size()>2048{return fmt.Errorf("activation journal is not a small regular file")}
-	f,err:=os.Open(journalPath);if err!=nil{return err}
-	raw,readErr:=io.ReadAll(io.LimitReader(f,2049));closeErr:=f.Close()
-	if readErr!=nil{return readErr};if closeErr!=nil{return closeErr}
-	if len(raw)>2048{return fmt.Errorf("activation journal exceeds size limit")}
 	if err:=rejectDuplicateJSONKeys(raw);err!=nil{return fmt.Errorf("activation journal contains ambiguous JSON: %w",err)}
 	var journal activationJournal
 	decoder:=json.NewDecoder(strings.NewReader(string(raw)));decoder.DisallowUnknownFields()
