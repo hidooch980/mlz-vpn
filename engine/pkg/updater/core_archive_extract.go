@@ -121,21 +121,12 @@ func ExtractVerifiedCoreArchive(archivePath, destDir string, asset CoreAsset) er
 	if len(seen) != len(expected) {
 		return fmt.Errorf("archive is missing signed inventory members")
 	}
-	// The parent must be private and the caller must use unique versioned paths.
-	// Mkdir reserves the destination atomically without replacing an existing path;
-	// files are moved into this inert staging directory only after full verification.
-	if err := os.Mkdir(destDir,0o700); err != nil {
-		return fmt.Errorf("reserve fresh extraction destination without replacement: %w",err)
+	// The complete verified tree is still private under tmpDir. Publish the
+	// directory with one same-volume rename; never expose a partially populated
+	// destination and never replace an existing version directory.
+	if err := publishCoreDirectoryNoReplace(tmpDir, destDir); err != nil {
+		return fmt.Errorf("publish verified core directory: %w", err)
 	}
-	published := false
-	defer func(){ if !published { _ = os.RemoveAll(destDir) } }()
-	for _, item := range asset.Files {
-		source := filepath.Join(tmpDir,filepath.FromSlash(item.Path))
-		target := filepath.Join(destDir,filepath.FromSlash(item.Path))
-		if err := os.MkdirAll(filepath.Dir(target),0o700); err != nil { return err }
-		if err := os.Rename(source,target); err != nil { return fmt.Errorf("publish staged member %q: %w",item.Path,err) }
-	}
-	published = true
 	return nil
 }
 
