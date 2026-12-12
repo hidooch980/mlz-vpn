@@ -12,6 +12,10 @@ func completeCouncilSnapshot(now time.Time, state model.ConnectionState) Snapsho
 	// Test-only synthetic observations: real DNS and route adapters are not yet
 	// implemented, so production runtime snapshots intentionally remain untrusted.
 	expires := now.Add(time.Minute)
+	s.Evidence[ObservationTransportState] = Evidence{Quality: QualityValid, Observation: Observation{
+		Kind: ObservationTransportState, State: StateUp, Source: "test.transport",
+		ObservedAt: now, ExpiresAt: expires,
+	}}
 	s.Evidence[ObservationDNSState] = Evidence{Quality: QualityValid, Observation: Observation{
 		Kind: ObservationDNSState, State: StateUp, Source: "test.dns",
 		ObservedAt: now, ExpiresAt: expires,
