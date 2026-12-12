@@ -52,3 +52,20 @@ func TestVerifyCoreManifestRejectsUntrustedAssetAndExpiredManifest(t *testing.T)
 	_, _, expired := signedCoreManifest(t, now.Add(-10*24*time.Hour))
 	if err := VerifyCoreManifest(pub, expired, now, 1); err == nil { t.Fatal("expired manifest accepted") }
 }
+
+func TestVerifyCoreManifestRejectsAndroidStandaloneCore(t *testing.T) {
+	now := time.Now().UTC()
+	pub, priv, m := signedCoreManifest(t, now)
+	release := m.Components["sing-box"]
+	release.Platforms["android_arm64"] = CoreAsset{
+		URL:"https://github.com/hidooch980/mlz-vpn/releases/download/cores/sing-box-android.zip",
+		SHA256:hex.EncodeToString(make([]byte,32)), Size:1024,
+	}
+	m.Components["sing-box"] = release
+	raw, err := CanonicalCoreManifestBytes(m)
+	if err != nil { t.Fatal(err) }
+	m.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, raw))
+	if err := VerifyCoreManifest(pub, m, now, 1); err == nil {
+		t.Fatal("Android standalone core update must be rejected; Android core ships with the app/AAR")
+	}
+}
