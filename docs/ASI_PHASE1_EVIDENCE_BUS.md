@@ -16,3 +16,25 @@ This is a process-local evidence buffer, not a durable audit log. A process rest
 loses its contents. Sequence numbers are not globally unique and must not be used
 as cross-device identifiers. The race detector and CI must validate concurrent use
 before claiming runtime verification.
+
+## Latest-value registry (separate from the event bus)
+
+The `EvidenceRegistry` stores the latest normalized observation per
+(kind, source) pair. It is intentionally not implemented by appending every
+poll to the `EvidenceBus`: normal timestamp changes from periodic refreshes
+must not be interpreted as conflicting measurements.
+
+- A newer observation replaces the previous value from the same source.
+- Older observations from that source are rejected.
+- Fresh independent sources that disagree produce `CONFLICTED`.
+- Fresh sources that agree collapse to the freshest observation and remain
+  `VALID`; expired sources do not override a fresh observation.
+- If all source values have expired, the newest expired value is reported
+  `STALE`.
+- The registry limits each observation kind to 64 sources and is in-memory only.
+- It does not discover sources, execute probes, infer DNS/route/transport health,
+  or connect itself to the VPN orchestrator.
+
+Source identifiers are labels, not cryptographic proof of provenance. Real
+Windows and Android adapters still need to supply independently sourced,
+read-only observations before the council can make a fully evidenced decision.
