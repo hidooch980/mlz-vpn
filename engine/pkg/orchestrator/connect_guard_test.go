@@ -22,6 +22,7 @@ type blockingRunner struct {
 	inFlight     atomic.Int32
 	maxSeen      atomic.Int32
 	running      atomic.Bool
+	stopOverlappedStart atomic.Bool
 	once         sync.Once
 	cancelOnce   sync.Once
 }
@@ -55,7 +56,13 @@ func (b *blockingRunner) StartSingBox(ctx context.Context, _ []byte) error {
 		return nil
 	}
 }
-func (b *blockingRunner) StopSingBox() error                          { b.running.Store(false); return nil }
+func (b *blockingRunner) StopSingBox() error {
+	if b.inFlight.Load() != 0 {
+		b.stopOverlappedStart.Store(true)
+	}
+	b.running.Store(false)
+	return nil
+}
 func (b *blockingRunner) StartXray(_ context.Context, _ []byte) error { return nil }
 func (b *blockingRunner) StopXray() error                             { return nil }
 
@@ -128,6 +135,9 @@ func TestDisconnectDuringConnectWins(t *testing.T) {
 	}
 	if runner.running.Load() {
 		t.Fatal("core left running after an aborted connect")
+	}
+	if runner.stopOverlappedStart.Load() {
+		t.Fatal("StopSingBox overlapped an in-flight StartSingBox")
 	}
 }
 
