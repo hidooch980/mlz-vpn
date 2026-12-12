@@ -77,6 +77,22 @@ func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate
 	})
 }
 
+// ReadActiveCoreVersion returns the version selected by a protected active
+// pointer. A missing pointer is distinct from a malformed or unsafe pointer.
+func ReadActiveCoreVersion(root,component string) (string,bool,error) {
+	if strings.TrimSpace(root)=="" || !validCoreComponent(component) {
+		return "",false,fmt.Errorf("invalid active core root or component")
+	}
+	activeDir:=filepath.Join(root,"active")
+	info,err:=os.Lstat(activeDir)
+	if os.IsNotExist(err){return "",false,nil}
+	if err!=nil{return "",false,err}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink!=0 {
+		return "",false,fmt.Errorf("active core directory is not a real directory")
+	}
+	return readActiveVersion(filepath.Join(activeDir,component+".active"))
+}
+
 func readActiveVersion(pointer string) (string,bool,error) {
 	info, err := os.Lstat(pointer)
 	if os.IsNotExist(err) { return "",false,nil }
