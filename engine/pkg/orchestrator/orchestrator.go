@@ -112,6 +112,7 @@ type StatusSnapshot struct {
 // Orchestrator owns the complete VPN runtime state machine.
 type Orchestrator struct {
 	mu       sync.RWMutex
+	runnerMu sync.Mutex // serializes core/sidecar start and stop operations
 	cfg      Config
 	fetcher  *subscription.Fetcher
 	sidecars *cores.Manager
@@ -725,6 +726,8 @@ func (o *Orchestrator) waitClashReady(ctx context.Context) error {
 
 // stopCores tears down the active sing-box/Xray processes and all sidecars.
 func (o *Orchestrator) stopCores() {
+	o.runnerMu.Lock()
+	defer o.runnerMu.Unlock()
 	if o.runner != nil {
 		_ = o.runner.StopSingBox()
 		_ = o.runner.StopXray()
@@ -757,6 +760,11 @@ func (o *Orchestrator) streamClashTelemetry(ctx context.Context, port int, secre
 func (o *Orchestrator) startCoresForNode(ctx context.Context, node model.Node, req ConnectRequest) error {
 	if o.runner == nil {
 		return nil
+	}
+	o.runnerMu.Lock()
+	defer o.runnerMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	_ = o.runner.StopSingBox()
 	_ = o.runner.StopXray()
@@ -826,6 +834,11 @@ func (o *Orchestrator) startCoresForNode(ctx context.Context, node model.Node, r
 func (o *Orchestrator) startCoresForRoute(ctx context.Context, route fallback.Route, req ConnectRequest) error {
 	if o.runner == nil {
 		return nil
+	}
+	o.runnerMu.Lock()
+	defer o.runnerMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	_ = o.runner.StopSingBox()
 	_ = o.runner.StopXray()
