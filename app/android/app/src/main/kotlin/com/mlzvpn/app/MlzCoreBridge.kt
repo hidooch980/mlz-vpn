@@ -230,6 +230,9 @@ object MlzCoreBridge {
 
     fun status(): String = invoke("getStatusJSON")
 
+    /** Read-only ASI evidence and recommendation snapshot. */
+    fun asiStatus(): String = invoke("getASIStatusJSON")
+
     fun testIpHealth(): String = invoke("testIPHealth")
 
     fun health(): String = invoke("health")
