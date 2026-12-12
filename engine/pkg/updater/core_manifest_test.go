@@ -69,3 +69,22 @@ func TestVerifyCoreManifestRejectsAndroidStandaloneCore(t *testing.T) {
 		t.Fatal("Android standalone core update must be rejected; Android core ships with the app/AAR")
 	}
 }
+
+func TestDecodeCoreManifestRejectsUnknownFieldsAndTrailingJSON(t *testing.T) {
+	now := time.Now().UTC()
+	_, _, manifest := signedCoreManifest(t, now)
+	raw, err := CanonicalCoreManifestBytes(manifest)
+	if err != nil { t.Fatal(err) }
+	if _, err := DecodeCoreManifest(raw); err != nil {
+		t.Fatalf("valid strict manifest rejected: %v", err)
+	}
+	unknown := append([]byte(nil), raw...)
+	unknown = append(unknown[:len(unknown)-1], []byte(`,"unexpected_policy":{"execute":true}}`)...)
+	if _, err := DecodeCoreManifest(unknown); err == nil {
+		t.Fatal("unknown manifest field accepted")
+	}
+	trailing := append(append([]byte(nil), raw...), []byte(` {}`)...)
+	if _, err := DecodeCoreManifest(trailing); err == nil {
+		t.Fatal("trailing JSON value accepted")
+	}
+}
