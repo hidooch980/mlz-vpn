@@ -92,6 +92,9 @@ class AndroidEngineBridge implements EngineBridge {
   /// compile.
   Future<Map<String, dynamic>> health() => _invokeJson('health');
 
+  /// Read-only ASI evidence snapshot; not yet part of the shared UI contract.
+  Future<Map<String, dynamic>> getAsiStatus() => _invokeJson('getAsiStatus');
+
   @override
   Future<Map<String, dynamic>> connect({
     required TunnelModeOption tunnelMode,
