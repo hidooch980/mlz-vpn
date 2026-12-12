@@ -2,6 +2,9 @@ package updater
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -69,48 +72,84 @@ func (s CoreUpdateService) Check(ctx context.Context, installed map[string]strin
 	if len(raw) == 0 || len(raw) > maxManifestBytes { return out, fmt.Errorf("core manifest size is invalid") }
 	manifest, err := DecodeCoreManifest(raw)
 	if err != nil { return out, err }
-	last, err := readCoreSequence(s.SequencePath)
+	state, err := readCoreSequenceState(s.SequencePath)
 	if err != nil { return out, err }
-	if err := VerifyCoreManifest(s.PublicKeyBase64, manifest, out.CheckedAt, last); err != nil { return out, err }
+	canonical,err:=CanonicalCoreManifestBytes(manifest)
+	if err!=nil{return out,err}
+	fingerprintInput:=append(canonical,[]byte(manifest.Signature)...)
+	fingerprintSum:=sha256.Sum256(fingerprintInput)
+	fingerprint:=hex.EncodeToString(fingerprintSum[:])
+	verifySequence:=state.Sequence
+	if manifest.Sequence==state.Sequence {
+		if state.ManifestSHA256=="" { return out,fmt.Errorf("legacy sequence state has no catalog fingerprint; a newer signed sequence is required") }
+		if !strings.EqualFold(state.ManifestSHA256,fingerprint) { return out,fmt.Errorf("catalog sequence was replayed with different signed content") }
+		verifySequence=state.Sequence-1
+	}
+	if err := VerifyCoreManifest(s.PublicKeyBase64, manifest, out.CheckedAt, verifySequence); err != nil { return out, err }
 	candidates, err := PlanCoreUpdates(manifest, platform, installed)
 	if err != nil { return out, err }
-	if err := writeCoreSequence(s.SequencePath, manifest.Sequence); err != nil { return out, err }
+	if manifest.Sequence>state.Sequence {
+		if err := writeCoreSequence(s.SequencePath, manifest.Sequence,fingerprint); err != nil { return out, err }
+	}
 	out.Sequence = manifest.Sequence
 	out.Candidates = candidates
 	return out, nil
 }
 
-func readCoreSequence(path string) (int64, error) {
-	b,err:=readProtectedRegularFile(path,32)
-	if os.IsNotExist(err){return 0,nil}
-	if err!=nil{return 0,err}
-	n,err:=strconv.ParseInt(strings.TrimSpace(string(b)),10,64)
-	if err!=nil||n<0{return 0,fmt.Errorf("stored core manifest sequence is invalid")}
-	return n,nil
+type coreSequenceState struct {
+	Sequence int64 `json:"sequence"`
+	ManifestSHA256 string `json:"manifest_sha256,omitempty"`
 }
 
-func writeCoreSequence(path string, sequence int64) error {
+func readCoreSequenceState(path string)(coreSequenceState,error) {
+	raw,err:=readProtectedRegularFile(path,256)
+	if os.IsNotExist(err){return coreSequenceState{},nil}
+	if err!=nil{return coreSequenceState{},err}
+	trimmed:=strings.TrimSpace(string(raw))
+	if trimmed==""{return coreSequenceState{},fmt.Errorf("stored core manifest sequence is invalid")}
+	if trimmed[0]>='0'&&trimmed[0]<='9' {
+		n,parseErr:=strconv.ParseInt(trimmed,10,64)
+		if parseErr!=nil||n<0{return coreSequenceState{},fmt.Errorf("stored legacy core manifest sequence is invalid")}
+		return coreSequenceState{Sequence:n},nil
+	}
+	if err:=rejectDuplicateJSONKeys(raw);err!=nil{return coreSequenceState{},err}
+	var state coreSequenceState
+	decoder:=json.NewDecoder(strings.NewReader(trimmed));decoder.DisallowUnknownFields()
+	if err:=decoder.Decode(&state);err!=nil{return coreSequenceState{},fmt.Errorf("stored core sequence state is corrupt: %w",err)}
+	var trailing any
+	if err:=decoder.Decode(&trailing);err!=io.EOF{return coreSequenceState{},fmt.Errorf("stored core sequence state has trailing data")}
+	if state.Sequence<0||(state.Sequence>0&&!validSHA256Hex(state.ManifestSHA256)){return coreSequenceState{},fmt.Errorf("stored core sequence state is invalid")}
+	return state,nil
+}
+
+func readCoreSequence(path string)(int64,error) {
+	state,err:=readCoreSequenceState(path)
+	return state.Sequence,err
+}
+
+func writeCoreSequence(path string,sequence int64,fingerprint string) error {
 	coreSequenceWriteMu.Lock()
 	defer coreSequenceWriteMu.Unlock()
-	if sequence <= 0 { return fmt.Errorf("invalid core manifest sequence") }
-	current, err := readCoreSequence(path)
-	if err != nil { return err }
-	if sequence <= current { return fmt.Errorf("core manifest sequence must increase: current=%d proposed=%d", current, sequence) }
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil { return err }
+	if sequence<=0||!validSHA256Hex(fingerprint){return fmt.Errorf("invalid core manifest sequence or fingerprint")}
+	current,err:=readCoreSequenceState(path)
+	if err!=nil{return err}
+	if sequence<=current.Sequence{return fmt.Errorf("core manifest sequence must increase: current=%d proposed=%d",current.Sequence,sequence)}
+	dir:=filepath.Dir(path)
+	if err:=os.MkdirAll(dir,0o700);err!=nil{return err}
 	if err:=verifyRealDirectoryPath(dir);err!=nil{return fmt.Errorf("sequence state directory is not protected: %w",err)}
-	f, err := os.CreateTemp(dir, ".core-sequence-*.tmp")
-	if err != nil { return err }
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if err := f.Chmod(0o600); err != nil { f.Close(); return err }
-	if _, err := fmt.Fprintf(f, "%d\n", sequence); err != nil { f.Close(); return err }
-	if err := f.Sync(); err != nil { f.Close(); return err }
-	if err := f.Close(); err != nil { return err }
-	return atomicReplaceFile(tmp, path)
+	raw,err:=json.Marshal(coreSequenceState{Sequence:sequence,ManifestSHA256:fingerprint})
+	if err!=nil{return err}
+	f,err:=os.CreateTemp(dir,".core-sequence-*.tmp")
+	if err!=nil{return err}
+	tmp:=f.Name();defer os.Remove(tmp)
+	if err:=f.Chmod(0o600);err!=nil{f.Close();return err}
+	if _,err:=f.Write(raw);err!=nil{f.Close();return err}
+	if err:=f.Sync();err!=nil{f.Close();return err}
+	if err:=f.Close();err!=nil{return err}
+	return atomicReplaceFile(tmp,path)
 }
 
- 
+
 // Run checks immediately and then at the requested interval (default: six hours).
 // The inventory callback must report versions read from trusted installed binaries;
 // onCheck receives recommendations only. This loop never downloads or activates.
