@@ -84,15 +84,17 @@ func verifyFileSHA256(path, want string) error {
 	if _, err := hex.DecodeString(want); err != nil {
 		return fmt.Errorf("SHA-256 for %s is malformed", filepath.Base(path))
 	}
+	pathInfo,err:=os.Lstat(path)
+	if err!=nil{return err}
+	if !pathInfo.Mode().IsRegular()||pathInfo.Mode()&os.ModeSymlink!=0{return fmt.Errorf("core executable is not a regular file")}
 	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	defer f.Close()
+	openedInfo,err:=f.Stat()
+	if err!=nil{return err}
+	if !openedInfo.Mode().IsRegular()||!os.SameFile(pathInfo,openedInfo){return fmt.Errorf("core executable changed while opening")}
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return err
-	}
+	if _, err := io.Copy(h, f); err != nil { return err }
 	if got := hex.EncodeToString(h.Sum(nil)); got != want {
 		return fmt.Errorf("SHA-256 mismatch: got %s want %s", got, want)
 	}
