@@ -25,4 +25,13 @@ func TestActivationGateRequiresDisconnectedAndExcludesLifecycle(t *testing.T) {
 	if _,err:=o.AcquireCoreActivationGate();err==nil{
 		t.Fatal("activation gate granted while VPN is connected")
 	}
+	o.mu.Lock()
+	o.state=model.StateDisconnected
+	o.mu.Unlock()
+	o.ksMu.Lock()
+	o.lockdownActive=true
+	o.ksMu.Unlock()
+	if _,err:=o.AcquireCoreActivationGate();err==nil{
+		t.Fatal("activation gate granted while kill-switch lockdown is active")
+	}
 }
