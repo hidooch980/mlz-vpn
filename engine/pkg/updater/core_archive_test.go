@@ -141,8 +141,19 @@ func TestExtractVerifiedCoreArchiveRejectsSymlinkParent(t *testing.T) {
 	target:=t.TempDir()
 	link:=filepath.Join(root,"link")
 	if err:=os.Symlink(target,link);err!=nil{t.Skipf("symlink unavailable: %v",err)}
-	asset:=CoreAsset{ArchiveFormat:"zip",EntryPoint:"sing-box.exe",Files:[]CoreArchiveFile{{Path:"sing-box.exe",Size:1,SHA256:hex.EncodeToString(make([]byte,32))}}}
-	if err:=ExtractVerifiedCoreArchive(filepath.Join(root,"missing.zip"),filepath.Join(link,"version"),asset);err==nil{
+	payload:=[]byte("x")
+	memberSum:=sha256.Sum256(payload)
+	archivePath:=filepath.Join(root,"archive.zip")
+	file,err:=os.Create(archivePath);if err!=nil{t.Fatal(err)}
+	zw:=zip.NewWriter(file)
+	entry,err:=zw.Create("sing-box.exe");if err!=nil{t.Fatal(err)}
+	if _,err:=entry.Write(payload);err!=nil{t.Fatal(err)}
+	if err:=zw.Close();err!=nil{t.Fatal(err)}
+	if err:=file.Close();err!=nil{t.Fatal(err)}
+	archiveBytes,err:=os.ReadFile(archivePath);if err!=nil{t.Fatal(err)}
+	archiveSum:=sha256.Sum256(archiveBytes)
+	asset:=CoreAsset{ArchiveFormat:"zip",EntryPoint:"sing-box.exe",Size:int64(len(archiveBytes)),SHA256:hex.EncodeToString(archiveSum[:]),Files:[]CoreArchiveFile{{Path:"sing-box.exe",Size:int64(len(payload)),SHA256:hex.EncodeToString(memberSum[:])}}}
+	if err:=ExtractVerifiedCoreArchive(archivePath,filepath.Join(link,"version"),asset);err==nil{
 		t.Fatal("extraction through symlinked parent accepted")
 	}
 }
