@@ -50,3 +50,33 @@ func TestDownloadVerifiedCoreAssetRejectsSizeAndDigestMismatch(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if len(entries) != 0 { t.Fatalf("failed downloads left staged files: %v", entries) }
 }
+
+func TestDownloadVerifiedCoreAssetNeverOverwritesExistingDestination(t *testing.T) {
+	defer AllowLoopbackDownloadsForTesting()()
+	payload := []byte("new-core-payload")
+	sum := sha256.Sum256(payload)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(payload)
+	}))
+	defer server.Close()
+
+	dest := filepath.Join(t.TempDir(), "versioned", "sing-box.zip")
+	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	original := []byte("previous-staged-artifact")
+	if err := os.WriteFile(dest, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asset := CoreAsset{URL: server.URL, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(payload))}
+	if err := DownloadVerifiedCoreAsset(context.Background(), asset, dest, 0); err == nil {
+		t.Fatal("download unexpectedly replaced an existing staged artifact")
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(original) {
+		t.Fatalf("existing artifact changed: got %q", got)
+	}
+}
