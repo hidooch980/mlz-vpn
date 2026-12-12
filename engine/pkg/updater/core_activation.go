@@ -59,8 +59,7 @@ func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate
 		if err:=validateActivePointerForComponent(component,candidate);err!=nil{return err}
 		activeDir:=filepath.Join(root,"active")
 		if err:=os.MkdirAll(activeDir,0o700);err!=nil{return err}
-		info,err:=os.Lstat(activeDir)
-		if err!=nil||!info.IsDir()||info.Mode()&os.ModeSymlink!=0{return fmt.Errorf("active pointer directory is not a protected real directory")}
+		if err:=verifyRealDirectoryPath(activeDir);err!=nil{return fmt.Errorf("active pointer directory is not a protected real directory: %w",err)}
 		pointerPath:=filepath.Join(activeDir,component+".active")
 		journalPath:=filepath.Join(activeDir,component+".pending")
 		if _,err:=os.Lstat(journalPath);err==nil{return fmt.Errorf("unrecovered activation journal exists; recover before starting another activation")} else if !os.IsNotExist(err){return err}
@@ -150,10 +149,10 @@ func writeActivePointer(path string,pointer ActiveCorePointer)error{
 func ReadActiveCorePointer(root,component string)(ActiveCorePointer,bool,error){
 	if strings.TrimSpace(root)==""||!validActivatableCoreComponent(component){return ActiveCorePointer{},false,fmt.Errorf("invalid active core root or component")}
 	activeDir:=filepath.Join(root,"active")
-	info,err:=os.Lstat(activeDir)
-	if os.IsNotExist(err){return ActiveCorePointer{},false,nil}
-	if err!=nil{return ActiveCorePointer{},false,err}
-	if !info.IsDir()||info.Mode()&os.ModeSymlink!=0{return ActiveCorePointer{},false,fmt.Errorf("active core directory is not a real directory")}
+	if err:=verifyRealDirectoryPath(activeDir);err!=nil{
+		if os.IsNotExist(err){return ActiveCorePointer{},false,nil}
+		return ActiveCorePointer{},false,fmt.Errorf("active core directory is not a real directory: %w",err)
+	}
 	pointer,ok,err:=readActivePointer(filepath.Join(activeDir,component+".active"))
 	if err!=nil||!ok{return ActiveCorePointer{},ok,err}
 	if err:=validateActivePointerForComponent(component,pointer);err!=nil{return ActiveCorePointer{},false,err}
@@ -171,10 +170,10 @@ func RecoverCoreActivation(root,component string)error{
 	lockCtx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
 	lock,err:=AcquireCoreUpdateLock(lockCtx,filepath.Join(root,".activation.lock"));if err!=nil{return err};defer lock.Close()
 	activeDir:=filepath.Join(root,"active")
-	activeInfo,activeErr:=os.Lstat(activeDir)
-	if os.IsNotExist(activeErr){return nil}
-	if activeErr!=nil{return activeErr}
-	if !activeInfo.IsDir()||activeInfo.Mode()&os.ModeSymlink!=0{return fmt.Errorf("activation directory is not a real directory")}
+	if err:=verifyRealDirectoryPath(activeDir);err!=nil{
+		if os.IsNotExist(err){return nil}
+		return fmt.Errorf("activation directory is not a real directory: %w",err)
+	}
 	journalPath:=filepath.Join(activeDir,component+".pending")
 	raw,err:=readProtectedRegularFile(journalPath,2048)
 	if os.IsNotExist(err){return nil}
