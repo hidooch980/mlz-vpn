@@ -90,11 +90,11 @@ V2 is required before extraction. No production catalog is currently configured.
 
 ## Gated activation primitive (not wired to startup)
 
-`ActivateVerifiedCore` is a reusable transaction helper. It requires a caller-supplied activation gate that serializes against connect/disconnect and guarantees the VPN remains disconnected, plus a caller-supplied health check. It re-verifies the signed per-file inventory, serializes activation with a second OS lock, switches a small per-component active-version pointer using an atomic replacement primitive, and restores the previous pointer if the health check fails.
+`ActivateVerifiedCore` is a reusable transaction helper. It requires a caller-supplied activation gate that serializes against connect/disconnect and guarantees the VPN remains disconnected, plus a caller-supplied health check. It re-verifies the signed per-file inventory, serializes activation with a second OS lock, switches a small per-component JSON pointer containing the version, exact entry-point path, and signed entry-point SHA-256 using an atomic replacement primitive. The elevated launcher reads this pointer and re-hashes the selected executable immediately before launch. The pointer is restored if the health check fails.
 
 This is not yet a production installer:
 - the elevated Windows launcher resolves sing-box and xray through the validated active-version pointer and refuses legacy fallback when a pointer exists; Android uses bundled app/AAR cores and does not use this pointer;
 - `RecoverCoreActivation` and a durable pending/committed activation journal are implemented and tested, but recovery is not yet invoked during application startup;
-- the caller-supplied health check has not been wired to a real isolated core process;
+- `cores.NewCoreHealthCheck` now provides a bounded, isolated `version`-command health check for sing-box and xray, but the update service does not yet invoke activation automatically; a concrete verified catalog and disconnected-state gate are still required;
 - protected-root ACL verification and physical Windows device testing remain mandatory.
 Do not enable this helper from application startup until these integrations and crash-recovery tests are complete.
