@@ -16,7 +16,7 @@ import (
 
 // DownloadVerifiedCoreAsset stages one Windows core archive. It enforces the
 // signed manifest's exact byte length and digest and never extracts or installs.
-func DownloadVerifiedCoreAsset(ctx context.Context,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,component,version,platform,destPath string,localProxyPort int) error {
+func downloadCoreAssetFromManifest(ctx context.Context,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,component,version,platform,destPath string,localProxyPort int) error {
 	expectedPlatform,platformErr:=currentWindowsCorePlatform()
 	if platformErr!=nil{return platformErr}
 	if platform!=expectedPlatform{return fmt.Errorf("core asset platform %q does not match this device %q",platform,expectedPlatform)}
