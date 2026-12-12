@@ -32,10 +32,10 @@ func (o WindowsNetworkObserver) Observe(ctx context.Context, now time.Time) ([]O
 	if now.IsZero() { now = time.Now().UTC() }
 	timeout := o.Timeout
 	if timeout <= 0 || timeout > 5*time.Second { timeout = 2*time.Second }
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	queryCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	const script = "$ErrorActionPreference='Stop'; $routes=@(Get-NetRoute -PolicyStore ActiveStore -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue); $dnsCount=0; if($routes.Count -gt 0){ $idx=($routes | Sort-Object RouteMetric | Select-Object -First 1 -ExpandProperty InterfaceIndex); $cfg=Get-DnsClientServerAddress -InterfaceIndex $idx -ErrorAction SilentlyContinue; $dnsCount=@($cfg | ForEach-Object { $_.ServerAddresses } | Where-Object { $_ }).Count }; [pscustomobject]@{route_count=$routes.Count;dns_count=$dnsCount} | ConvertTo-Json -Compress"
-	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd := exec.CommandContext(queryCtx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil { return nil, err }
 	if err := cmd.Start(); err != nil { return nil, fmt.Errorf("start read-only Windows network query: %w", err) }
