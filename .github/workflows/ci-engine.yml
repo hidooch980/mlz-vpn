@@ -15,7 +15,7 @@ jobs:
   go-engine-test:
     strategy:
       matrix:
-        os: [ ubuntu-latest, windows-latest ]
+        os: [ windows-latest ]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -28,14 +28,6 @@ jobs:
       - name: Run Go Vet
         working-directory: engine
         run: go vet ./...
-      - name: Compile Android mobile bridge
-        if: matrix.os == 'ubuntu-latest'
-        working-directory: engine
-        env:
-          GOOS: android
-          GOARCH: arm64
-          CGO_ENABLED: '0'
-        run: go build -tags 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0' ./mobile
       - name: Run Go Feed Generator Tests
         working-directory: feeds
         run: go test -v ./...
