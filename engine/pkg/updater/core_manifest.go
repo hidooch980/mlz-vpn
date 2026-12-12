@@ -43,6 +43,9 @@ type CoreAsset struct {
 // prevents an older client from silently accepting fields that a newer schema
 // may assign security-sensitive meaning to.
 func DecodeCoreManifest(raw []byte) (*CoreManifest, error) {
+	if err := rejectDuplicateJSONKeys(raw); err != nil {
+		return nil, err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	var manifest CoreManifest
@@ -57,6 +60,54 @@ func DecodeCoreManifest(raw []byte) (*CoreManifest, error) {
 		return nil, fmt.Errorf("invalid trailing core manifest data: %w", err)
 	}
 	return &manifest, nil
+}
+
+
+func rejectDuplicateJSONKeys(raw []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := scanUniqueJSONValue(decoder, 0); err != nil {
+		return fmt.Errorf("invalid core manifest JSON: %w", err)
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		if err == nil { return fmt.Errorf("core manifest contains trailing JSON") }
+		return fmt.Errorf("invalid trailing core manifest data: %w", err)
+	}
+	return nil
+}
+
+func scanUniqueJSONValue(decoder *json.Decoder, depth int) error {
+	if depth > 64 { return fmt.Errorf("JSON nesting limit exceeded") }
+	token, err := decoder.Token()
+	if err != nil { return err }
+	delim, ok := token.(json.Delim)
+	if !ok { return nil }
+	switch delim {
+	case '{':
+		seen := make(map[string]struct{})
+		for decoder.More() {
+			keyToken, err := decoder.Token()
+			if err != nil { return err }
+			key, ok := keyToken.(string)
+			if !ok { return fmt.Errorf("object key is not a string") }
+			if _, exists := seen[key]; exists { return fmt.Errorf("duplicate JSON key %q", key) }
+			seen[key] = struct{}{}
+			if err := scanUniqueJSONValue(decoder, depth+1); err != nil { return err }
+		}
+		end, err := decoder.Token()
+		if err != nil { return err }
+		if end != json.Delim('}') { return fmt.Errorf("unterminated JSON object") }
+	case '[':
+		for decoder.More() {
+			if err := scanUniqueJSONValue(decoder, depth+1); err != nil { return err }
+		}
+		end, err := decoder.Token()
+		if err != nil { return err }
+		if end != json.Delim(']') { return fmt.Errorf("unterminated JSON array") }
+	default:
+		return fmt.Errorf("unexpected JSON delimiter %q", delim)
+	}
+	return nil
 }
 
 func CanonicalCoreManifestBytes(m *CoreManifest) ([]byte, error) {
