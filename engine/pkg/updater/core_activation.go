@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -96,7 +97,7 @@ func activateCoreFromVerifiedAsset(root, component, version string, asset CoreAs
 	if strings.TrimSpace(root)=="" || !validActivatableCoreComponent(component) || !validVersionToken(version) {
 		return fmt.Errorf("invalid activation root, component, or version")
 	}
-	return gate(func() error {
+	return runActivationGate(gate,func() error {
 		lockCtx,cancel:=context.WithTimeout(context.Background(),30*time.Second); defer cancel()
 		lock,err:=AcquireCoreUpdateLock(lockCtx,filepath.Join(root,".activation.lock"))
 		if err!=nil{return fmt.Errorf("acquire activation lock: %w",err)}
@@ -132,6 +133,30 @@ func activateCoreFromVerifiedAsset(root, component, version string, asset CoreAs
 		if err:=os.Remove(journalPath);err!=nil&&!os.IsNotExist(err){return fmt.Errorf("activation committed but journal cleanup failed: %w",err)}
 		return nil
 	})
+}
+
+func runActivationGate(gate ActivationGate,transaction func()error) error {
+	if gate==nil||transaction==nil{return fmt.Errorf("activation gate and transaction are required")}
+	var state atomic.Int32 // 0=pending, 1=running, 2=finished, 3=closed without invocation
+	var duplicate atomic.Bool
+	done:=make(chan error,1)
+	gateErr:=gate(func()error{
+		if !state.CompareAndSwap(0,1){duplicate.Store(true);return fmt.Errorf("activation gate invoked transaction more than once or after return")}
+		err:=transaction()
+		state.Store(2)
+		done<-err
+		return err
+	})
+	if state.CompareAndSwap(0,3){return fmt.Errorf("activation gate returned without executing the transaction")}
+	if state.Load()==1 {
+		// A gate may synchronously wait for another goroutine; do not return
+		// while a delayed callback could still mutate the active pointer.
+		<-done
+	}
+	transactionErr:=<-done
+	if duplicate.Load(){return fmt.Errorf("activation gate invoked transaction more than once")}
+	if transactionErr!=nil{return transactionErr}
+	return gateErr
 }
 
 type activationJournal struct {
