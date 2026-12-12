@@ -100,6 +100,13 @@ func TestDisconnectDuringConnectWins(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("connect never reached the core start")
 	}
+	// Drain the first invocation marker so the later wait proves that the
+	// superseding attempt itself reaches StartSingBox.
+	select {
+	case <-runner.startCalls:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first connect did not enter the core start")
+	}
 	if got := o.Snapshot().State; got != model.StateConnecting {
 		t.Fatalf("expected connecting while the core starts, got %s", got)
 	}
