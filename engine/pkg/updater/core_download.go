@@ -19,6 +19,8 @@ import (
 // signed manifest's exact byte length and digest and never extracts or installs.
 func DownloadVerifiedCoreAsset(ctx context.Context,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,component,version,platform,destPath string,localProxyPort int) error {
 	if runtime.GOOS!="windows" { return fmt.Errorf("standalone core downloads are Windows-only") }
+	expectedPlatform:="windows_amd64";if runtime.GOARCH=="arm64"{expectedPlatform="windows_arm64"}
+	if platform!=expectedPlatform{return fmt.Errorf("core asset platform %q does not match this device %q",platform,expectedPlatform)}
 	asset,err:=verifiedCoreAssetFromManifest(manifest,publicKey,now,lastSequence,component,version,platform)
 	if err!=nil{return err}
 	return downloadCoreAsset(ctx,asset,destPath,localProxyPort)
