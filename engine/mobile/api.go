@@ -352,7 +352,9 @@ func GetASIStatusJSON() (out string) {
 		snapshot := o.Snapshot()
 		state = snapshot.State
 		core = snapshot.ActiveCore
-		latencyMS = snapshot.Stats.RealDelayMS
+		if snapshot.Stats.RealDelayMS > 0 {
+			latencyMS = snapshot.Stats.RealDelayMS
+		}
 	}
 	now := time.Now()
 	evidence := asi.CaptureRuntimeSnapshot(now, state, core, latencyMS, time.Minute)
