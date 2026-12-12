@@ -65,7 +65,9 @@ func TestExtractVerifiedCoreArchive(t *testing.T) {
 	asset.Size = int64(len(archiveBytes))
 	asset.SHA256 = hex.EncodeToString(archiveSum[:])
 
-	dest := filepath.Join(t.TempDir(),"staged","version-1")
+	destParent := filepath.Join(t.TempDir(),"staged")
+	if err:=os.MkdirAll(destParent,0o700);err!=nil{t.Fatal(err)}
+	dest := filepath.Join(destParent,"version-1")
 	if err := ExtractVerifiedCoreArchive(archivePath,dest,asset); err != nil {
 		t.Fatalf("valid archive rejected: %v",err)
 	}
@@ -132,4 +134,15 @@ func TestPublishCoreDirectoryNoReplacePreservesExistingDestination(t *testing.T)
 	got,err:=os.ReadFile(filepath.Join(destination,"core.exe"));if err!=nil{t.Fatal(err)}
 	if string(got)!="existing"{t.Fatalf("existing directory content changed: %q",got)}
 	if _,err:=os.Stat(filepath.Join(source,"core.exe"));err!=nil{t.Fatalf("candidate source unexpectedly moved: %v",err)}
+}
+
+func TestExtractVerifiedCoreArchiveRejectsSymlinkParent(t *testing.T) {
+	root:=t.TempDir()
+	target:=t.TempDir()
+	link:=filepath.Join(root,"link")
+	if err:=os.Symlink(target,link);err!=nil{t.Skipf("symlink unavailable: %v",err)}
+	asset:=CoreAsset{ArchiveFormat:"zip",EntryPoint:"sing-box.exe",Files:[]CoreArchiveFile{{Path:"sing-box.exe",Size:1,SHA256:hex.EncodeToString(make([]byte,32))}}}
+	if err:=ExtractVerifiedCoreArchive(filepath.Join(root,"missing.zip"),filepath.Join(link,"version"),asset);err==nil{
+		t.Fatal("extraction through symlinked parent accepted")
+	}
 }
