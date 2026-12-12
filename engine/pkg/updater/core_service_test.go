@@ -1,8 +1,11 @@
 package updater
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/hex"
 	"crypto/ed25519"
 	"encoding/base64"
@@ -110,4 +113,66 @@ func TestCoreUpdateServiceRunChecksImmediatelyAndStopsOnCancel(t *testing.T) {
 		cancel()
 		t.Fatal("periodic checker did not perform its immediate check")
 	}
+}
+
+func TestSignedV2CandidateDownloadExtractAndActivatePipeline(t *testing.T) {
+	if runtime.GOOS!="windows"{t.Skip("requires Windows core pipeline")}
+	restore:=AllowLoopbackDownloadsForTesting();defer restore()
+	now:=time.Now().UTC()
+	pub,priv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	executable:=[]byte("signed test core executable")
+	memberHash:=sha256.Sum256(executable)
+	var archive bytes.Buffer
+	zw:=zip.NewWriter(&archive)
+	header:=&zip.FileHeader{Name:"sing-box.exe",Method:zip.Deflate}
+	header.SetMode(0100755)
+	entry,err:=zw.CreateHeader(header);if err!=nil{t.Fatal(err)}
+	if _,err:=entry.Write(executable);err!=nil{t.Fatal(err)}
+	if err:=zw.Close();err!=nil{t.Fatal(err)}
+	archiveBytes:=append([]byte(nil),archive.Bytes()...)
+	archiveHash:=sha256.Sum256(archiveBytes)
+	var manifest *CoreManifest
+	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		switch r.URL.Path {
+		case "/manifest":
+			_ = json.NewEncoder(w).Encode(manifest)
+		case "/archive.zip":
+			_,_=w.Write(archiveBytes)
+		default:
+			http.NotFound(w,r)
+		}
+	}))
+	defer server.Close()
+	asset:=CoreAsset{URL:server.URL+"/archive.zip",SHA256:hex.EncodeToString(archiveHash[:]),Size:int64(len(archiveBytes)),ArchiveFormat:"zip",EntryPoint:"sing-box.exe",Files:[]CoreArchiveFile{{Path:"sing-box.exe",Size:int64(len(executable)),SHA256:hex.EncodeToString(memberHash[:])}}}
+	platform,err:=currentWindowsCorePlatform();if err!=nil{t.Fatal(err)}
+	manifest=&CoreManifest{Schema:CoreManifestSchemaV2,Sequence:12,IssuedAt:now.Add(-time.Minute),ExpiresAt:now.Add(time.Hour),Components:map[string]CoreRelease{"sing-box":{Version:"1.0.0",Platforms:map[string]CoreAsset{platform:asset}}}}
+	sign:=func(){
+		raw,err:=CanonicalCoreManifestBytes(manifest);if err!=nil{t.Fatal(err)}
+		manifest.Signature=base64.StdEncoding.EncodeToString(ed25519.Sign(priv,raw))
+	}
+	sign()
+	root:=t.TempDir()
+	service:=CoreUpdateService{ManifestURL:server.URL+"/manifest",PublicKeyBase64:base64.StdEncoding.EncodeToString(pub),SequencePath:filepath.Join(root,"state","sequence"),Platform:platform}
+	ctx:=context.Background()
+	check,err:=service.Check(ctx,map[string]string{"sing-box":"0.9.0"});if err!=nil{t.Fatal(err)}
+	archivePath:=filepath.Join(root,"downloads","sing-box.zip")
+	if err:=service.DownloadCandidate(ctx,check,"sing-box","1.0.0",archivePath,0);err!=nil{t.Fatal(err)}
+	componentRoot:=filepath.Join(root,"cores","sing-box")
+	if err:=os.MkdirAll(componentRoot,0o700);err!=nil{t.Fatal(err)}
+	versionDir:=filepath.Join(componentRoot,"1.0.0")
+	if err:=service.ExtractCandidate(check,"sing-box","1.0.0",archivePath,versionDir);err!=nil{t.Fatal(err)}
+	gate:=func(fn func()error)error{return fn()}
+	health:=func(installed InstalledCore)error{
+		info,err:=os.Stat(installed.EntryPointPath)
+		if err!=nil||!info.Mode().IsRegular(){return fmt.Errorf("candidate entrypoint unavailable: %v",err)}
+		return nil
+	}
+	if err:=service.ActivateCandidate(root,check,"sing-box","1.0.0",gate,health);err!=nil{t.Fatal(err)}
+	pointer,ok,err:=ReadActiveCorePointer(root,"sing-box")
+	if err!=nil||!ok||pointer.Version!="1.0.0"||pointer.SHA256!=hex.EncodeToString(memberHash[:]){t.Fatalf("active pointer mismatch: %+v %v",pointer,err)}
+	manifest.Sequence=13
+	release:=manifest.Components["sing-box"];release.Version="1.1.0";manifest.Components["sing-box"]=release;sign()
+	newer,err:=service.Check(ctx,map[string]string{"sing-box":"1.0.0"});if err!=nil{t.Fatal(err)}
+	if err:=service.DownloadCandidate(ctx,check,"sing-box","1.0.0",filepath.Join(root,"stale.zip"),0);err==nil{t.Fatal("stale candidate was usable after newer catalog acceptance")}
+	if newer.Sequence!=13{t.Fatalf("new sequence was not accepted: %d",newer.Sequence)}
 }
