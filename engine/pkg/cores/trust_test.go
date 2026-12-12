@@ -113,6 +113,8 @@ func TestElevatedRunnerUsesActiveVersionAndNeverFallsBack(t *testing.T) {
 	r:=NewElevatedDesktopRunner(install,t.TempDir(),map[string]string{"sing-box":digest})
 	got,err:=r.resolveCoreBinary("sing-box")
 	if err!=nil||got!=path{t.Fatalf("active version not selected: got=%q want=%q err=%v",got,path,err)}
+	if err:=os.WriteFile(path,[]byte("tampered"),0o755);err!=nil{t.Fatal(err)}
+	if _,err:=r.resolveCoreBinary("sing-box");err==nil||!strings.Contains(err.Error(),"SHA-256 mismatch"){t.Fatalf("tampered active binary was not rejected: %v",err)}
 	if err:=os.WriteFile(filepath.Join(active,"sing-box.active"),[]byte("{\"version\":\"../escape\",\"entry_point\":\"sing-box.exe\",\"sha256\":\""+strings.Repeat("0",64)+"\"}"),0o600);err!=nil{t.Fatal(err)}
 	if _,err:=r.resolveCoreBinary("sing-box");err==nil{t.Fatal("malformed active pointer fell back to legacy core")}
 }
