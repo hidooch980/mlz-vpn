@@ -64,9 +64,6 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - name: Install unzip required by Flutter SDK setup
-        shell: pwsh
-        run: choco install unzip -y --no-progress
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
@@ -112,6 +109,29 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Provide unzip compatibility for Flutter SDK setup
+        shell: pwsh
+        run: |
+          $shimDir = Join-Path $env:RUNNER_TEMP 'unzip-bin'
+          New-Item -ItemType Directory -Force -Path $shimDir | Out-Null
+          @'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          archive=''
+          destination='.'
+          while (($#)); do
+            case "$1" in
+              -q|-o) shift ;;
+              -d) destination="$2"; shift 2 ;;
+              *) archive="$1"; shift ;;
+            esac
+          done
+          if [[ -z "$archive" ]]; then echo 'unzip shim: archive argument missing' >&2; exit 2; fi
+          /c/Windows/System32/tar.exe -xf "$archive" -C "$destination"
+          '@ | Set-Content -Path (Join-Path $shimDir 'unzip') -Encoding ascii
+          $bashPath = 'C:\Program Files\Git\bin\bash.exe'
+          & $bashPath -lc "chmod +x '$($shimDir -replace '\\','/')/unzip'"
+          $shimDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Enable Windows Developer Mode for Flutter plugin symlinks
         shell: pwsh
         run: |
