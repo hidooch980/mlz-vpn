@@ -81,8 +81,13 @@ func (s CoreUpdateService) Check(ctx context.Context, installed map[string]strin
 }
 
 func readCoreSequence(path string) (int64, error) {
-	b, err := os.ReadFile(path)
+	info, err := os.Lstat(path)
 	if os.IsNotExist(err) { return 0, nil }
+	if err != nil { return 0, err }
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 32 {
+		return 0, fmt.Errorf("stored core manifest sequence file is not a small regular file")
+	}
+	b, err := os.ReadFile(path)
 	if err != nil { return 0, err }
 	n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
 	if err != nil || n < 0 { return 0, fmt.Errorf("stored core manifest sequence is invalid") }
