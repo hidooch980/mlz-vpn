@@ -86,3 +86,15 @@ V2 is required before extraction. No production catalog is currently configured.
 - `VerifyInstalledCoreRelease` derives a version only from release metadata supplied by a caller that has already verified the signed catalog, then verifies every expected installed file's exact size and SHA-256 without executing it. It rejects symlinked roots/parents and non-regular files.
 - This inventory verifier is a reusable primitive; the application startup inventory provider is not yet wired to it.
 - Staging extraction is not an activation transaction. A production activation layer still needs protected-root ACL verification, no-replace directory publication on Windows, disconnected-state enforcement, runtime health checks, and automatic rollback. No such activation is enabled by this change.
+
+
+## Gated activation primitive (not wired to startup)
+
+`ActivateVerifiedCore` is a reusable transaction helper. It requires a caller-supplied activation gate that serializes against connect/disconnect and guarantees the VPN remains disconnected, plus a caller-supplied health check. It re-verifies the signed per-file inventory, serializes activation with a second OS lock, switches a small per-component active-version pointer using an atomic replacement primitive, and restores the previous pointer if the health check fails.
+
+This is not yet a production installer:
+- the Windows/Android application launcher does not yet resolve core executables through the active-version pointer;
+- no crash-recovery journal is consumed during application startup;
+- the caller-supplied health check has not been wired to a real isolated core process;
+- protected-root ACL verification and physical Windows device testing remain mandatory.
+Do not enable this helper from application startup until these integrations and crash-recovery tests are complete.
