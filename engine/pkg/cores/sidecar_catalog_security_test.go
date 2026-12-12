@@ -23,3 +23,11 @@ func TestBrookAndGostAreNotSelectableWithoutVerifiedRuntime(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectSidecarDownloadsFailClosed(t *testing.T) {
+	manager := NewManager(t.TempDir(), "", false)
+	if path, err := manager.EnsureBinaryDownloaded(context.Background(), model.CoreNaiveProxy,
+		"https://github.com/example/naive.exe", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"); err == nil {
+		t.Fatalf("direct download unexpectedly returned path %q", path)
+	}
+}
