@@ -98,6 +98,7 @@ func writeCoreSequence(path string, sequence int64) error {
 	if sequence <= current { return fmt.Errorf("core manifest sequence must increase: current=%d proposed=%d", current, sequence) }
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil { return err }
+	if err:=verifyRealDirectoryPath(dir);err!=nil{return fmt.Errorf("sequence state directory is not protected: %w",err)}
 	f, err := os.CreateTemp(dir, ".core-sequence-*.tmp")
 	if err != nil { return err }
 	tmp := f.Name()
