@@ -56,6 +56,11 @@ bridge, and Android device behavior remains unverified.
 
 The Android MethodChannel exposes `getAsiStatus`, and
 `AndroidEngineBridge.getAsiStatus()` provides a Dart accessor for the JSON
-response. This is a bridge/API integration only: no ASI dashboard or periodic
-polling has been added, and the shared Windows/Android EngineBridge contract
-has not yet been extended. Windows currently has no equivalent endpoint.
+response. This is a bridge/API integration only: no ASI dashboard or periodic polling
+has been added. The shared `EngineBridge` contract now exposes the same
+read-only accessor on Windows and Android. Windows serves it through the
+authenticated loopback IPC endpoint `/v1/asi/status`; Android uses the
+MethodChannel and Go mobile API. Both return `DATA_UNTRUSTED` until independent
+DNS, route, and transport evidence is available. The Android fallback response
+uses the same top-level response shape when the native core is not initialized.
+Windows and Android device behavior remain unverified.
