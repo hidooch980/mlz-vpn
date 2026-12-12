@@ -29,8 +29,10 @@ func ExtractVerifiedCoreArchive(archivePath, destDir string, asset CoreAsset) er
 		return err
 	}
 	parent := filepath.Dir(destDir)
-	if err := os.MkdirAll(parent, 0o700); err != nil {
-		return err
+	absParent, err := filepath.Abs(parent)
+	if err != nil { return err }
+	if err := verifyRealDirectoryPath(absParent); err != nil {
+		return fmt.Errorf("extraction parent must be an existing real protected directory: %w",err)
 	}
 	tmpDir, err := os.MkdirTemp(parent, ".mlz-extract-*")
 	if err != nil {
@@ -143,6 +145,7 @@ func archiveDirectoryExpected(dir string, expected map[string]CoreArchiveFile) b
 func verifyArchiveFile(archivePath string, asset CoreAsset) error {
 	info, err := os.Lstat(archivePath)
 	if err != nil { return err }
+	if !validSHA256Hex(asset.SHA256) || asset.Size <= 0 || asset.Size > MaxCoreAssetBytes { return fmt.Errorf("signed archive size or digest is invalid") }
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() != asset.Size {
 		return fmt.Errorf("archive file type or size does not match signed metadata")
 	}
