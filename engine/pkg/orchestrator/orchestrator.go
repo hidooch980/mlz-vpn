@@ -1267,7 +1267,7 @@ func (o *Orchestrator) SetLANSharing(ctx context.Context, enabled, usePIN bool) 
 	}
 	o.mu.Unlock()
 
-	if connected && hasActive {
+	if connected && (hasActive || onFallback) {
 		o.maintenanceMu.RLock()
 		defer o.maintenanceMu.RUnlock()
 		// Refresh the session snapshot after acquiring the maintenance lease.
