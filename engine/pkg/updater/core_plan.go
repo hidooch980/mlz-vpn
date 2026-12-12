@@ -2,6 +2,7 @@ package updater
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -51,5 +52,6 @@ func PlanCoreUpdates(m *CoreManifest, platform string, installedVersions map[str
 			Component: name, Version: remote, Platform: platform, Asset: asset,
 		})
 	}
+	sort.Slice(candidates,func(i,j int)bool{return candidates[i].Component<candidates[j].Component})
 	return candidates, nil
 }
