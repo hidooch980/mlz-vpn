@@ -18,8 +18,8 @@ import (
 // DownloadVerifiedCoreAsset stages one Windows core archive. It enforces the
 // signed manifest's exact byte length and digest and never extracts or installs.
 func DownloadVerifiedCoreAsset(ctx context.Context,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,component,version,platform,destPath string,localProxyPort int) error {
-	if runtime.GOOS!="windows" { return fmt.Errorf("standalone core downloads are Windows-only") }
-	expectedPlatform:="windows_amd64";if runtime.GOARCH=="arm64"{expectedPlatform="windows_arm64"}
+	expectedPlatform,platformErr:=currentWindowsCorePlatform()
+	if platformErr!=nil{return platformErr}
 	if platform!=expectedPlatform{return fmt.Errorf("core asset platform %q does not match this device %q",platform,expectedPlatform)}
 	asset,err:=verifiedCoreAssetFromManifest(manifest,publicKey,now,lastSequence,component,version,platform)
 	if err!=nil{return err}
