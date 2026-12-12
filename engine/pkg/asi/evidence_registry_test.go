@@ -109,6 +109,49 @@ func TestEvidenceRegistryNilReceiverIsSafe(t *testing.T) {
 	}
 }
 
+func TestEvidenceRegistryConcurrentUpsertAndSnapshotStress(t *testing.T) {
+	now := time.Now()
+	registry := NewEvidenceRegistry()
+
+	const writers, updates = 12, 250
+	var wg sync.WaitGroup
+	for worker := 0; worker < writers; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			source := "dns.stress-" + string(rune('A'+worker))
+			for i := 0; i < updates; i++ {
+				observed := now.Add(time.Duration(i) * time.Nanosecond)
+				observation := registryObservation(observed, source, StateUp, time.Hour)
+				if err := registry.Upsert(observation); err != nil {
+					t.Errorf("worker %d update %d: %v", worker, i, err)
+					return
+				}
+			}
+		}(worker)
+	}
+
+	for reader := 0; reader < 4; reader++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < updates; i++ {
+				snapshot := registry.Snapshot(now.Add(time.Hour / 2))
+				if got := snapshot.Evidence[ObservationDNSState].Quality; got != QualityValid {
+					t.Errorf("snapshot quality = %q, want VALID", got)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	got := registry.Snapshot(now.Add(time.Hour / 2)).Evidence[ObservationDNSState]
+	if got.Quality != QualityValid {
+		t.Fatalf("final registry quality = %q, want VALID", got.Quality)
+	}
+}
+
 func TestEvidenceRegistryFutureDatedValueIsNotFresh(t *testing.T) {
 	now := time.Now()
 	registry := NewEvidenceRegistry()
