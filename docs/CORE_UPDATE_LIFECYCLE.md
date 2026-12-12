@@ -20,7 +20,7 @@
 - `core_manifest.go`: signed catalog validation and anti-rollback input.
 - `core_download.go`: Windows core asset staging with redirect allowlist, exact size, SHA-256, restricted temp permissions, fsync, and atomic rename.
 - `core_plan.go`: forward-only candidate planning for Windows x64/ARM64; requires known installed versions.
-- `core_service.go`: bounded catalog fetch, signature/expiry/sequence validation, monotonic sequence persistence, and cancellable immediate-plus-periodic recommendation checks.
+- `core_service.go`: bounded catalog fetch, signature/expiry/sequence validation, monotonic sequence persistence (serialized writes reject rollback), and cancellable immediate-plus-periodic recommendation checks.
 - Unit tests cover signature tampering, expiry, sequence rollback, URL policy, Android rejection, download integrity, and planner behavior.
 
 ## Not yet operational
