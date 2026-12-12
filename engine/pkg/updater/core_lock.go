@@ -16,6 +16,7 @@ type CoreUpdateLock struct {
 // AcquireCoreUpdateLock serializes updater processes sharing a protected lock path.
 // The containing directory must be ACL-restricted to the application user/admin.
 func AcquireCoreUpdateLock(ctx context.Context, lockPath string) (*CoreUpdateLock, error) {
+	if ctx == nil { return nil, fmt.Errorf("core update lock context is nil") }
 	if lockPath == "" { return nil, fmt.Errorf("core update lock path is empty") }
 	if err := ctx.Err(); err != nil { return nil, err }
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil { return nil, err }
