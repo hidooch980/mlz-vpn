@@ -64,6 +64,9 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+      - name: Install unzip required by Flutter SDK setup
+        shell: pwsh
+        run: choco install unzip -y --no-progress
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
