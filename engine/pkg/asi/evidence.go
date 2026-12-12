@@ -142,3 +142,19 @@ func sameObservation(a, b Observation) bool {
 		a.HasValue == b.HasValue && a.Source == b.Source &&
 		a.ObservedAt.Equal(b.ObservedAt) && a.ExpiresAt.Equal(b.ExpiresAt)
 }
+
+
+// MergeSnapshots combines independently sourced normalized observations and
+// reclassifies quality at now. Conflicting platform/runtime facts stay CONFLICTED.
+func MergeSnapshots(now time.Time, snapshots ...Snapshot) Snapshot {
+	observations := make([]Observation, 0, len(snapshots)*5)
+	for _, snapshot := range snapshots {
+		for _, evidence := range snapshot.Evidence {
+			if evidence.Quality == QualityMissing { continue }
+			if err := evidence.Observation.Validate(); err == nil {
+				observations = append(observations, evidence.Observation)
+			}
+		}
+	}
+	return BuildSnapshot(now, observations)
+}
