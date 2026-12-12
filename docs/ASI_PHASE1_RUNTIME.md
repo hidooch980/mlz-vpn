@@ -53,3 +53,9 @@ a normal runtime response is expected to remain `DATA_UNTRUSTED`. A zero
 uninitialized latency counter is not treated as a measured zero-millisecond
 sample. The Flutter presentation layer has not yet been connected to this
 bridge, and Android device behavior remains unverified.
+
+The Android MethodChannel exposes `getAsiStatus`, and
+`AndroidEngineBridge.getAsiStatus()` provides a Dart accessor for the JSON
+response. This is a bridge/API integration only: no ASI dashboard or periodic
+polling has been added, and the shared Windows/Android EngineBridge contract
+has not yet been extended. Windows currently has no equivalent endpoint.
