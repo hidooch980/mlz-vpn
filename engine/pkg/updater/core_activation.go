@@ -21,6 +21,25 @@ type ActiveCorePointer struct {
 	SHA256 string `json:"sha256"`
 }
 
+func validCoreComponent(component string) bool {
+	switch component {
+	case "sing-box","xray","dnstt-client","tor","lyrebird","psiphon":
+		return true
+	default:
+		return false
+	}
+}
+
+func validVersionToken(version string) bool {
+	if version==""||len(version)>64||strings.HasSuffix(version,".")||strings.Contains(version,".."){return false}
+	for _,r:=range version {
+		if !(r>='a'&&r<='z')&&!(r>='A'&&r<='Z')&&!(r>='0'&&r<='9')&&r!='.'&&r!='-'&&r!='+'&&r!='_' { return false }
+	}
+	device:=strings.ToUpper(strings.SplitN(version,".",2)[0])
+	if device=="CON"||device=="PRN"||device=="AUX"||device=="NUL"||(device>="COM1"&&device<="COM9")||(device>="LPT1"&&device<="LPT9"){return false}
+	return version!="."&&version!=".."
+}
+
 func validActivatableCoreComponent(component string) bool {
 	return component == "sing-box" || component == "xray"
 }
