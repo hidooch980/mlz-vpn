@@ -24,6 +24,16 @@ func validActivatableCoreComponent(component string) bool {
 	return component == "sing-box" || component == "xray"
 }
 
+func validateActivePointerForComponent(component string,pointer ActiveCorePointer) error {
+	if !validActivatableCoreComponent(component) { return fmt.Errorf("unsupported active core component") }
+	if err:=validateActivePointer(pointer);err!=nil{return err}
+	parts:=strings.Split(pointer.EntryPoint,"/")
+	if !strings.EqualFold(parts[len(parts)-1],component+".exe") {
+		return fmt.Errorf("active entry point does not match component %q",component)
+	}
+	return nil
+}
+
 func validateActivePointer(pointer ActiveCorePointer) error {
 	if !validVersionToken(pointer.Version) || !validArchiveMemberPath(pointer.EntryPoint) || !validSHA256Hex(pointer.SHA256) {
 		return fmt.Errorf("active core pointer metadata is invalid")
@@ -46,7 +56,7 @@ func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate
 		if err!=nil{return fmt.Errorf("candidate inventory verification failed: %w",err)}
 		candidate:=ActiveCorePointer{Version:version,EntryPoint:asset.EntryPoint}
 		for _,member:=range asset.Files { if member.Path==asset.EntryPoint { candidate.SHA256=member.SHA256; break } }
-		if err:=validateActivePointer(candidate);err!=nil{return err}
+		if err:=validateActivePointerForComponent(component,candidate);err!=nil{return err}
 		activeDir:=filepath.Join(root,"active")
 		if err:=os.MkdirAll(activeDir,0o700);err!=nil{return err}
 		info,err:=os.Lstat(activeDir)
@@ -104,7 +114,7 @@ func readActivePointer(path string)(ActiveCorePointer,bool,error){
 	if err:=decoder.Decode(&pointer);err!=nil{return ActiveCorePointer{},false,fmt.Errorf("active pointer is malformed: %w",err)}
 	var trailing any
 	if err:=decoder.Decode(&trailing);err!=io.EOF{return ActiveCorePointer{},false,fmt.Errorf("active pointer contains trailing data")}
-	if err:=validateActivePointer(pointer);err!=nil{return ActiveCorePointer{},false,err}
+	if err:=validateActivePointerForComponent(component,pointer);err!=nil{return ActiveCorePointer{},false,err}
 	return pointer,true,nil
 }
 
@@ -160,8 +170,8 @@ func RecoverCoreActivation(root,component string)error{
 	if err:=decoder.Decode(&journal);err!=nil{return fmt.Errorf("activation journal is corrupt: %w",err)}
 	var trailing any
 	if err:=decoder.Decode(&trailing);err!=io.EOF{return fmt.Errorf("activation journal has trailing data")}
-	if err:=validateActivePointer(journal.Candidate);err!=nil{return fmt.Errorf("invalid candidate in activation journal: %w",err)}
-	if journal.HadPrevious{if err:=validateActivePointer(journal.Previous);err!=nil{return fmt.Errorf("invalid previous pointer in activation journal: %w",err)}}
+	if err:=validateActivePointerForComponent(component,journal.Candidate);err!=nil{return fmt.Errorf("invalid candidate in activation journal: %w",err)}
+	if journal.HadPrevious{if err:=validateActivePointerForComponent(component,journal.Previous);err!=nil{return fmt.Errorf("invalid previous pointer in activation journal: %w",err)}}
 	pointerPath:=filepath.Join(activeDir,component+".active")
 	if journal.Committed{if err:=writeActivePointer(pointerPath,journal.Candidate);err!=nil{return err}} else if journal.HadPrevious{if err:=writeActivePointer(pointerPath,journal.Previous);err!=nil{return err}} else {if err:=os.Remove(pointerPath);err!=nil&&!os.IsNotExist(err){return err}}
 	return os.Remove(journalPath)
