@@ -35,6 +35,7 @@ type CoreUpdateCheck struct {
 // monotonic sequence, and plans forward-only updates for known installations.
 func (s CoreUpdateService) Check(ctx context.Context, installed map[string]string) (CoreUpdateCheck, error) {
 	out := CoreUpdateCheck{CheckedAt: time.Now().UTC(), Candidates: []CoreUpdateCandidate{}}
+	if ctx == nil { return out, fmt.Errorf("core update context is nil") }
 	if runtime.GOOS != "windows" {
 		return out, fmt.Errorf("standalone core update checks are Windows-only")
 	}
