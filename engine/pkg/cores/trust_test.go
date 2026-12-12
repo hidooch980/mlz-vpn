@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/updater"
 )
 
 func writeFakeCore(t *testing.T, dir, base, body string) (string, string) {
@@ -95,4 +96,26 @@ func TestElevatedSidecarManagerUsesInstallDirAndRefusesDownloads(t *testing.T) {
 	if user.sidecarDir != filepath.Join(cache, "sidecars") {
 		t.Fatalf("unelevated sidecars stay in the cache: %s", user.sidecarDir)
 	}
+}
+
+func TestElevatedRunnerUsesActiveVersionAndNeverFallsBack(t *testing.T) {
+	install:=t.TempDir()
+	active:=filepath.Join(install,"active")
+	if err:=os.MkdirAll(active,0o700);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(active,"sing-box.active"),[]byte("2.0.0\n"),0o600);err!=nil{t.Fatal(err)}
+	versionDir:=filepath.Join(install,"cores","sing-box","2.0.0")
+	path,digest:=writeFakeCore(t,versionDir,"sing-box","active-version")
+	writeFakeCore(t,filepath.Join(install,"cores"),"sing-box","legacy-version")
+	r:=NewElevatedDesktopRunner(install,t.TempDir(),map[string]string{"sing-box":digest})
+	got,err:=r.resolveCoreBinary("sing-box")
+	if err!=nil||got!=path{t.Fatalf("active version not selected: got=%q want=%q err=%v",got,path,err)}
+	if err:=os.WriteFile(filepath.Join(active,"sing-box.active"),[]byte("../escape\n"),0o600);err!=nil{t.Fatal(err)}
+	if _,err:=r.resolveCoreBinary("sing-box");err==nil{t.Fatal("malformed active pointer fell back to legacy core")}
+}
+
+func TestReadActiveCoreVersionRejectsSymlinkDirectory(t *testing.T) {
+	root:=t.TempDir()
+	target:=t.TempDir()
+	if err:=os.Symlink(target,filepath.Join(root,"active"));err!=nil{t.Skipf("symlink unavailable: %v",err)}
+	if _,_,err:=updater.ReadActiveCoreVersion(root,"sing-box");err==nil{t.Fatal("symlinked active directory accepted")}
 }
