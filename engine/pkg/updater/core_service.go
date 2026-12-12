@@ -44,6 +44,9 @@ func (s CoreUpdateService) Check(ctx context.Context, installed map[string]strin
 	if strings.TrimSpace(s.PublicKeyBase64) == "" || strings.TrimSpace(s.SequencePath) == "" {
 		return out, fmt.Errorf("core update trust configuration is incomplete")
 	}
+	lock, err := AcquireCoreUpdateLock(ctx, s.SequencePath+".lock")
+	if err != nil { return out, fmt.Errorf("acquire core update process lock: %w", err) }
+	defer lock.Close()
 	platform := s.Platform
 	if platform == "" {
 		if runtime.GOARCH == "arm64" { platform = "windows_arm64" } else { platform = "windows_amd64" }
