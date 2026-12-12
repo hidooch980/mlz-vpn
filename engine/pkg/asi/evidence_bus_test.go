@@ -112,3 +112,31 @@ func TestEvidenceBusConcurrentAppendAndRead(t *testing.T) {
 		}
 	}
 }
+
+func TestEvidenceBusNilReceiverIsSafe(t *testing.T) {
+	var bus *EvidenceBus
+	if _, err := bus.Append(busObservation(time.Now(), "probe.dns")); !errors.Is(err, ErrNilEvidenceBus) {
+		t.Fatalf("Append error = %v, want ErrNilEvidenceBus", err)
+	}
+	if got := bus.Recent(10); len(got) != 0 {
+		t.Fatalf("Recent on nil bus = %#v, want empty", got)
+	}
+	snapshot := bus.Snapshot(time.Now())
+	if snapshot.Evidence[ObservationDNSState].Quality != QualityMissing {
+		t.Fatalf("nil-bus snapshot should contain missing evidence: %#v", snapshot)
+	}
+}
+
+func TestEvidenceBusSequenceDoesNotWrap(t *testing.T) {
+	bus, err := NewEvidenceBus(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bus.next = ^uint64(0)
+	if seq, appendErr := bus.Append(busObservation(time.Now(), "probe.dns")); !errors.Is(appendErr, ErrEvidenceSequenceExhausted) {
+		t.Fatalf("Append sequence = %d, error = %v, want ErrEvidenceSequenceExhausted", seq, appendErr)
+	}
+	if got := bus.Recent(2); len(got) != 0 {
+		t.Fatalf("record appended after sequence exhaustion: %#v", got)
+	}
+}
