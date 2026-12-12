@@ -8,6 +8,11 @@ import (
 	"testing"
 )
 
+func testActivePointer(version, body string) ActiveCorePointer {
+	sum:=sha256.Sum256([]byte(body))
+	return ActiveCorePointer{Version:version,EntryPoint:"core.exe",SHA256:hex.EncodeToString(sum[:])}
+}
+
 func TestActivateVerifiedCoreRollsBackOnHealthFailure(t *testing.T) {
 	root:=t.TempDir()
 	coreDir:=filepath.Join(root,"cores","sing-box","1.0.0")
@@ -18,38 +23,37 @@ func TestActivateVerifiedCoreRollsBackOnHealthFailure(t *testing.T) {
 	asset:=CoreAsset{ArchiveFormat:"zip",EntryPoint:"core.exe",Files:[]CoreArchiveFile{{Path:"core.exe",Size:int64(len(payload)),SHA256:hex.EncodeToString(sum[:])}}}
 	activeDir:=filepath.Join(root,"active")
 	if err:=os.MkdirAll(activeDir,0o700);err!=nil{t.Fatal(err)}
-	pointer:=filepath.Join(activeDir,"sing-box.active")
-	if err:=os.WriteFile(pointer,[]byte("0.9.0\n"),0o600);err!=nil{t.Fatal(err)}
+	pointerPath:=filepath.Join(activeDir,"sing-box.active")
+	previous:=testActivePointer("0.9.0","previous")
+	if err:=writeActivePointer(pointerPath,previous);err!=nil{t.Fatal(err)}
 	gate:=func(fn func()error)error{return fn()}
 	err:=ActivateVerifiedCore(root,"sing-box","1.0.0",asset,gate,func(InstalledCore)error{return os.ErrInvalid})
 	if err==nil{t.Fatal("failed health check accepted")}
-	got,err:=os.ReadFile(pointer)
-	if err!=nil{t.Fatal(err)}
-	if string(got)!="0.9.0\n"{t.Fatalf("rollback did not restore old version: %q",got)}
+	got,ok,err:=readActivePointer(pointerPath)
+	if err!=nil||!ok||got!=previous{t.Fatalf("rollback did not restore previous pointer: %+v %v",got,err)}
+	if err:=RecoverCoreActivation(root,"sing-box");err!=nil{t.Fatalf("uncommitted transaction recovery failed: %v",err)}
 	if err:=ActivateVerifiedCore(root,"sing-box","1.0.0",asset,gate,func(InstalledCore)error{return nil});err!=nil{t.Fatal(err)}
-	got,err=os.ReadFile(pointer)
-	if err!=nil{t.Fatal(err)}
-	if string(got)!="1.0.0\n"{t.Fatalf("successful activation pointer mismatch: %q",got)}
+	got,ok,err=readActivePointer(pointerPath)
+	if err!=nil||!ok||got.Version!="1.0.0"||got.SHA256!=hex.EncodeToString(sum[:]){t.Fatalf("successful activation pointer mismatch: %+v %v",got,err)}
 }
 
 func TestActivateVerifiedCoreRequiresDisconnectedGateAndHealthCheck(t *testing.T) {
-	asset:=CoreAsset{}
-	if err:=ActivateVerifiedCore(t.TempDir(),"sing-box","1.0.0",asset,nil,nil);err==nil{
-		t.Fatal("activation without safety gates accepted")
-	}
+	if err:=ActivateVerifiedCore(t.TempDir(),"sing-box","1.0.0",CoreAsset{},nil,nil);err==nil{t.Fatal("activation without safety gates accepted")}
 }
 
 func TestRecoverCoreActivationRestoresUncommittedJournal(t *testing.T) {
 	root:=t.TempDir()
 	active:=filepath.Join(root,"active")
 	if err:=os.MkdirAll(active,0o700);err!=nil{t.Fatal(err)}
-	pointer:=filepath.Join(active,"sing-box.active")
-	if err:=os.WriteFile(pointer,[]byte("1.0.0\n"),0o600);err!=nil{t.Fatal(err)}
-	journal:=activationJournal{Previous:"0.9.0",Candidate:"1.0.0",HadPrevious:true}
+	pointerPath:=filepath.Join(active,"sing-box.active")
+	previous:=testActivePointer("0.9.0","old")
+	candidate:=testActivePointer("1.0.0","new")
+	if err:=writeActivePointer(pointerPath,candidate);err!=nil{t.Fatal(err)}
+	journal:=activationJournal{Previous:previous,Candidate:candidate,HadPrevious:true}
 	if err:=writeActivationJournal(filepath.Join(active,"sing-box.pending"),journal);err!=nil{t.Fatal(err)}
 	if err:=RecoverCoreActivation(root,"sing-box");err!=nil{t.Fatal(err)}
-	got,err:=os.ReadFile(pointer);if err!=nil{t.Fatal(err)}
-	if string(got)!="0.9.0\n"{t.Fatalf("crash recovery did not restore old version: %q",got)}
+	got,ok,err:=readActivePointer(pointerPath)
+	if err!=nil||!ok||got!=previous{t.Fatalf("crash recovery did not restore old pointer: %+v %v",got,err)}
 	if _,err:=os.Stat(filepath.Join(active,"sing-box.pending"));!os.IsNotExist(err){t.Fatal("recovered journal was not removed")}
 }
 
@@ -57,11 +61,23 @@ func TestRecoverCoreActivationKeepsCommittedJournal(t *testing.T) {
 	root:=t.TempDir()
 	active:=filepath.Join(root,"active")
 	if err:=os.MkdirAll(active,0o700);err!=nil{t.Fatal(err)}
-	pointer:=filepath.Join(active,"sing-box.active")
-	if err:=os.WriteFile(pointer,[]byte("0.9.0\n"),0o600);err!=nil{t.Fatal(err)}
-	journal:=activationJournal{Previous:"0.9.0",Candidate:"1.0.0",HadPrevious:true,Committed:true}
+	pointerPath:=filepath.Join(active,"sing-box.active")
+	previous:=testActivePointer("0.9.0","old")
+	candidate:=testActivePointer("1.0.0","new")
+	if err:=writeActivePointer(pointerPath,previous);err!=nil{t.Fatal(err)}
+	journal:=activationJournal{Previous:previous,Candidate:candidate,HadPrevious:true,Committed:true}
 	if err:=writeActivationJournal(filepath.Join(active,"sing-box.pending"),journal);err!=nil{t.Fatal(err)}
 	if err:=RecoverCoreActivation(root,"sing-box");err!=nil{t.Fatal(err)}
-	got,err:=os.ReadFile(pointer);if err!=nil{t.Fatal(err)}
-	if string(got)!="1.0.0\n"{t.Fatalf("committed recovery lost candidate: %q",got)}
+	got,ok,err:=readActivePointer(pointerPath)
+	if err!=nil||!ok||got!=candidate{t.Fatalf("committed recovery lost candidate: %+v %v",got,err)}
+}
+
+func TestReadActiveCorePointerRejectsMalformedAndUnsupportedComponent(t *testing.T) {
+	root:=t.TempDir()
+	active:=filepath.Join(root,"active")
+	if err:=os.MkdirAll(active,0o700);err!=nil{t.Fatal(err)}
+	raw:=[]byte("{\"version\":\"1.0.0\",\"version\":\"2.0.0\"}")
+	if err:=os.WriteFile(filepath.Join(active,"sing-box.active"),raw,0o600);err!=nil{t.Fatal(err)}
+	if _,_,err:=ReadActiveCorePointer(root,"sing-box");err==nil{t.Fatal("duplicate active pointer key accepted")}
+	if _,_,err:=ReadActiveCorePointer(root,"tor");err==nil{t.Fatal("unsupported component pointer accepted")}
 }
