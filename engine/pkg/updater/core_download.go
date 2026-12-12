@@ -14,8 +14,8 @@ import (
 	"time"
 )
 
-// DownloadVerifiedCoreAsset stages one Windows core archive. It enforces the
-// signed manifest's exact byte length and digest and never extracts or installs.
+// downloadCoreAssetFromManifest stages one Windows archive after a service-bound
+// accepted check has verified the signed catalog, version, sequence and platform.
 func downloadCoreAssetFromManifest(ctx context.Context,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,component,version,platform,destPath string,localProxyPort int) error {
 	expectedPlatform,platformErr:=currentWindowsCorePlatform()
 	if platformErr!=nil{return platformErr}
