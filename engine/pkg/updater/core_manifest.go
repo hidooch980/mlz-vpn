@@ -13,6 +13,9 @@ import (
 
 const (
 	CoreManifestSchema = "mlz.core-updates.v1"
+	CoreManifestSchemaV2 = "mlz.core-updates.v2"
+	MaxCoreArchiveFiles = 128
+	MaxCoreExpandedBytes = int64(512 << 20)
 	MaxCoreManifestAge = 7 * 24 * time.Hour
 	MaxCoreAssetBytes  = int64(256 << 20)
 )
@@ -34,9 +37,18 @@ type CoreRelease struct {
 }
 
 type CoreAsset struct {
-	URL    string `json:"url"`
+	URL string `json:"url"`
 	SHA256 string `json:"sha256"`
-	Size   int64  `json:"size"`
+	Size int64 `json:"size"`
+	ArchiveFormat string `json:"archive_format,omitempty"`
+	EntryPoint string `json:"entry_point,omitempty"`
+	Files []CoreArchiveFile `json:"files,omitempty"
+}
+
+type CoreArchiveFile struct {
+	Path string `json:"path"`
+	Size int64 `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 
 // DecodeCoreManifest rejects unknown fields and trailing JSON values. This
@@ -123,7 +135,7 @@ func CanonicalCoreManifestBytes(m *CoreManifest) ([]byte, error) {
 // rolled-back, oversized, or untrusted download entries. It never installs.
 // Only Windows sidecars are eligible: Android cores are bundled into the signed app/AAR.
 func VerifyCoreManifest(publicKeyBase64 string, m *CoreManifest, now time.Time, lastSequence int64) error {
-	if m == nil || m.Schema != CoreManifestSchema {
+	if m == nil || (m.Schema != CoreManifestSchema && m.Schema != CoreManifestSchemaV2) {
 		return fmt.Errorf("unsupported core update manifest schema")
 	}
 	if m.Sequence <= 0 || m.Sequence <= lastSequence {
@@ -170,9 +182,15 @@ func VerifyCoreManifest(publicKeyBase64 string, m *CoreManifest, now time.Time, 
 			default:
 				return fmt.Errorf("unsupported core platform %q", platform)
 			}
-			if !AllowedDownloadURL(asset.URL) || !validSHA256Hex(asset.SHA256) ||
-				asset.Size <= 0 || asset.Size > MaxCoreAssetBytes {
+			if !AllowedDownloadURL(asset.URL) || !validSHA256Hex(asset.SHA256) || asset.Size <= 0 || asset.Size > MaxCoreAssetBytes {
 				return fmt.Errorf("invalid or untrusted asset for %s/%s", name, platform)
+			}
+			if m.Schema == CoreManifestSchemaV2 {
+				if err := validateCoreArchiveInventory(asset); err != nil {
+					return fmt.Errorf("invalid archive inventory for %s/%s: %w", name, platform, err)
+				}
+			} else if asset.ArchiveFormat != "" || asset.EntryPoint != "" || len(asset.Files) != 0 {
+				return fmt.Errorf("v1 core manifest cannot declare archive inventory")
 			}
 		}
 	}
