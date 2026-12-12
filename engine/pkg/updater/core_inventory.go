@@ -31,7 +31,15 @@ func VerifyInstalledCoreRelease(root, version string, asset CoreAsset) (Installe
 	rootInfo, err := os.Lstat(absRoot)
 	if err != nil { return InstalledCore{}, err }
 	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 { return InstalledCore{}, fmt.Errorf("installed core root must be a real directory") }
+	expectedFiles := make(map[string]struct{},len(asset.Files))
+	expectedDirs := make(map[string]struct{})
 	for _, member := range asset.Files {
+		expectedFiles[filepath.FromSlash(member.Path)] = struct{}{}
+		parent := filepath.Dir(filepath.FromSlash(member.Path))
+		for parent != "." && parent != string(os.PathSeparator) {
+			expectedDirs[parent] = struct{}{}
+			parent = filepath.Dir(parent)
+		}
 		target := filepath.Join(absRoot, filepath.FromSlash(member.Path))
 		rel, err := filepath.Rel(absRoot, target)
 		if err != nil || rel == "." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || rel == ".." {
@@ -54,6 +62,20 @@ func VerifyInstalledCoreRelease(root, version string, asset CoreAsset) (Installe
 			return InstalledCore{}, fmt.Errorf("installed member %q failed signed digest verification", member.Path)
 		}
 	}
+	err = filepath.Walk(absRoot,func(current string,info os.FileInfo,walkErr error) error {
+		if walkErr != nil { return walkErr }
+		if current == absRoot { return nil }
+		rel,err := filepath.Rel(absRoot,current); if err != nil { return err }
+		if info.Mode()&os.ModeSymlink != 0 { return fmt.Errorf("unexpected symlink in installed core tree") }
+		if info.IsDir() {
+			if _,ok:=expectedDirs[rel]; !ok { return fmt.Errorf("unexpected directory in installed core tree") }
+			return nil
+		}
+		if !info.Mode().IsRegular() { return fmt.Errorf("non-regular object in installed core tree") }
+		if _,ok:=expectedFiles[rel]; !ok { return fmt.Errorf("unexpected file in installed core tree") }
+		return nil
+	})
+	if err != nil { return InstalledCore{},err }
 	return InstalledCore{Version:version,EntryPoint:asset.EntryPoint,EntryPointPath:filepath.Join(absRoot,filepath.FromSlash(asset.EntryPoint))}, nil
 }
 
