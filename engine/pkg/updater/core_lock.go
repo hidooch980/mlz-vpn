@@ -39,8 +39,10 @@ func AcquireCoreUpdateLock(ctx context.Context, lockPath string) (*CoreUpdateLoc
 // Close releases the OS lock and closes its handle.
 func (l *CoreUpdateLock) Close() error {
 	if l == nil || l.file == nil { return nil }
-	unlockErr := unlockCoreFile(l.file)
-	closeErr := l.file.Close()
+	file := l.file
+	l.file = nil
+	unlockErr := unlockCoreFile(file)
+	closeErr := file.Close()
 	if unlockErr != nil { return unlockErr }
 	return closeErr
 }
