@@ -20,8 +20,9 @@
 - `core_manifest.go`: signed catalog validation and anti-rollback input.
 - `core_download.go`: Windows core asset staging with redirect allowlist, exact size, SHA-256, restricted temp permissions, fsync, and atomic rename.
 - `core_plan.go`: forward-only candidate planning for Windows x64/ARM64; requires known installed versions.
+- `core_service.go`: bounded catalog fetch, signature/expiry/sequence validation, monotonic sequence persistence, and cancellable immediate-plus-periodic recommendation checks.
 - Unit tests cover signature tampering, expiry, sequence rollback, URL policy, Android rejection, download integrity, and planner behavior.
 
 ## Not yet operational
 
-The subsystem is not yet connected to a periodic scheduler, trusted production catalog URL/public key, durable sequence store, installed-core inventory, Windows service/sidecar activation, health-check, rollback, or settings/dashboard. No binary is installed or replaced by these APIs. Physical Windows validation is required before enabling activation. Android updates remain app-package updates.
+The periodic checker and sequence-file persistence are implemented as reusable source APIs, but are not yet wired into application startup. A production catalog URL/public key and trusted installed-core inventory are not configured. Windows service/sidecar activation, health-check, rollback, and settings/dashboard integration remain outstanding. The sequence file must be placed in an application data directory whose Windows ACL is restricted to the current user; the generic updater helper does not establish that ACL itself. No binary is installed or replaced by these APIs. Physical Windows validation is required before enabling activation. Android updates remain app-package updates.
