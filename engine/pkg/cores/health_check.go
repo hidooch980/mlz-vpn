@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -37,9 +39,10 @@ func NewCoreHealthCheck(component string) updater.CoreHealthCheck {
 		if component!="sing-box" && component!="xray" {
 			return fmt.Errorf("no isolated CLI health check is defined for %q",component)
 		}
-		if installed.EntryPointPath=="" {
-			return fmt.Errorf("candidate entry point path is empty")
-		}
+		if installed.EntryPointPath=="" { return fmt.Errorf("candidate entry point path is empty") }
+		expectedName:=component
+		if runtime.GOOS=="windows"{expectedName += ".exe"}
+		if !strings.EqualFold(filepath.Base(installed.EntryPointPath),expectedName){return fmt.Errorf("candidate entry point does not match %s",component)}
 		ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second)
 		defer cancel()
 		cmd:=exec.CommandContext(ctx,installed.EntryPointPath,"version")
