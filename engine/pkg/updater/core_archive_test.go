@@ -1,0 +1,83 @@
+package updater
+
+import (
+	"archive/zip"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestV2ManifestRequiresSignedArchiveInventory(t *testing.T) {
+	now := time.Now().UTC()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	payload := []byte("verified executable")
+	sum := sha256.Sum256(payload)
+	asset := CoreAsset{
+		URL: "https://github.com/hidooch980/mlz-vpn/releases/download/cores/core.zip",
+		SHA256: hex.EncodeToString(make([]byte, 32)), Size: 1024,
+		ArchiveFormat: "zip", EntryPoint: "bin/core.exe",
+		Files: []CoreArchiveFile{{Path:"bin/core.exe", Size:int64(len(payload)), SHA256:hex.EncodeToString(sum[:])}},
+	}
+	m := &CoreManifest{Schema:CoreManifestSchemaV2, Sequence:4, IssuedAt:now.Add(-time.Minute), ExpiresAt:now.Add(time.Hour),
+		Components:map[string]CoreRelease{"sing-box":{Version:"1.14.5",Platforms:map[string]CoreAsset{"windows_amd64":asset}}}}
+	raw, err := CanonicalCoreManifestBytes(m)
+	if err != nil { t.Fatal(err) }
+	m.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, raw))
+	if err := VerifyCoreManifest(base64.StdEncoding.EncodeToString(pub), m, now, 3); err != nil {
+		t.Fatalf("valid v2 manifest rejected: %v", err)
+	}
+	bad := *m
+	release := bad.Components["sing-box"]
+	broken := release.Platforms["windows_amd64"]
+	broken.Files = nil
+	release.Platforms["windows_amd64"] = broken
+	bad.Components = map[string]CoreRelease{"sing-box":release}
+	if err := VerifyCoreManifest(base64.StdEncoding.EncodeToString(pub), &bad, now, 3); err == nil {
+		t.Fatal("v2 manifest without signed member inventory accepted")
+	}
+}
+
+func TestExtractVerifiedCoreArchive(t *testing.T) {
+	payload := []byte("verified executable")
+	sum := sha256.Sum256(payload)
+	asset := CoreAsset{ArchiveFormat:"zip",EntryPoint:"bin/core.exe",Files:[]CoreArchiveFile{{Path:"bin/core.exe",Size:int64(len(payload)),SHA256:hex.EncodeToString(sum[:])}}}
+	archivePath := filepath.Join(t.TempDir(),"core.zip")
+	file, err := os.Create(archivePath)
+	if err != nil { t.Fatal(err) }
+	zw := zip.NewWriter(file)
+	header := &zip.FileHeader{Name:"bin/core.exe",Method:zip.Deflate}
+	header.SetMode(0100755)
+	entry, err := zw.CreateHeader(header)
+	if err != nil { t.Fatal(err) }
+	if _, err := entry.Write(payload); err != nil { t.Fatal(err) }
+	if err := zw.Close(); err != nil { t.Fatal(err) }
+	if err := file.Close(); err != nil { t.Fatal(err) }
+
+	dest := filepath.Join(t.TempDir(),"staged","version-1")
+	if err := ExtractVerifiedCoreArchive(archivePath,dest,asset); err != nil {
+		t.Fatalf("valid archive rejected: %v",err)
+	}
+	got, err := os.ReadFile(filepath.Join(dest,"bin","core.exe"))
+	if err != nil || string(got) != string(payload) { t.Fatalf("extracted file mismatch: %v",err) }
+	if err := ExtractVerifiedCoreArchive(archivePath,dest,asset); err == nil {
+		t.Fatal("existing destination accepted")
+	}
+}
+
+func TestArchiveInventoryRejectsTraversalAndCaseCollision(t *testing.T) {
+	digest := hex.EncodeToString(make([]byte,32))
+	for _, files := range [][]CoreArchiveFile{
+		{{Path:"../evil.exe",Size:1,SHA256:digest}},
+		{{Path:"Core.exe",Size:1,SHA256:digest},{Path:"core.exe",Size:1,SHA256:digest}},
+	} {
+		asset := CoreAsset{ArchiveFormat:"zip",EntryPoint:files[0].Path,Files:files}
+		if err := validateCoreArchiveInventory(asset); err == nil { t.Fatal("unsafe inventory accepted") }
+	}
+}
