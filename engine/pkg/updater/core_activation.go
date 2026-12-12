@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // ActivationGate must serialize against connect/disconnect and invoke fn only
@@ -31,7 +32,9 @@ func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate
 		return fmt.Errorf("invalid core component or version")
 	}
 	return gate(func() error {
-		lock, err := AcquireCoreUpdateLock(context.Background(), filepath.Join(root, ".activation.lock"))
+		lockCtx, cancel := context.WithTimeout(context.Background(),30*time.Second)
+		defer cancel()
+		lock, err := AcquireCoreUpdateLock(lockCtx, filepath.Join(root, ".activation.lock"))
 		if err != nil { return fmt.Errorf("acquire activation lock: %w", err) }
 		defer lock.Close()
 		coreRoot := filepath.Join(root, "cores", component, version)
@@ -160,7 +163,9 @@ func writeActivationJournal(path string,journal activationJournal) error {
 // journal preserves the candidate. It is idempotent and process-serialized.
 func RecoverCoreActivation(root,component string) error {
 	if !validCoreComponent(component) || strings.TrimSpace(root)=="" {return fmt.Errorf("invalid core component or root")}
-	lock,err:=AcquireCoreUpdateLock(context.Background(),filepath.Join(root,".activation.lock"))
+	lockCtx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
+	defer cancel()
+	lock,err:=AcquireCoreUpdateLock(lockCtx,filepath.Join(root,".activation.lock"))
 	if err!=nil{return err}
 	defer lock.Close()
 	activeDir:=filepath.Join(root,"active")
