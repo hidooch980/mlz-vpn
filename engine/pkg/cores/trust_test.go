@@ -103,7 +103,7 @@ func TestElevatedRunnerUsesActiveVersionAndNeverFallsBack(t *testing.T) {
 	install:=t.TempDir()
 	active:=filepath.Join(install,"active")
 	if err:=os.MkdirAll(active,0o700);err!=nil{t.Fatal(err)}
-	pointer:=updater.ActiveCorePointer{Version:"2.0.0",EntryPoint:"sing-box.exe"}
+	pointer:=updater.ActiveCorePointer{Version:"2.0.0",EntryPoint:coreExeName("sing-box")}
 	activeCorePath,digest:=writeFakeCore(t,filepath.Join(install,"cores","sing-box","2.0.0"),"sing-box","active-version")
 	pointer.SHA256=digest
 	pointerJSON,err:=json.Marshal(pointer);if err!=nil{t.Fatal(err)}
