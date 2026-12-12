@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestdownloadCoreAsset(t *testing.T) {
+func TestDownloadCoreAssetStagesVerifiedBytes(t *testing.T) {
 	defer AllowLoopbackDownloadsForTesting()()
 	payload := []byte("signed-core-archive")
 	sum := sha256.Sum256(payload)
