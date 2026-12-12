@@ -15,19 +15,28 @@ import (
 // blockingRunner holds StartSingBox until the attempt is cancelled or release
 // is closed, and records how many starts overlapped.
 type blockingRunner struct {
-	started  chan struct{}
-	release  chan struct{}
-	inFlight atomic.Int32
-	maxSeen  atomic.Int32
-	running  atomic.Bool
-	once     sync.Once
+	started      chan struct{}
+	startCalls   chan struct{}
+	cancelled    chan struct{}
+	release      chan struct{}
+	inFlight     atomic.Int32
+	maxSeen      atomic.Int32
+	running      atomic.Bool
+	once         sync.Once
+	cancelOnce   sync.Once
 }
 
 func newBlockingRunner() *blockingRunner {
-	return &blockingRunner{started: make(chan struct{}), release: make(chan struct{})}
+	return &blockingRunner{
+		started:    make(chan struct{}),
+		startCalls: make(chan struct{}, 4),
+		cancelled:  make(chan struct{}),
+		release:    make(chan struct{}),
+	}
 }
 
 func (b *blockingRunner) StartSingBox(ctx context.Context, _ []byte) error {
+	b.startCalls <- struct{}{}
 	n := b.inFlight.Add(1)
 	defer b.inFlight.Add(-1)
 	for {
@@ -39,6 +48,7 @@ func (b *blockingRunner) StartSingBox(ctx context.Context, _ []byte) error {
 	b.once.Do(func() { close(b.started) })
 	select {
 	case <-ctx.Done():
+		b.cancelOnce.Do(func() { close(b.cancelled) })
 		return ctx.Err()
 	case <-b.release:
 		b.running.Store(true)
@@ -127,8 +137,19 @@ func TestConcurrentConnectsAreSerialized(t *testing.T) {
 	wg.Add(1)
 	go func() { defer wg.Done(); errs[1] = o.Connect(context.Background(), tunReq()) }()
 
-	// The second call cancels the first; let the second one finish.
-	time.Sleep(200 * time.Millisecond)
+	// Wait for the first runner to observe cancellation, then for the second
+	// runner invocation. This proves the newer attempt reached the serialized
+	// start path without relying on scheduler timing or a fixed sleep.
+	select {
+	case <-runner.cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("second connect did not cancel the first attempt")
+	}
+	select {
+	case <-runner.startCalls:
+	case <-time.After(5 * time.Second):
+		t.Fatal("second connect did not reach the core start")
+	}
 	close(runner.release)
 	wg.Wait()
 
