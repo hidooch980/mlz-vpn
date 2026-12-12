@@ -164,18 +164,18 @@ Section "برنامهٔ اصلی (الزامی)" SEC_MAIN
   RMDir /r "$INSTDIR\runtime"
 
   SetOutPath "$INSTDIR"
-  File /r "${SOURCE_DIR}\\*"
+  File /r "${SOURCE_DIR}\*"
 
   ; Explicitly protect executable cores and active-version state. SYSTEM and
   ; Administrators may modify them; standard users receive read/execute only.
-  CreateDirectory "$INSTDIR\\cores"
-  CreateDirectory "$INSTDIR\\active"
-  ExecWait '"$SYSDIR\\icacls.exe" "$INSTDIR\\cores" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX" /T /C' $0
+  CreateDirectory "$INSTDIR\cores"
+  CreateDirectory "$INSTDIR\active"
+  ExecWait '"$SYSDIR\icacls.exe" "$INSTDIR\cores" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX" /T' $0
   ${If} $0 != 0
     MessageBox MB_ICONSTOP "اعمال مجوزهای امنیتی پوشهٔ هسته‌ها ناموفق بود (کد $0). نصب متوقف شد."
     Abort
   ${EndIf}
-  ExecWait '"$SYSDIR\\icacls.exe" "$INSTDIR\\active" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX" /T /C' $0
+  ExecWait '"$SYSDIR\icacls.exe" "$INSTDIR\active" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX" /T /C' $0
   ${If} $0 != 0
     MessageBox MB_ICONSTOP "اعمال مجوزهای امنیتی پوشهٔ وضعیت هسته‌ها ناموفق بود (کد $0). نصب متوقف شد."
     Abort
