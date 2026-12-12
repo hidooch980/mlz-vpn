@@ -50,6 +50,7 @@ func EvaluateEvidence(snapshot Snapshot) Decision {
 	if vpn == StateUp && transport == StateUp {
 		d.Code = DecisionNoAction
 		d.Confidence = "medium"
+		d.RequiresHumanApproval = false
 		d.Reasons = append(d.Reasons, "vpn_and_transport_report_up")
 		return d
 	}
