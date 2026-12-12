@@ -81,6 +81,9 @@ func TestArchiveInventoryRejectsTraversalAndCaseCollision(t *testing.T) {
 	for _, files := range [][]CoreArchiveFile{
 		{{Path:"../evil.exe",Size:1,SHA256:digest}},
 		{{Path:"Core.exe",Size:1,SHA256:digest},{Path:"core.exe",Size:1,SHA256:digest}},
+		{{Path:"CON.exe",Size:1,SHA256:digest}},
+		{{Path:"folder./core.exe",Size:1,SHA256:digest}},
+		{{Path:"a",Size:1,SHA256:digest},{Path:"a/core.exe",Size:1,SHA256:digest}},
 	} {
 		asset := CoreAsset{ArchiveFormat:"zip",EntryPoint:files[0].Path,Files:files}
 		if err := validateCoreArchiveInventory(asset); err == nil { t.Fatal("unsafe inventory accepted") }
