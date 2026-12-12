@@ -93,7 +93,7 @@ func (r *EvidenceRegistry) Snapshot(now time.Time) Snapshot {
 			if !haveNewest || observation.ObservedAt.After(newest.ObservedAt) {
 				newest, haveNewest = observation, true
 			}
-			if now.Before(observation.ExpiresAt) {
+			if !now.Before(observation.ObservedAt) && now.Before(observation.ExpiresAt) {
 				fresh = append(fresh, observation)
 			}
 		}
