@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -100,6 +101,7 @@ func TestElevatedSidecarManagerUsesInstallDirAndRefusesDownloads(t *testing.T) {
 }
 
 func TestElevatedRunnerUsesActiveVersionAndNeverFallsBack(t *testing.T) {
+	if runtime.GOOS!="windows"{t.Skip("active pointers are used by the Windows elevated launcher")}
 	install:=t.TempDir()
 	active:=filepath.Join(install,"active")
 	if err:=os.MkdirAll(active,0o700);err!=nil{t.Fatal(err)}
