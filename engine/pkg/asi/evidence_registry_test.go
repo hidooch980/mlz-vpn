@@ -2,6 +2,7 @@ package asi
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 )
