@@ -8,8 +8,10 @@ import (
 	"encoding/hex"
 	"encoding/hex"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -119,7 +121,7 @@ func TestSignedV2CandidateDownloadExtractAndActivatePipeline(t *testing.T) {
 	if runtime.GOOS!="windows"{t.Skip("requires Windows core pipeline")}
 	restore:=AllowLoopbackDownloadsForTesting();defer restore()
 	now:=time.Now().UTC()
-	pub,priv,err:=ed25519.GenerateKey(nil);if err!=nil{t.Fatal(err)}
+	pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
 	executable:=[]byte("signed test core executable")
 	memberHash:=sha256.Sum256(executable)
 	var archive bytes.Buffer
