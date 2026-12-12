@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -28,7 +29,7 @@ type Observer interface {
 // ValidateObserverBatch validates the complete result before a caller stores
 // any of its observations. Every item must identify the producing observer.
 func ValidateObserverBatch(observerID string, now time.Time, observations []Observation) error {
-	if observerID == "" || len(observerID) > 80 {
+	if observerID == "" || len(observerID) > 80 || strings.Trim(observerID, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:/") != "" {
 		return ErrInvalidObserverID
 	}
 	if len(observations) > maxObservationsPerObserver {
