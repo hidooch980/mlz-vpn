@@ -50,11 +50,15 @@ func ExtractVerifiedCoreArchive(archivePath, destDir string, asset CoreAsset) er
 		expected[item.Path] = item
 	}
 	seen := make(map[string]struct{}, len(expected))
+	seenDirs:=make(map[string]struct{})
 	var expanded int64
 	for _, entry := range reader.File {
 		name := entry.Name
 		if strings.HasSuffix(name, "/") {
 			dirName := strings.TrimSuffix(name, "/")
+			foldedDir:=strings.ToLower(dirName)
+			if _,exists:=seenDirs[foldedDir];exists{return fmt.Errorf("duplicate archive directory %q",dirName)}
+			seenDirs[foldedDir]=struct{}{}
 			if !validArchiveMemberPath(dirName) || !archiveDirectoryExpected(dirName, expected) {
 				return fmt.Errorf("unexpected archive directory %q", name)
 			}
