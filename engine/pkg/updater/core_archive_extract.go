@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// ExtractVerifiedCoreArchive extracts only the exact signed v2 inventory into
-// a fresh staging directory. It never activates or executes extracted files.
+// extractCoreArchiveFromManifest extracts only the exact signed v2 inventory
+// after the service has revalidated the accepted catalog. It never executes files.
 // The destination parent must be private to the updater (not user-writable by
 // untrusted principals); callers must choose a unique versioned destination.
 func extractCoreArchiveFromManifest(archivePath,destDir string,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,component,version,platform string) error {
