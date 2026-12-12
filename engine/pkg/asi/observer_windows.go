@@ -7,10 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 const windowsNetworkObserverID = "windows.powershell.readonly"
@@ -38,7 +39,12 @@ func (o WindowsNetworkObserver) Observe(ctx context.Context, now time.Time) ([]O
 	queryCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	const script = "$ErrorActionPreference='Stop'; $routes=@(Get-NetRoute -PolicyStore ActiveStore -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue); $dnsCount=0; if($routes.Count -gt 0){ $idx=($routes | Sort-Object RouteMetric | Select-Object -First 1 -ExpandProperty InterfaceIndex); $cfg=Get-DnsClientServerAddress -InterfaceIndex $idx -ErrorAction SilentlyContinue; $dnsCount=@($cfg | ForEach-Object { $_.ServerAddresses } | Where-Object { $_ }).Count }; [pscustomobject]@{route_count=$routes.Count;dns_count=$dnsCount} | ConvertTo-Json -Compress"
-	systemRoot := os.Getenv("SystemRoot")
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, registry.QUERY_VALUE)
+	if err != nil { return nil, fmt.Errorf("open trusted Windows system registry key: %w",err) }
+	systemRoot, _, valueErr := key.GetStringValue("SystemRoot")
+	closeErr := key.Close()
+	if valueErr != nil { return nil, fmt.Errorf("read trusted Windows SystemRoot: %w",valueErr) }
+	if closeErr != nil { return nil, closeErr }
 	if systemRoot == "" { return nil, fmt.Errorf("Windows SystemRoot is unavailable") }
 	powershell := filepath.Join(systemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe")
 	cmd := exec.CommandContext(queryCtx, powershell, "-NoProfile", "-NonInteractive", "-Command", script)
