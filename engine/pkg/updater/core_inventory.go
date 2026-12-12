@@ -55,6 +55,9 @@ func VerifyInstalledCoreRelease(root, version string, asset CoreAsset) (Installe
 		}
 		f, err := os.Open(target)
 		if err != nil { return InstalledCore{}, err }
+		openedInfo,statErr:=f.Stat()
+		if statErr!=nil { f.Close(); return InstalledCore{},statErr }
+		if !openedInfo.Mode().IsRegular()||!os.SameFile(info,openedInfo) { f.Close(); return InstalledCore{},fmt.Errorf("installed member %q changed while opening",member.Path) }
 		h := sha256.New()
 		n, copyErr := io.Copy(h, io.LimitReader(f, member.Size+1))
 		closeErr := f.Close()
