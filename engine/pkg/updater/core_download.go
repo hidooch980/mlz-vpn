@@ -10,13 +10,22 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
 
 // DownloadVerifiedCoreAsset stages one Windows core archive. It enforces the
 // signed manifest's exact byte length and digest and never extracts or installs.
-func DownloadVerifiedCoreAsset(ctx context.Context, asset CoreAsset, destPath string, localProxyPort int) error {
+func DownloadVerifiedCoreAsset(ctx context.Context,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,component,version,platform,destPath string,localProxyPort int) error {
+	if runtime.GOOS!="windows" { return fmt.Errorf("standalone core downloads are Windows-only") }
+	asset,err:=verifiedCoreAssetFromManifest(manifest,publicKey,now,lastSequence,component,version,platform)
+	if err!=nil{return err}
+	return downloadCoreAsset(ctx,asset,destPath,localProxyPort)
+}
+
+func downloadCoreAsset(ctx context.Context, asset CoreAsset, destPath string, localProxyPort int) error {
+	if ctx==nil{return fmt.Errorf("core download context is nil")}
 	if !AllowedDownloadURL(asset.URL) {
 		return fmt.Errorf("core update URL host is not allowlisted")
 	}
