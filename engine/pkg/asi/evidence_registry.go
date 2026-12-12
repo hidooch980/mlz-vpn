@@ -54,7 +54,7 @@ func (r *EvidenceRegistry) Upsert(observation Observation) error {
 		if observation.ObservedAt.Before(previous.ObservedAt) {
 			return ErrObservationOlderThanLatest
 		}
-		if observation.ObservedAt.Equal(previous.ObservedAt) && !sameObservation(previous, observation) {
+		if observation.ObservedAt.Equal(previous.ObservedAt) && !sameFact(previous, observation) {
 			return ErrObservationOlderThanLatest
 		}
 	} else if len(bySource) >= maxEvidenceSourcesPerKind {
