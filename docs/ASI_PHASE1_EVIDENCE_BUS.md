@@ -8,6 +8,7 @@ already-normalized observations.
 - Oldest records are evicted when capacity is reached.
 - Recent reads return copies, ordered oldest-to-newest within the selected newest window.
 - Snapshot generation copies data under a read lock and classifies it outside the lock.
+- Nil receivers fail safely (append returns a typed error; reads return empty/missing evidence), and sequence exhaustion is rejected rather than wrapping.
 - Invalid observations are rejected; there is no raw payload, free-form diagnostic,
   credential, persistence, network probe, or VPN-control API.
 
