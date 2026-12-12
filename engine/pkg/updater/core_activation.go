@@ -15,9 +15,9 @@ type ActivationGate func(fn func() error) error
 type CoreHealthCheck func(installed InstalledCore) error
 
 type ActiveCorePointer struct {
-	Version string \`json:"version"\`
-	EntryPoint string \`json:"entry_point"\`
-	SHA256 string \`json:"sha256"\`
+	Version string `json:"version"`
+	EntryPoint string `json:"entry_point"`
+	SHA256 string `json:"sha256"`
 }
 
 func validActivatableCoreComponent(component string) bool {
@@ -75,10 +75,10 @@ func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate
 }
 
 type activationJournal struct {
-	Previous ActiveCorePointer \`json:"previous"\`
-	Candidate ActiveCorePointer \`json:"candidate"\`
-	HadPrevious bool \`json:"had_previous"\`
-	Committed bool \`json:"committed"\`
+	Previous ActiveCorePointer `json:"previous"`
+	Candidate ActiveCorePointer `json:"candidate"`
+	HadPrevious bool `json:"had_previous"`
+	Committed bool `json:"committed"`
 }
 
 func writeActivationJournal(path string,journal activationJournal) error {
