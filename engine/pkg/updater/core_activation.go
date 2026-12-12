@@ -45,6 +45,9 @@ func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate
 		}
 		pointer := filepath.Join(activeDir,component+".active")
 		journalPath := filepath.Join(activeDir,component+".pending")
+		if _, err := os.Lstat(journalPath); err == nil {
+			return fmt.Errorf("unrecovered activation journal exists; recover before starting another activation")
+		} else if !os.IsNotExist(err) { return err }
 		previous, hadPrevious, err := readActiveVersion(pointer)
 		if err != nil { return err }
 		journal := activationJournal{Previous:previous, Candidate:version, HadPrevious:hadPrevious}
@@ -62,7 +65,10 @@ func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate
 		}
 		journal.Committed = true
 		if err := writeActivationJournal(journalPath,journal); err != nil {
-			return fmt.Errorf("activation passed health check but commit journal could not be persisted: %w",err)
+			var rollbackErr error
+			if hadPrevious { rollbackErr = writeActiveVersion(pointer,previous) } else { rollbackErr = os.Remove(pointer); if os.IsNotExist(rollbackErr) { rollbackErr = nil } }
+			if rollbackErr != nil { return fmt.Errorf("commit journal failed (%v) and active pointer rollback failed (%w)",err,rollbackErr) }
+			return fmt.Errorf("commit journal failed; previous active version restored: %w",err)
 		}
 		if err := os.Remove(journalPath); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("activation committed but journal cleanup failed: %w",err)
@@ -142,6 +148,10 @@ func RecoverCoreActivation(root,component string) error {
 	if err!=nil{return err}
 	defer lock.Close()
 	activeDir:=filepath.Join(root,"active")
+	activeInfo,activeErr:=os.Lstat(activeDir)
+	if os.IsNotExist(activeErr) { return nil }
+	if activeErr!=nil { return activeErr }
+	if !activeInfo.IsDir() || activeInfo.Mode()&os.ModeSymlink!=0 { return fmt.Errorf("activation directory is not a real directory") }
 	journalPath:=filepath.Join(activeDir,component+".pending")
 	info,err:=os.Lstat(journalPath)
 	if os.IsNotExist(err){return nil}
@@ -152,7 +162,11 @@ func RecoverCoreActivation(root,component string) error {
 	if readErr!=nil{return readErr};if closeErr!=nil{return closeErr}
 	if len(raw)>1024{return fmt.Errorf("activation journal exceeds size limit")}
 	var journal activationJournal
-	if err:=json.Unmarshal(raw,&journal);err!=nil{return fmt.Errorf("activation journal is corrupt: %w",err)}
+	decoder:=json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.DisallowUnknownFields()
+	if err:=decoder.Decode(&journal);err!=nil{return fmt.Errorf("activation journal is corrupt: %w",err)}
+	var trailing any
+	if err:=decoder.Decode(&trailing);err!=io.EOF{return fmt.Errorf("activation journal has trailing data")}
 	if !validVersionToken(journal.Candidate)||(journal.HadPrevious&&!validVersionToken(journal.Previous)){return fmt.Errorf("activation journal contains invalid version tokens")}
 	pointer:=filepath.Join(activeDir,component+".active")
 	if journal.Committed {
