@@ -68,6 +68,17 @@ const _engineCountries = [
 
 class _Bridge implements EngineBridge {
   @override
+  Future<Map<String, dynamic>> getAsiStatus() async => {
+        'mode': 'recommendation_only',
+        'read_only': true,
+        'evidence': <String, dynamic>{},
+        'decision': {
+          'code': 'DATA_UNTRUSTED',
+          'requires_human_approval': true,
+          'reasons': ['test_fixture_unavailable'],
+        },
+      };
+  @override
   Future<Map<String, dynamic>> getStatus() async =>
       {'state': 'disconnected', 'countries': _engineCountries};
   @override
