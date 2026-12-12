@@ -36,6 +36,15 @@ func validateCoreArchiveInventory(asset CoreAsset) error {
 			entryPointFound = true
 		}
 	}
+	for member := range seen {
+		parts := strings.Split(member,"/")
+		for i:=1;i<len(parts);i++ {
+			parent := strings.Join(parts[:i],"/")
+			if _,exists:=seen[parent]; exists {
+				return fmt.Errorf("archive file/directory path collision at %q",parent)
+			}
+		}
+	}
 	if !validArchiveMemberPath(asset.EntryPoint) || !strings.HasSuffix(strings.ToLower(asset.EntryPoint), ".exe") || !entryPointFound {
 		return fmt.Errorf("archive entry point is not in the signed file inventory")
 	}
