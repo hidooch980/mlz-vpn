@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -41,7 +42,29 @@ func validateActivePointer(pointer ActiveCorePointer) error {
 	return nil
 }
 
-func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate ActivationGate, health CoreHealthCheck) error {
+func ActivateVerifiedCore(root,component,version string,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,gate ActivationGate,health CoreHealthCheck) error {
+	if runtime.GOOS!="windows" { return fmt.Errorf("core activation is Windows-only") }
+	platform:="windows_amd64"
+	if runtime.GOARCH=="arm64" { platform="windows_arm64" }
+	asset,err:=verifiedCoreAssetFromManifest(manifest,publicKey,now,lastSequence,component,version,platform)
+	if err!=nil{return err}
+	return activateCoreFromVerifiedAsset(root,component,version,asset,gate,health)
+}
+
+func verifiedCoreAssetFromManifest(manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,component,version,platform string)(CoreAsset,error) {
+	if manifest==nil||manifest.Schema!=CoreManifestSchemaV2{return CoreAsset{},fmt.Errorf("activation and extraction require a signed v2 catalog")}
+	if !validCoreComponent(component)||!validVersionToken(version){return CoreAsset{},fmt.Errorf("invalid component or version")}
+	if platform!="windows_amd64"&&platform!="windows_arm64"{return CoreAsset{},fmt.Errorf("unsupported core platform")}
+	if now.IsZero(){now=time.Now().UTC()}
+	if err:=VerifyCoreManifest(publicKey,manifest,now,lastSequence);err!=nil{return CoreAsset{},err}
+	release,ok:=manifest.Components[component]
+	if !ok||release.Version!=version{return CoreAsset{},fmt.Errorf("requested core release is not present in the verified catalog")}
+	asset,ok:=release.Platforms[platform]
+	if !ok{return CoreAsset{},fmt.Errorf("verified catalog has no asset for %s",platform)}
+	return asset,nil
+}
+
+func activateCoreFromVerifiedAsset(root, component, version string, asset CoreAsset, gate ActivationGate, health CoreHealthCheck) error {
 	if gate == nil || health == nil { return fmt.Errorf("activation requires a disconnected-state gate and health check") }
 	if strings.TrimSpace(root)=="" || !validActivatableCoreComponent(component) || !validVersionToken(version) {
 		return fmt.Errorf("invalid activation root, component, or version")
