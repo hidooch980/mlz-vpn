@@ -111,7 +111,7 @@ func writeCoreSequence(path string, sequence int64) error {
 	if _, err := fmt.Fprintf(f, "%d\n", sequence); err != nil { f.Close(); return err }
 	if err := f.Sync(); err != nil { f.Close(); return err }
 	if err := f.Close(); err != nil { return err }
-	return os.Rename(tmp, path)
+	return atomicReplaceFile(tmp, path)
 }
 
  
