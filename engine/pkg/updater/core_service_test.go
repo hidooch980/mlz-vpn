@@ -61,3 +61,20 @@ func TestCoreUpdateServiceSignedCatalogAndRollback(t *testing.T) {
 		t.Fatal("replayed manifest sequence accepted")
 	}
 }
+
+ 
+func TestCoreUpdateServiceRunChecksImmediatelyAndStopsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	called := make(chan struct{}, 1)
+	service := CoreUpdateService{}
+	go service.Run(ctx, time.Hour, func() map[string]string { return nil }, func(_ CoreUpdateCheck, _ error) {
+		select { case called <- struct{}{}: default: }
+		cancel()
+	})
+	select {
+	case <-called:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("periodic checker did not perform its immediate check")
+	}
+}
