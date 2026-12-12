@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/cores"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/updater"
 )
 
 // SHA-256 digests of the bundled cores, embedded by the release workflow:
@@ -32,6 +33,11 @@ func newRunner(elevated bool, cacheDir string) (*cores.DesktopRunner, string) {
 	installDir, err := cores.InstallDir()
 	if err != nil {
 		log.Fatalf("cannot resolve install directory for elevated mode: %v", err)
+	}
+	for _, component := range []string{"sing-box","xray"} {
+		if err := updater.RecoverCoreActivation(installDir,component); err != nil {
+			log.Fatalf("cannot recover %s core activation before startup: %v",component,err)
+		}
 	}
 	if singBoxSHA256 == "" || xraySHA256 == "" {
 		log.Printf("warning: no embedded core digests (dev build); elevated mode only enforces the install-dir location")
