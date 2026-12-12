@@ -81,3 +81,21 @@ func TestArchiveInventoryRejectsTraversalAndCaseCollision(t *testing.T) {
 		if err := validateCoreArchiveInventory(asset); err == nil { t.Fatal("unsafe inventory accepted") }
 	}
 }
+
+func TestVerifyInstalledCoreReleaseUsesSignedHashes(t *testing.T) {
+	payload := []byte("verified installed core")
+	sum := sha256.Sum256(payload)
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root,"bin"),0o700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(root,"bin","core.exe"),payload,0o700); err != nil { t.Fatal(err) }
+	asset := CoreAsset{ArchiveFormat:"zip",EntryPoint:"bin/core.exe",Files:[]CoreArchiveFile{{Path:"bin/core.exe",Size:int64(len(payload)),SHA256:hex.EncodeToString(sum[:])}}}
+	installed, err := VerifyInstalledCoreRelease(root,"1.2.3",asset)
+	if err != nil { t.Fatal(err) }
+	if installed.Version != "1.2.3" || installed.EntryPointPath != filepath.Join(root,"bin","core.exe") {
+		t.Fatalf("unexpected installed inventory: %+v",installed)
+	}
+	if err := os.WriteFile(filepath.Join(root,"bin","core.exe"),[]byte("tampered"),0o700); err != nil { t.Fatal(err) }
+	if _, err := VerifyInstalledCoreRelease(root,"1.2.3",asset); err == nil {
+		t.Fatal("tampered installed binary accepted")
+	}
+}
