@@ -77,3 +77,15 @@ func TestSourceMustBeIdentifierNotFreeFormText(t *testing.T) {
 		t.Fatal("free-form source unexpectedly validated")
 	}
 }
+
+func TestBuildSnapshotMarksFutureObservationStale(t *testing.T) {
+	now := time.Now()
+	observation := validObservation(ObservationDNSState, StateUp, now)
+	observation.ObservedAt = now.Add(time.Minute)
+	observation.ExpiresAt = now.Add(2 * time.Minute)
+	snapshot := BuildSnapshot(now, []Observation{observation})
+	if got := snapshot.Evidence[ObservationDNSState].Quality; got != QualityStale {
+		t.Fatalf("future-dated DNS quality = %q, want %q", got, QualityStale)
+	}
+}
+
