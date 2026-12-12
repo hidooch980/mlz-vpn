@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os/exec"
 	"time"
 )
@@ -51,11 +52,18 @@ func (o WindowsNetworkObserver) Observe(ctx context.Context, now time.Time) ([]O
 	ttl := 30*time.Second
 	routeState := StateDown
 	if snapshot.RouteCount > 0 { routeState = StateUp }
-	// A configured resolver is not proof of DNS reachability; report UNKNOWN
-	// until an approved, privacy-preserving resolver health probe exists.
+	// Probe the system resolver with one fixed, non-user-specific hostname. This
+	// proves resolver reachability only; it does not prove that the query used
+	// the VPN tunnel or that the resolved destination is reachable.
+	dnsState := StateDown
+	dnsCtx, dnsCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer dnsCancel()
+	if answers, dnsErr := net.DefaultResolver.LookupHost(dnsCtx, "example.com"); dnsErr == nil && len(answers) > 0 {
+		dnsState = StateUp
+	}
 	observations := []Observation{
 		{Kind:ObservationRouteState,State:routeState,Source:windowsNetworkObserverID,ObservedAt:now,ExpiresAt:now.Add(ttl)},
-		{Kind:ObservationDNSState,State:StateUnknown,Source:windowsNetworkObserverID,ObservedAt:now,ExpiresAt:now.Add(ttl)},
+		{Kind:ObservationDNSState,State:dnsState,Source:windowsNetworkObserverID,ObservedAt:now,ExpiresAt:now.Add(ttl)},
 	}
 	if err := ValidateObserverBatch(windowsNetworkObserverID,now,observations); err != nil { return nil, err }
 	return observations,nil
