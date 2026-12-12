@@ -14,9 +14,9 @@ import (
 )
 
 // InstallDir returns the directory of the running executable with symlinks
-// resolved. For a per-machine Windows install this is under Program Files and
-// is writable only by administrators, so it is the only place an elevated
-// engine loads executables from.
+// resolved. The Windows installer targets Program Files and explicitly applies
+// restrictive ACLs to cores/ and active/. This function does not independently
+// verify those ACLs; deployments that bypass the installer must enforce them.
 func InstallDir() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
