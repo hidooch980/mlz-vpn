@@ -22,6 +22,7 @@ func ExtractVerifiedCoreArchive(archivePath, destDir string, asset CoreAsset) er
 	if strings.TrimSpace(archivePath) == "" || strings.TrimSpace(destDir) == "" {
 		return fmt.Errorf("archive path and destination are required")
 	}
+	if err := verifyArchiveFile(archivePath, asset); err != nil { return err }
 	if _, err := os.Lstat(destDir); err == nil {
 		return fmt.Errorf("extraction destination already exists")
 	} else if !os.IsNotExist(err) {
@@ -136,4 +137,22 @@ func archiveDirectoryExpected(dir string, expected map[string]CoreArchiveFile) b
 		}
 	}
 	return false
+}
+
+func verifyArchiveFile(archivePath string, asset CoreAsset) error {
+	info, err := os.Lstat(archivePath)
+	if err != nil { return err }
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() != asset.Size {
+		return fmt.Errorf("archive file type or size does not match signed metadata")
+	}
+	f, err := os.Open(archivePath)
+	if err != nil { return err }
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, asset.Size+1))
+	if err != nil { return err }
+	if n != asset.Size || !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), asset.SHA256) {
+		return fmt.Errorf("archive SHA-256 or size verification failed")
+	}
+	return nil
 }
