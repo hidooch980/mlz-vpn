@@ -30,7 +30,7 @@ func TestActivateVerifiedCoreRollsBackOnHealthFailure(t *testing.T) {
 	pointerPath:=filepath.Join(activeDir,"sing-box.active")
 	previous:=testActivePointer("0.9.0","previous")
 	if err:=writeActivePointer(pointerPath,previous);err!=nil{t.Fatal(err)}
-	gate:=func(fn func()error)error{return fn()}
+	gate:=func()(func(),error){return func(){},nil}
 	err:=activateCoreFromVerifiedAsset(root,"sing-box","1.0.0",asset,gate,func(InstalledCore)error{return os.ErrInvalid})
 	if err==nil{t.Fatal("failed health check accepted")}
 	got,ok,err:=readActivePointer(pointerPath)
