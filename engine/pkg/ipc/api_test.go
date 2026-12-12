@@ -223,3 +223,30 @@ func TestMiddlewareAppliesRouteTimeouts(t *testing.T) {
 		t.Fatalf("connect needs a long deadline, got %v", got)
 	}
 }
+
+func TestASIStatusEndpointIsReadOnlyAndFailsClosed(t *testing.T) {
+	s := newTestServer(t)
+	rec, out := call(t, s, http.MethodGet, "/v1/asi/status", "", true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %v", rec.Code, out)
+	}
+	if out["mode"] != "recommendation_only" || out["read_only"] != true {
+		t.Fatalf("unexpected ASI metadata: %v", out)
+	}
+	decision, ok := out["decision"].(map[string]any)
+	if !ok || decision["code"] != "DATA_UNTRUSTED" {
+		t.Fatalf("missing independent evidence must fail closed: %v", out["decision"])
+	}
+	if _, ok := out["evidence"].(map[string]any); !ok {
+		t.Fatalf("missing evidence snapshot: %v", out["evidence"])
+	}
+
+	rec, _ = call(t, s, http.MethodGet, "/v1/asi/status", "", false)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("ASI endpoint must require the session token, got %d", rec.Code)
+	}
+	rec, _ = call(t, s, http.MethodPost, "/v1/asi/status", "", true)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("ASI endpoint must be read-only GET, got %d", rec.Code)
+	}
+}
