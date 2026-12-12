@@ -2,7 +2,9 @@ package updater
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,8 +44,11 @@ func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate
 			return fmt.Errorf("active pointer directory is not protected real directory")
 		}
 		pointer := filepath.Join(activeDir,component+".active")
+		journalPath := filepath.Join(activeDir,component+".pending")
 		previous, hadPrevious, err := readActiveVersion(pointer)
 		if err != nil { return err }
+		journal := activationJournal{Previous:previous, Candidate:version, HadPrevious:hadPrevious}
+		if err := writeActivationJournal(journalPath,journal); err != nil { return err }
 		if err := writeActiveVersion(pointer,version); err != nil { return err }
 		if err := health(installed); err != nil {
 			if hadPrevious {
@@ -54,6 +59,13 @@ func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate
 				return fmt.Errorf("health check failed (%v) and pointer cleanup failed (%w)",err,removeErr)
 			}
 			return fmt.Errorf("candidate health check failed; previous version restored: %w",err)
+		}
+		journal.Committed = true
+		if err := writeActivationJournal(journalPath,journal); err != nil {
+			return fmt.Errorf("activation passed health check but commit journal could not be persisted: %w",err)
+		}
+		if err := os.Remove(journalPath); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("activation committed but journal cleanup failed: %w",err)
 		}
 		return nil
 	})
@@ -100,4 +112,55 @@ func validVersionToken(version string) bool {
 		if !(r>='a'&&r<='z') && !(r>='A'&&r<='Z') && !(r>='0'&&r<='9') && r!='.' && r!='-' && r!='+' && r!='_' { return false }
 	}
 	return version!="." && version!=".." 
+}
+
+type activationJournal struct {
+	Previous string
+	Candidate string
+	HadPrevious bool
+	Committed bool
+}
+
+func writeActivationJournal(path string,journal activationJournal) error {
+	raw,err:=json.Marshal(journal); if err!=nil{return err}
+	dir:=filepath.Dir(path)
+	f,err:=os.CreateTemp(dir,".activation-journal-*.tmp"); if err!=nil{return err}
+	tmp:=f.Name(); defer os.Remove(tmp)
+	if err:=f.Chmod(0o600);err!=nil{f.Close();return err}
+	if _,err:=f.Write(raw);err!=nil{f.Close();return err}
+	if err:=f.Sync();err!=nil{f.Close();return err}
+	if err:=f.Close();err!=nil{return err}
+	return atomicReplaceFile(tmp,path)
+}
+
+// RecoverCoreActivation must run before any core launcher consumes active
+// pointers. An uncommitted journal restores the previous pointer; a committed
+// journal preserves the candidate. It is idempotent and process-serialized.
+func RecoverCoreActivation(root,component string) error {
+	if !validCoreComponent(component){return fmt.Errorf("invalid core component")}
+	lock,err:=AcquireCoreUpdateLock(context.Background(),filepath.Join(root,".activation.lock"))
+	if err!=nil{return err}
+	defer lock.Close()
+	activeDir:=filepath.Join(root,"active")
+	journalPath:=filepath.Join(activeDir,component+".pending")
+	info,err:=os.Lstat(journalPath)
+	if os.IsNotExist(err){return nil}
+	if err!=nil{return err}
+	if !info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0||info.Size()>1024{return fmt.Errorf("activation journal is not a small regular file")}
+	f,err:=os.Open(journalPath);if err!=nil{return err}
+	raw,readErr:=io.ReadAll(io.LimitReader(f,1025));closeErr:=f.Close()
+	if readErr!=nil{return readErr};if closeErr!=nil{return closeErr}
+	if len(raw)>1024{return fmt.Errorf("activation journal exceeds size limit")}
+	var journal activationJournal
+	if err:=json.Unmarshal(raw,&journal);err!=nil{return fmt.Errorf("activation journal is corrupt: %w",err)}
+	if !validVersionToken(journal.Candidate)||(journal.HadPrevious&&!validVersionToken(journal.Previous)){return fmt.Errorf("activation journal contains invalid version tokens")}
+	pointer:=filepath.Join(activeDir,component+".active")
+	if journal.Committed {
+		if err:=writeActiveVersion(pointer,journal.Candidate);err!=nil{return err}
+	} else if journal.HadPrevious {
+		if err:=writeActiveVersion(pointer,journal.Previous);err!=nil{return err}
+	} else {
+		if err:=os.Remove(pointer);err!=nil&&!os.IsNotExist(err){return err}
+	}
+	return os.Remove(journalPath)
 }
