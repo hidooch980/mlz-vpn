@@ -12,7 +12,11 @@ import (
 	"time"
 )
 
+// ActivationGate must acquire the controller's exclusive state lock, verify
+// the VPN is disconnected, and return a release function held through activation.
 type ActivationGate func() (release func(), err error)
+
+// CoreHealthCheck must verify the candidate entry point without taking tunnel ownership.
 type CoreHealthCheck func(installed InstalledCore) error
 
 type ActiveCorePointer struct {
