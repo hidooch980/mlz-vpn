@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/asi"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/diagnostics"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/orchestrator"
@@ -331,6 +332,46 @@ func GetStatusJSON() (out string) {
 		return `{"state":"disconnected"}`
 	}
 	b, _ := json.Marshal(o.Snapshot())
+	return string(b)
+}
+
+// GetASIStatusJSON returns the current read-only ASI evidence snapshot and
+// recommendation. It never starts probes, changes network settings, or
+// controls the VPN. Missing independent DNS/route/transport evidence remains
+// DATA_UNTRUSTED by design.
+func GetASIStatusJSON() (out string) {
+	defer recoverJSON("GetASIStatusJSON", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+
+	state := model.StateDisconnected
+	var core model.CoreKind
+	latencyMS := -1
+	if o != nil {
+		snapshot := o.Snapshot()
+		state = snapshot.State
+		core = snapshot.ActiveCore
+		latencyMS = snapshot.Stats.RealDelayMS
+	}
+	now := time.Now()
+	evidence := asi.CaptureRuntimeSnapshot(now, state, core, latencyMS, time.Minute)
+	decision := asi.EvaluateEvidence(evidence)
+	response := struct {
+		Mode     string       `json:"mode"`
+		ReadOnly bool         `json:"read_only"`
+		Evidence asi.Snapshot `json:"evidence"`
+		Decision asi.Decision `json:"decision"`
+	}{
+		Mode: "recommendation_only",
+		ReadOnly: true,
+		Evidence: evidence,
+		Decision: decision,
+	}
+	b, err := json.Marshal(response)
+	if err != nil {
+		return errorJSON("asi_status_encode_failed", "ساخت وضعیت ASI ناموفق بود.")
+	}
 	return string(b)
 }
 
