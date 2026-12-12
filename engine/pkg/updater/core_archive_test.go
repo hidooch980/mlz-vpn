@@ -104,3 +104,13 @@ func TestVerifyInstalledCoreReleaseUsesSignedHashes(t *testing.T) {
 		t.Fatal("tampered installed binary accepted")
 	}
 }
+
+func TestVerifyInstalledCoreReleaseRejectsUnexpectedFiles(t *testing.T) {
+	payload:=[]byte("expected")
+	sum:=sha256.Sum256(payload)
+	root:=t.TempDir()
+	if err:=os.WriteFile(filepath.Join(root,"core.exe"),payload,0o700);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(root,"unexpected.dll"),[]byte("extra"),0o600);err!=nil{t.Fatal(err)}
+	asset:=CoreAsset{ArchiveFormat:"zip",EntryPoint:"core.exe",Files:[]CoreArchiveFile{{Path:"core.exe",Size:int64(len(payload)),SHA256:hex.EncodeToString(sum[:])}}}
+	if _,err:=VerifyInstalledCoreRelease(root,"1.0.0",asset);err==nil{t.Fatal("unexpected installed file accepted")}
+}
