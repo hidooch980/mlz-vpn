@@ -129,7 +129,7 @@ func BuildSnapshot(now time.Time, observations []Observation) Snapshot {
 		quality := QualityValid
 		if conflicts[kind] {
 			quality = QualityConflicted
-		} else if !now.Before(observation.ExpiresAt) {
+		} else if now.Before(observation.ObservedAt) || !now.Before(observation.ExpiresAt) {
 			quality = QualityStale
 		}
 		out.Evidence[kind] = Evidence{Observation: observation, Quality: quality}
