@@ -1,0 +1,66 @@
+package updater
+
+import (
+	"fmt"
+	"path"
+	"strings"
+)
+
+func validateCoreArchiveInventory(asset CoreAsset) error {
+	if asset.ArchiveFormat != "zip" {
+		return fmt.Errorf("only explicitly declared zip archives are supported")
+	}
+	if len(asset.Files) == 0 || len(asset.Files) > MaxCoreArchiveFiles {
+		return fmt.Errorf("archive file inventory count is invalid")
+	}
+	seen := make(map[string]struct{}, len(asset.Files))
+	var total int64
+	entryPointFound := false
+	for _, file := range asset.Files {
+		if !validArchiveMemberPath(file.Path) {
+			return fmt.Errorf("unsafe archive member path %q", file.Path)
+		}
+		folded := strings.ToLower(file.Path)
+		if _, ok := seen[folded]; ok {
+			return fmt.Errorf("duplicate or case-colliding archive member %q", file.Path)
+		}
+		seen[folded] = struct{}{}
+		if file.Size <= 0 || file.Size > MaxCoreExpandedBytes || !validSHA256Hex(file.SHA256) {
+			return fmt.Errorf("invalid size or digest for archive member %q", file.Path)
+		}
+		if total > MaxCoreExpandedBytes-file.Size {
+			return fmt.Errorf("expanded archive size exceeds limit")
+		}
+		total += file.Size
+		if file.Path == asset.EntryPoint {
+			entryPointFound = true
+		}
+	}
+	if !validArchiveMemberPath(asset.EntryPoint) || !entryPointFound {
+		return fmt.Errorf("archive entry point is not in the signed file inventory")
+	}
+	return nil
+}
+
+// validArchiveMemberPath accepts only normalized relative slash-separated paths.
+// It deliberately rejects Windows drive/UNC syntax and alternate separators.
+func validArchiveMemberPath(name string) bool {
+	if name == "" || len(name) > 240 || strings.ContainsAny(name, `\\:`) || strings.HasPrefix(name, "/") {
+		return false
+	}
+	if path.Clean(name) != name || name == "." || strings.HasPrefix(name, "../") {
+		return false
+	}
+	for _, part := range strings.Split(name, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+		for _, r := range part {
+			if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') &&
+				!(r >= '0' && r <= '9') && r != '.' && r != '_' && r != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
