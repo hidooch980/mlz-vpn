@@ -215,75 +215,13 @@ func (m *Manager) ResolveBinaryPath(kind model.CoreKind) (string, error) {
 }
 
 // EnsureBinaryDownloaded downloads a Tier 2/3 binary on desktop if missing and verifies SHA-256.
+// EnsureBinaryDownloaded is intentionally disabled. A caller-supplied URL and
+// digest do not establish publisher authenticity: this legacy path bypasses
+// the signed, monotonic core catalog and must never install executable code.
+// Use updater.DownloadVerifiedCoreAsset only after VerifyCoreManifest succeeds;
+// activation remains a separate, not-yet-enabled operation.
 func (m *Manager) EnsureBinaryDownloaded(ctx context.Context, kind model.CoreKind, downloadURL, expectedSHA256 string) (string, error) {
-	if runtime.GOOS == "android" {
-		return m.ResolveBinaryPath(kind)
-	}
-	if existing, err := m.ResolveBinaryPath(kind); err == nil {
-		return existing, nil
-	}
-	if m.isElevated {
-		// An elevated engine must not fetch and later execute binaries; ship
-		// them in the per-machine install instead.
-		return "", fmt.Errorf("on-demand sidecar download for %s is disabled in elevated mode", kind)
-	}
-	desc, ok := m.catalog[kind]
-	if !ok {
-		return "", fmt.Errorf("unknown sidecar: %s", kind)
-	}
-	if downloadURL == "" || expectedSHA256 == "" {
-		return "", errors.New("missing download URL or SHA-256 digest for on-demand sidecar")
-	}
-
-	targetDir := m.sidecarDir
-	if err := os.MkdirAll(targetDir, 0o755); err != nil {
-		return "", err
-	}
-	name := desc.BinaryBase
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	finalPath := filepath.Join(targetDir, name)
-	tmpPath := finalPath + ".tmp"
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := m.httpClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download failed with HTTP %d", resp.StatusCode)
-	}
-
-	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
-	if err != nil {
-		return "", err
-	}
-	h := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(f, h), resp.Body); err != nil {
-		f.Close()
-		_ = os.Remove(tmpPath)
-		return "", err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return "", err
-	}
-
-	actualHash := hex.EncodeToString(h.Sum(nil))
-	if actualHash != expectedSHA256 {
-		_ = os.Remove(tmpPath)
-		return "", fmt.Errorf("SHA-256 mismatch for %s: got %s want %s", kind, actualHash, expectedSHA256)
-	}
-	if err := os.Rename(tmpPath, finalPath); err != nil {
-		_ = os.Remove(tmpPath)
-		return "", err
-	}
-	return finalPath, nil
+	return "", fmt.Errorf("direct sidecar downloads are disabled; use the signed core update catalog")
 }
 
 // StopAll cleanly shuts down all active sidecar subprocesses/instances.
