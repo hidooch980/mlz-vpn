@@ -18,7 +18,7 @@ type CoreUpdateCandidate struct {
 // Call VerifyCoreManifest successfully before using this planner. Components
 // without a known installed version are deliberately skipped (no blind bootstrap).
 func PlanCoreUpdates(m *CoreManifest, platform string, installedVersions map[string]string) ([]CoreUpdateCandidate, error) {
-	if m == nil || m.Schema != CoreManifestSchema {
+	if m == nil || (m.Schema != CoreManifestSchema && m.Schema != CoreManifestSchemaV2) {
 		return nil, fmt.Errorf("unsupported core update manifest")
 	}
 	switch platform {
