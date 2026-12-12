@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -102,14 +103,17 @@ func TestElevatedRunnerUsesActiveVersionAndNeverFallsBack(t *testing.T) {
 	install:=t.TempDir()
 	active:=filepath.Join(install,"active")
 	if err:=os.MkdirAll(active,0o700);err!=nil{t.Fatal(err)}
-	if err:=os.WriteFile(filepath.Join(active,"sing-box.active"),[]byte("2.0.0\n"),0o600);err!=nil{t.Fatal(err)}
-	versionDir:=filepath.Join(install,"cores","sing-box","2.0.0")
-	path,digest:=writeFakeCore(t,versionDir,"sing-box","active-version")
+	pointer:=updater.ActiveCorePointer{Version:"2.0.0",EntryPoint:"sing-box.exe"}
+	activeCorePath,digest:=writeFakeCore(t,filepath.Join(install,"cores","sing-box","2.0.0"),"sing-box","active-version")
+	pointer.SHA256=digest
+	pointerJSON,err:=json.Marshal(pointer);if err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(active,"sing-box.active"),pointerJSON,0o600);err!=nil{t.Fatal(err)}
+	path:=activeCorePath
 	writeFakeCore(t,filepath.Join(install,"cores"),"sing-box","legacy-version")
 	r:=NewElevatedDesktopRunner(install,t.TempDir(),map[string]string{"sing-box":digest})
 	got,err:=r.resolveCoreBinary("sing-box")
 	if err!=nil||got!=path{t.Fatalf("active version not selected: got=%q want=%q err=%v",got,path,err)}
-	if err:=os.WriteFile(filepath.Join(active,"sing-box.active"),[]byte("../escape\n"),0o600);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(active,"sing-box.active"),[]byte("{\"version\":\"../escape\",\"entry_point\":\"sing-box.exe\",\"sha256\":\""+strings.Repeat("0",64)+"\"}"),0o600);err!=nil{t.Fatal(err)}
 	if _,err:=r.resolveCoreBinary("sing-box");err==nil{t.Fatal("malformed active pointer fell back to legacy core")}
 }
 
