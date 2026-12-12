@@ -119,6 +119,7 @@ func coreManifestFingerprint(manifest *CoreManifest)(string,error) {
 }
 
 func (s CoreUpdateService) validateAcceptedCheck(check CoreUpdateCheck) error {
+	if strings.TrimSpace(s.SequencePath)==""||strings.TrimSpace(s.PublicKeyBase64)==""{return fmt.Errorf("core update trust configuration is incomplete")}
 	if check.manifest==nil||check.Sequence<=0||check.fingerprint==""||check.manifest.Sequence!=check.Sequence {
 		return fmt.Errorf("update check does not contain a verified catalog")
 	}
@@ -148,6 +149,7 @@ func (s CoreUpdateService) candidateFromCheck(check CoreUpdateCheck,component,ve
 // accepted signed catalog. Revalidation prevents stale checks and catalog swaps.
 func (s CoreUpdateService) DownloadCandidate(ctx context.Context,check CoreUpdateCheck,component,version,destPath string,localProxyPort int) error {
 	if ctx==nil{return fmt.Errorf("download context is nil")}
+	if strings.TrimSpace(s.SequencePath)==""{return fmt.Errorf("sequence state path is empty")}
 	lock,err:=AcquireCoreUpdateLock(ctx,s.SequencePath+".lock");if err!=nil{return err};defer lock.Close()
 	candidate,err:=s.candidateFromCheck(check,component,version);if err!=nil{return err}
 	return DownloadVerifiedCoreAsset(ctx,check.manifest,s.PublicKeyBase64,time.Now().UTC(),check.previousSequence,component,version,candidate.Platform,destPath,localProxyPort)
@@ -156,6 +158,7 @@ func (s CoreUpdateService) DownloadCandidate(ctx context.Context,check CoreUpdat
 // ExtractCandidate extracts only the exact signed v2 inventory for a candidate
 // that remains the currently accepted catalog.
 func (s CoreUpdateService) ExtractCandidate(check CoreUpdateCheck,component,version,archivePath,destDir string) error {
+	if strings.TrimSpace(s.SequencePath)==""{return fmt.Errorf("sequence state path is empty")}
 	lockCtx,cancel:=context.WithTimeout(context.Background(),30*time.Second);defer cancel()
 	lock,err:=AcquireCoreUpdateLock(lockCtx,s.SequencePath+".lock");if err!=nil{return err};defer lock.Close()
 	candidate,err:=s.candidateFromCheck(check,component,version);if err!=nil{return err}
@@ -165,6 +168,7 @@ func (s CoreUpdateService) ExtractCandidate(check CoreUpdateCheck,component,vers
 // ActivateCandidate switches only a previously checked and extracted sing-box
 // or xray candidate. The gate and health check remain mandatory caller inputs.
 func (s CoreUpdateService) ActivateCandidate(root string,check CoreUpdateCheck,component,version string,gate ActivationGate,health CoreHealthCheck) error {
+	if strings.TrimSpace(s.SequencePath)==""{return fmt.Errorf("sequence state path is empty")}
 	lockCtx,cancel:=context.WithTimeout(context.Background(),30*time.Second);defer cancel()
 	lock,err:=AcquireCoreUpdateLock(lockCtx,s.SequencePath+".lock");if err!=nil{return err};defer lock.Close()
 	if _,err:=s.candidateFromCheck(check,component,version);err!=nil{return err}
