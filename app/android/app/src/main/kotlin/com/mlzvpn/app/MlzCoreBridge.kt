@@ -139,8 +139,11 @@ object MlzCoreBridge {
             val dnsByInterface = HashMap<String, MutableList<String>>()
             val typeByInterface = HashMap<String, Int>()
             val meteredByInterface = HashMap<String, Boolean>()
+            // Only ConnectivityManager.activeNetwork is authoritative for the
+            // app's current default network. Scoring Wi-Fi/validation can select
+            // a non-default interface and must not be used as a route assertion.
+            val activeNetwork = cm.activeNetwork
             var defaultName: String? = null
-            var bestScore = -1
             for (network in cm.allNetworks) {
                 val caps = cm.getNetworkCapabilities(network) ?: continue
                 if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
@@ -148,12 +151,7 @@ object MlzCoreBridge {
                 val link = cm.getLinkProperties(network) ?: continue
                 val name = link.interfaceName ?: continue
                 if (name.startsWith("tun") || name.startsWith("ipsec")) continue
-                var score = 1
-                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) score += 4
-                if (network == cm.activeNetwork) score += 2
-                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) score += 3
-                if (score > bestScore) {
-                    bestScore = score
+                if (network == activeNetwork) {
                     defaultName = name
                 }
                 val dns = dnsByInterface.getOrPut(name) { mutableListOf() }
@@ -182,7 +180,8 @@ object MlzCoreBridge {
                         addresses.put("$host/${ia.networkPrefixLength}")
                     }
                     if (addresses.length() == 0) continue
-                    if (defaultName == null) defaultName = name
+                    // Do not guess the default interface from enumeration order.
+                    // An empty default is safer than publishing false route evidence.
                     if (name == defaultName) defaultIndex = nif.index
                     var flags = 1 or 32
                     if (nif.isPointToPoint) flags = flags or 8
