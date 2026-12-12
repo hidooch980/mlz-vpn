@@ -48,6 +48,7 @@ func CanonicalCoreManifestBytes(m *CoreManifest) ([]byte, error) {
 
 // VerifyCoreManifest authenticates the catalog and rejects stale, future,
 // rolled-back, oversized, or untrusted download entries. It never installs.
+// Only Windows sidecars are eligible: Android cores are bundled into the signed app/AAR.
 func VerifyCoreManifest(publicKeyBase64 string, m *CoreManifest, now time.Time, lastSequence int64) error {
 	if m == nil || m.Schema != CoreManifestSchema {
 		return fmt.Errorf("unsupported core update manifest schema")
@@ -92,7 +93,7 @@ func VerifyCoreManifest(publicKeyBase64 string, m *CoreManifest, now time.Time, 
 		}
 		for platform, asset := range release.Platforms {
 			switch platform {
-			case "windows_amd64", "windows_arm64", "android_arm64", "android_armv7", "android_x86_64":
+			case "windows_amd64", "windows_arm64":
 			default:
 				return fmt.Errorf("unsupported core platform %q", platform)
 			}
