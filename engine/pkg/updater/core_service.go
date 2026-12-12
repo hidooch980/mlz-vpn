@@ -152,7 +152,7 @@ func (s CoreUpdateService) DownloadCandidate(ctx context.Context,check CoreUpdat
 	if strings.TrimSpace(s.SequencePath)==""{return fmt.Errorf("sequence state path is empty")}
 	lock,err:=AcquireCoreUpdateLock(ctx,s.SequencePath+".lock");if err!=nil{return err};defer lock.Close()
 	candidate,err:=s.candidateFromCheck(check,component,version);if err!=nil{return err}
-	return DownloadVerifiedCoreAsset(ctx,check.manifest,s.PublicKeyBase64,time.Now().UTC(),check.previousSequence,component,version,candidate.Platform,destPath,localProxyPort)
+	return downloadCoreAssetFromManifest(ctx,check.manifest,s.PublicKeyBase64,time.Now().UTC(),check.previousSequence,component,version,candidate.Platform,destPath,localProxyPort)
 }
 
 // ExtractCandidate extracts only the exact signed v2 inventory for a candidate
@@ -162,7 +162,7 @@ func (s CoreUpdateService) ExtractCandidate(check CoreUpdateCheck,component,vers
 	lockCtx,cancel:=context.WithTimeout(context.Background(),30*time.Second);defer cancel()
 	lock,err:=AcquireCoreUpdateLock(lockCtx,s.SequencePath+".lock");if err!=nil{return err};defer lock.Close()
 	candidate,err:=s.candidateFromCheck(check,component,version);if err!=nil{return err}
-	return ExtractVerifiedCoreArchive(archivePath,destDir,check.manifest,s.PublicKeyBase64,time.Now().UTC(),check.previousSequence,component,version,candidate.Platform)
+	return extractCoreArchiveFromManifest(archivePath,destDir,check.manifest,s.PublicKeyBase64,time.Now().UTC(),check.previousSequence,component,version,candidate.Platform)
 }
 
 // ActivateCandidate switches only a previously checked and extracted sing-box
@@ -172,7 +172,7 @@ func (s CoreUpdateService) ActivateCandidate(root string,check CoreUpdateCheck,c
 	lockCtx,cancel:=context.WithTimeout(context.Background(),30*time.Second);defer cancel()
 	lock,err:=AcquireCoreUpdateLock(lockCtx,s.SequencePath+".lock");if err!=nil{return err};defer lock.Close()
 	if _,err:=s.candidateFromCheck(check,component,version);err!=nil{return err}
-	return ActivateVerifiedCore(root,component,version,check.manifest,s.PublicKeyBase64,time.Now().UTC(),check.previousSequence,gate,health)
+	return activateCoreFromManifest(root,component,version,check.manifest,s.PublicKeyBase64,time.Now().UTC(),check.previousSequence,gate,health)
 }
 
 func readCoreSequenceState(path string)(coreSequenceState,error) {
