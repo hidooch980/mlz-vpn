@@ -24,9 +24,9 @@ const (
 type ObservationState string
 
 const (
-	StateUp      ObservationState = "up"
-	StateDown    ObservationState = "down"
-	StateUnknown ObservationState = "unknown"
+	StateUp       ObservationState = "up"
+	StateDown     ObservationState = "down"
+	StateUnknown  ObservationState = "unknown"
 	StateMeasured ObservationState = "measured"
 )
 
@@ -45,7 +45,7 @@ const (
 type Observation struct {
 	Kind       ObservationKind  `json:"kind"`
 	State      ObservationState `json:"state"`
-	Value      int64             `json:"value,omitempty"`
+	Value      int64            `json:"value,omitempty"`
 	HasValue   bool              `json:"has_value,omitempty"`
 	Source     string            `json:"source"`
 	ObservedAt time.Time         `json:"observed_at"`
@@ -60,7 +60,7 @@ type Evidence struct {
 
 // Snapshot is a deterministic view of the latest evidence for each known kind.
 type Snapshot struct {
-	GeneratedAt time.Time             `json:"generated_at"`
+	GeneratedAt time.Time                     `json:"generated_at"`
 	Evidence    map[ObservationKind]Evidence `json:"evidence"`
 }
 
