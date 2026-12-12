@@ -19,6 +19,8 @@ func TestCoreSequencePersistence(t *testing.T) {
 	if n, err := readCoreSequence(path); err != nil || n != 0 { t.Fatalf("initial sequence: %d %v", n, err) }
 	if err := writeCoreSequence(path, 9); err != nil { t.Fatal(err) }
 	if n, err := readCoreSequence(path); err != nil || n != 9 { t.Fatalf("persisted sequence: %d %v", n, err) }
+	if err := writeCoreSequence(path, 8); err == nil { t.Fatal("sequence rollback was accepted") }
+	if err := writeCoreSequence(path, 10); err != nil { t.Fatalf("monotonic sequence advance failed: %v", err) }
 	if err := os.WriteFile(path, []byte("not-a-number"), 0o600); err != nil { t.Fatal(err) }
 	if _, err := readCoreSequence(path); err == nil { t.Fatal("corrupt sequence state accepted") }
 }
