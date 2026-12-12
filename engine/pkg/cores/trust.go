@@ -64,16 +64,17 @@ func (r *DesktopRunner) resolveTrustedCoreBinary(base string) (string, error) {
 	if err != nil { return "", fmt.Errorf("refusing unsafe active core pointer: %w",err) }
 	candidates := make([]string,0,3)
 	if hasActive {
-		if filepath.Clean(filepath.FromSlash(active.EntryPoint)) != filepath.Clean(filepath.FromSlash(active.EntryPoint)) { return "",fmt.Errorf("invalid active entry point") }
 		candidates = append(candidates,filepath.Join(r.installDir,"cores",base,active.Version,filepath.FromSlash(active.EntryPoint)))
 	} else { candidates = append(candidates,filepath.Join(r.installDir,"cores",name),filepath.Join(r.installDir,name)) }
 	for _, p := range candidates {
 		info, statErr := os.Lstat(p)
 		if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { continue }
-		if want := r.expectedSHA256[base]; want != "" { if err := verifyFileSHA256(p,want); err != nil { return "",fmt.Errorf("refusing to launch %s elevated: %w",p,err) } }
+		want := r.expectedSHA256[base]
+		if hasActive { want = strings.ToLower(active.SHA256) }
+		if want != "" { if err := verifyFileSHA256(p,want); err != nil { return "",fmt.Errorf("refusing to launch %s elevated: %w",p,err) } }
 		return p,nil
 	}
-	if hasActive { return "",fmt.Errorf("active %s core version %q is missing or not a regular file; refusing legacy fallback",base,version) }
+	if hasActive { return "",fmt.Errorf("active %s core version %q is missing or not a regular file; refusing legacy fallback",base,active.Version) }
 	return "",fmt.Errorf("core binary %q not found in install dir %s (elevated mode never uses PATH or per-user directories)",name,r.installDir)
 }
 
