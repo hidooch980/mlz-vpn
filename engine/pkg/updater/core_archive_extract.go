@@ -16,7 +16,7 @@ import (
 // a fresh staging directory. It never activates or executes extracted files.
 // The destination parent must be private to the updater (not user-writable by
 // untrusted principals); callers must choose a unique versioned destination.
-func ExtractVerifiedCoreArchive(archivePath,destDir string,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,component,version,platform string) error {
+func extractCoreArchiveFromManifest(archivePath,destDir string,manifest *CoreManifest,publicKey string,now time.Time,lastSequence int64,component,version,platform string) error {
 	expectedPlatform,err:=currentWindowsCorePlatform()
 	if err!=nil{return err}
 	if platform!=expectedPlatform{return fmt.Errorf("archive platform %q does not match this device %q",platform,expectedPlatform)}
