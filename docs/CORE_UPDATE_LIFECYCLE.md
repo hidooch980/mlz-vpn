@@ -9,7 +9,7 @@
 
 1. Obtain the catalog only from a configured trusted endpoint. Do not invent a release URL or embed a development signing key.
 2. Verify Ed25519 signature, schema, sequence, issue/expiry window, component allowlist, platform, HTTPS host allowlist, SHA-256 and exact byte size.
-3. Persist the highest accepted catalog sequence in protected local storage before accepting a later catalog. The current verifier accepts the caller's last sequence; persistence and the caller are not yet wired.
+3. Persist the highest accepted catalog sequence in protected local storage before accepting a later catalog. `CoreUpdateService.Check` does this under an OS-backed lock; the production application still does not configure or start the service.
 4. Compare the signed release version to a known installed version. Unknown baselines are skipped; equal versions and downgrades are not candidates.
 5. Download only to a version-specific staging path. Verify exact size and digest before considering the file staged. Publication must not overwrite an existing destination; callers must use unique versioned paths.
 6. Never extract or activate while the VPN is connected. Activation must be a separate transaction with a retained previous binary, health check, and rollback.
@@ -25,7 +25,7 @@
 
 ## Not yet operational
 
-The periodic checker and sequence-file persistence are implemented as reusable source APIs, but are not yet wired into application startup. A production catalog URL/public key and trusted installed-core inventory are not configured. Windows service/sidecar activation, health-check, rollback, and settings/dashboard integration remain outstanding. The sequence file must be placed in an application data directory whose Windows ACL is restricted to the current user; the generic updater helper does not establish that ACL itself. No binary is installed or replaced by these APIs. Physical Windows validation is required before enabling activation. Android updates remain app-package updates.
+The periodic checker and sequence-file persistence are implemented as reusable source APIs, but the application does not yet configure or start the checker. A production catalog URL/public key and trusted installed-core inventory are not configured. Windows service/sidecar activation, health-check, rollback, and settings/dashboard integration remain outstanding. The sequence file must be placed in an application data directory whose Windows ACL is restricted to the current user; the generic updater helper does not establish that ACL itself. No binary is installed or replaced by these APIs. Physical Windows validation is required before enabling activation. Android updates remain app-package updates.
 ## Sequence-state concurrency boundary
 
 The updater service now acquires an OS-backed exclusive lock file beside the sequence file before fetching, validating, planning, and persisting a catalog. Windows uses LockFileEx; non-Windows test/CI builds use advisory flock. Sequence replacement uses the platform atomic-replace helper so updates work when the sequence file already exists on Windows. The lock is cancellable and must live in the same ACL-restricted application data directory as the sequence file. Direct calls to lower-level sequence helpers remain process-local and are not an alternative public updater entry point. Keep the sequence file in an application data directory with a restrictive Windows DACL; POSIX-style mode bits alone do not establish that DACL. A future installer must preserve this boundary and fail closed if it cannot establish protected storage.
@@ -34,7 +34,7 @@ The updater service now acquires an OS-backed exclusive lock file beside the seq
 
 Archive extraction is implemented only for signed v2 ZIP assets. V1 remains verification-only and must never be extracted. Do not infer ZIP/TAR from a filename or content-type header and do not extract arbitrary archive contents.
 
-Before adding extraction, extend the signed catalog schema (with a versioned compatibility plan) to declare an explicit format and a per-component allowlist of exact relative member paths, file types, and bounded sizes. The extractor must reject absolute and parent-traversal paths, alternate path separators, duplicate/case-fold-colliding names, symlinks, hardlinks, reparse points, device nodes, unexpected members, excessive member counts, oversized expanded data, and decompression bombs. Extract only into a fresh version-specific directory beneath a verified protected install root. Never follow pre-existing junctions or symlinks. Verify all expected files before a separate activation transaction. Until these requirements and Windows-specific tests exist, staged archives remain inert data and are never extracted or executed.
+The signed v2 schema declares an explicit ZIP format, exact relative file paths, file sizes and SHA-256 digests, plus the executable entry point. The extractor rejects absolute and parent-traversal paths, alternate path separators, duplicate/case-fold-colliding names, symlinks, device nodes, unexpected members, excessive member counts, oversized expanded data and decompression bombs. It requires an existing real destination parent, rejects symlink/reparse traversal, verifies all expected files, then publishes the complete directory with one no-replace rename. Extracted files remain inert until the separate activation transaction.
 
 
 ## Version 2 signed archive contract
@@ -94,7 +94,7 @@ V2 is required before extraction. No production catalog is currently configured.
 
 This is not yet a production installer:
 - the elevated Windows launcher resolves sing-box and xray through the validated active-version pointer and refuses legacy fallback when a pointer exists; Android uses bundled app/AAR cores and does not use this pointer;
-- `RecoverCoreActivation` and a durable pending/committed activation journal are implemented and tested, but recovery is not yet invoked during application startup;
+- `RecoverCoreActivation` and a durable pending/committed activation journal are implemented and tested; elevated Windows startup invokes recovery for sing-box and xray before constructing the runner;
 - `cores.NewCoreHealthCheck` now provides a bounded, isolated `version`-command health check for sing-box and xray, but the update service does not yet invoke activation automatically; a concrete verified catalog and disconnected-state gate are still required;
 - protected-root ACL verification and physical Windows device testing remain mandatory.
 Do not enable this helper from application startup until these integrations and crash-recovery tests are complete.
