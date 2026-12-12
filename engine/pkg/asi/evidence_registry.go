@@ -9,8 +9,8 @@ import (
 const maxEvidenceSourcesPerKind = 64
 
 var (
-	ErrNilEvidenceRegistry       = errors.New("evidence registry is nil")
-	ErrEvidenceSourceLimit       = errors.New("evidence registry source limit reached")
+	ErrNilEvidenceRegistry        = errors.New("evidence registry is nil")
+	ErrEvidenceSourceLimit        = errors.New("evidence registry source limit reached")
 	ErrObservationOlderThanLatest = errors.New("observation is older than the latest value from this source")
 )
 
