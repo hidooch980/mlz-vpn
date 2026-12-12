@@ -17,6 +17,7 @@ type CoreUpdateLock struct {
 // The containing directory must be ACL-restricted to the application user/admin.
 func AcquireCoreUpdateLock(ctx context.Context, lockPath string) (*CoreUpdateLock, error) {
 	if lockPath == "" { return nil, fmt.Errorf("core update lock path is empty") }
+	if err := ctx.Err(); err != nil { return nil, err }
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil { return nil, err }
 	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil { return nil, err }
