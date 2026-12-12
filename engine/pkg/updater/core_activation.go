@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,7 +29,7 @@ func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate
 		return fmt.Errorf("invalid core component or version")
 	}
 	return gate(func() error {
-		lock, err := AcquireCoreUpdateLock(contextBackground(), filepath.Join(root, ".activation.lock"))
+		lock, err := AcquireCoreUpdateLock(context.Background(), filepath.Join(root, ".activation.lock"))
 		if err != nil { return fmt.Errorf("acquire activation lock: %w", err) }
 		defer lock.Close()
 		coreRoot := filepath.Join(root, "cores", component, version)
