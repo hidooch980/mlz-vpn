@@ -95,3 +95,10 @@ func TestDecodeCoreManifestRejectsDuplicateJSONKeys(t *testing.T) {
 		t.Fatal("duplicate JSON object key accepted")
 	}
 }
+
+func TestDecodeCoreManifestRejectsCaseFoldedKeys(t *testing.T) {
+	raw := []byte(`{"schema":"mlz.core-updates.v1","Schema":"mlz.core-updates.v1"}`)
+	if _, err := DecodeCoreManifest(raw); err == nil {
+		t.Fatal("case-folded duplicate JSON keys accepted")
+	}
+}
