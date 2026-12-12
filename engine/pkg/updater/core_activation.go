@@ -65,6 +65,7 @@ func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate
 		journalPath:=filepath.Join(activeDir,component+".pending")
 		if _,err:=os.Lstat(journalPath);err==nil{return fmt.Errorf("unrecovered activation journal exists; recover before starting another activation")} else if !os.IsNotExist(err){return err}
 		previous,hadPrevious,err:=readActivePointer(pointerPath);if err!=nil{return err}
+		if hadPrevious { if err:=validateActivePointerForComponent(component,previous);err!=nil{return err} }
 		journal:=activationJournal{Previous:previous,Candidate:candidate,HadPrevious:hadPrevious}
 		if err:=writeActivationJournal(journalPath,journal);err!=nil{return err}
 		if err:=writeActivePointer(pointerPath,candidate);err!=nil{return err}
@@ -114,7 +115,7 @@ func readActivePointer(path string)(ActiveCorePointer,bool,error){
 	if err:=decoder.Decode(&pointer);err!=nil{return ActiveCorePointer{},false,fmt.Errorf("active pointer is malformed: %w",err)}
 	var trailing any
 	if err:=decoder.Decode(&trailing);err!=io.EOF{return ActiveCorePointer{},false,fmt.Errorf("active pointer contains trailing data")}
-	if err:=validateActivePointerForComponent(component,pointer);err!=nil{return ActiveCorePointer{},false,err}
+	if err:=validateActivePointer(pointer);err!=nil{return ActiveCorePointer{},false,err}
 	return pointer,true,nil
 }
 
@@ -137,7 +138,10 @@ func ReadActiveCorePointer(root,component string)(ActiveCorePointer,bool,error){
 	if os.IsNotExist(err){return ActiveCorePointer{},false,nil}
 	if err!=nil{return ActiveCorePointer{},false,err}
 	if !info.IsDir()||info.Mode()&os.ModeSymlink!=0{return ActiveCorePointer{},false,fmt.Errorf("active core directory is not a real directory")}
-	return readActivePointer(filepath.Join(activeDir,component+".active"))
+	pointer,ok,err:=readActivePointer(filepath.Join(activeDir,component+".active"))
+	if err!=nil||!ok{return ActiveCorePointer{},ok,err}
+	if err:=validateActivePointerForComponent(component,pointer);err!=nil{return ActiveCorePointer{},false,err}
+	return pointer,true,nil
 }
 
 func ReadActiveCoreVersion(root,component string)(string,bool,error){
