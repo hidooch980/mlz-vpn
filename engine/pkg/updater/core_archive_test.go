@@ -44,7 +44,7 @@ func TestV2ManifestRequiresSignedArchiveInventory(t *testing.T) {
 	}
 }
 
-func TestextractCoreArchive(t *testing.T) {
+func TestExtractCoreArchive(t *testing.T) {
 	payload := []byte("verified executable")
 	sum := sha256.Sum256(payload)
 	asset := CoreAsset{ArchiveFormat:"zip",EntryPoint:"bin/core.exe",Files:[]CoreArchiveFile{{Path:"bin/core.exe",Size:int64(len(payload)),SHA256:hex.EncodeToString(sum[:])}}}
