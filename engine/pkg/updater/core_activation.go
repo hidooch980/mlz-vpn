@@ -143,7 +143,7 @@ func writeActivationJournal(path string,journal activationJournal) error {
 // pointers. An uncommitted journal restores the previous pointer; a committed
 // journal preserves the candidate. It is idempotent and process-serialized.
 func RecoverCoreActivation(root,component string) error {
-	if !validCoreComponent(component){return fmt.Errorf("invalid core component")}
+	if !validCoreComponent(component) || strings.TrimSpace(root)=="" {return fmt.Errorf("invalid core component or root")}
 	lock,err:=AcquireCoreUpdateLock(context.Background(),filepath.Join(root,".activation.lock"))
 	if err!=nil{return err}
 	defer lock.Close()
@@ -161,6 +161,7 @@ func RecoverCoreActivation(root,component string) error {
 	raw,readErr:=io.ReadAll(io.LimitReader(f,1025));closeErr:=f.Close()
 	if readErr!=nil{return readErr};if closeErr!=nil{return closeErr}
 	if len(raw)>1024{return fmt.Errorf("activation journal exceeds size limit")}
+	if err:=rejectDuplicateJSONKeys(raw); err!=nil { return fmt.Errorf("activation journal contains ambiguous JSON: %w",err) }
 	var journal activationJournal
 	decoder:=json.NewDecoder(strings.NewReader(string(raw)))
 	decoder.DisallowUnknownFields()
