@@ -102,8 +102,9 @@ func scanUniqueJSONValue(decoder *json.Decoder, depth int) error {
 			if err != nil { return err }
 			key, ok := keyToken.(string)
 			if !ok { return fmt.Errorf("object key is not a string") }
-			if _, exists := seen[key]; exists { return fmt.Errorf("duplicate JSON key %q", key) }
-			seen[key] = struct{}{}
+			foldedKey := strings.ToLower(key)
+			if _, exists := seen[foldedKey]; exists { return fmt.Errorf("duplicate or case-colliding JSON key %q", key) }
+			seen[foldedKey] = struct{}{}
 			if err := scanUniqueJSONValue(decoder, depth+1); err != nil { return err }
 		}
 		end, err := decoder.Token()
