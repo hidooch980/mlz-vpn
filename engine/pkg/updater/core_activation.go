@@ -9,11 +9,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync/atomic"
 	"time"
 )
 
-type ActivationGate func(fn func() error) error
+type ActivationGate func() (release func(), err error)
 type CoreHealthCheck func(installed InstalledCore) error
 
 type ActiveCorePointer struct {
@@ -97,7 +96,11 @@ func activateCoreFromVerifiedAsset(root, component, version string, asset CoreAs
 	if strings.TrimSpace(root)=="" || !validActivatableCoreComponent(component) || !validVersionToken(version) {
 		return fmt.Errorf("invalid activation root, component, or version")
 	}
-	return runActivationGate(gate,func() error {
+	release,gateErr:=gate()
+	if gateErr!=nil{return gateErr}
+	if release==nil{return fmt.Errorf("activation gate returned no release function")}
+	defer release()
+	return func() error {
 		lockCtx,cancel:=context.WithTimeout(context.Background(),30*time.Second); defer cancel()
 		lock,err:=AcquireCoreUpdateLock(lockCtx,filepath.Join(root,".activation.lock"))
 		if err!=nil{return fmt.Errorf("acquire activation lock: %w",err)}
@@ -135,26 +138,6 @@ func activateCoreFromVerifiedAsset(root, component, version string, asset CoreAs
 	})
 }
 
-func runActivationGate(gate ActivationGate,transaction func()error) error {
-	if gate==nil||transaction==nil{return fmt.Errorf("activation gate and transaction are required")}
-	var state atomic.Int32 // 0=pending, 1=running, 2=finished, 3=closed without invocation
-	var duplicate atomic.Bool
-	done:=make(chan error,1)
-	gateErr:=gate(func()error{
-		if !state.CompareAndSwap(0,1){duplicate.Store(true);return fmt.Errorf("activation gate invoked transaction more than once or after return")}
-		err:=transaction()
-		state.Store(2)
-		done<-err
-		return err
-	})
-	if state.CompareAndSwap(0,3){return fmt.Errorf("activation gate returned without executing the transaction")}
-	// If the gate returned while its callback was already running, wait for
-	// completion; never return while a delayed callback can still mutate state.
-	transactionErr:=<-done
-	if duplicate.Load(){return fmt.Errorf("activation gate invoked transaction more than once")}
-	if transactionErr!=nil{return transactionErr}
-	return gateErr
-}
 
 type activationJournal struct {
 	Previous ActiveCorePointer `json:"previous"`
