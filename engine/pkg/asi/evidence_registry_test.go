@@ -113,6 +113,14 @@ func TestEvidenceRegistryNilReceiverIsSafe(t *testing.T) {
 func TestEvidenceRegistryConcurrentUpsertAndSnapshotStress(t *testing.T) {
 	now := time.Now()
 	registry := NewEvidenceRegistry()
+	// Seed every source before concurrent readers start so an initial empty
+	// registry is not mistaken for a concurrency failure.
+	for worker := 0; worker < 12; worker++ {
+		source := "dns.stress-" + string(rune('A'+worker))
+		if err := registry.Upsert(registryObservation(now, source, StateUp, time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	const writers, updates = 12, 250
 	var wg sync.WaitGroup
