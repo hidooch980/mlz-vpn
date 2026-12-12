@@ -219,10 +219,9 @@ func (p *androidPlatform) StartDefaultInterfaceMonitor(listener libbox.Interface
 	}
 	p.mu.Unlock()
 
-	iface, err := p.pickDefaultInterface()
-	if err != nil {
-		return err
-	}
+	// A missing default interface is not a reason to guess from interface
+	// enumeration order. Start the monitor and wait for authoritative evidence.
+	iface, ifaceErr := p.pickDefaultInterface()
 
 	p.mu.Lock()
 	if p.monitorStop != nil {
@@ -232,12 +231,16 @@ func (p *androidPlatform) StartDefaultInterfaceMonitor(listener libbox.Interface
 	stop := make(chan struct{})
 	p.monitorStop = stop
 	p.mu.Unlock()
-	listener.UpdateDefaultInterface(iface.Name, int32(iface.Index), false, false)
+
+	current := ""
+	if ifaceErr == nil {
+		current = iface.Name
+		listener.UpdateDefaultInterface(iface.Name, int32(iface.Index), false, false)
+	}
 
 	go func() {
 		ticker := time.NewTicker(3 * time.Second)
 		defer ticker.Stop()
-		current := iface.Name
 		for {
 			select {
 			case <-stop:
@@ -269,7 +272,6 @@ func (p *androidPlatform) pickDefaultInterface() (net.Interface, error) {
 	snapshot := p.snapshot
 	myTun := p.myTunName
 	p.mu.Unlock()
-	var fallback *networkInterfaceSnapshot
 	for i := range snapshot.Interfaces {
 		iface := &snapshot.Interfaces[i]
 		if iface.Name == "" || iface.Name == myTun || iface.Flags&int32(net.FlagUp) == 0 || iface.Flags&int32(net.FlagLoopback) != 0 {
@@ -278,14 +280,8 @@ func (p *androidPlatform) pickDefaultInterface() (net.Interface, error) {
 		if iface.Name == snapshot.Default || (snapshot.DefaultIndex != 0 && iface.Index == snapshot.DefaultIndex) {
 			return net.Interface{Index: int(iface.Index), MTU: int(iface.MTU), Name: iface.Name, Flags: net.Flags(iface.Flags)}, nil
 		}
-		if fallback == nil && len(iface.Addresses) > 0 {
-			fallback = iface
-		}
 	}
-	if fallback != nil {
-		return net.Interface{Index: int(fallback.Index), MTU: int(fallback.MTU), Name: fallback.Name, Flags: net.Flags(fallback.Flags)}, nil
-	}
-	return net.Interface{}, errors.New("no default network interface")
+	return net.Interface{}, errors.New("no authoritative default network interface")
 }
 
 func (p *androidPlatform) GetInterfaces() (libbox.NetworkInterfaceIterator, error) {
