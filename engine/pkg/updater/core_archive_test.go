@@ -59,6 +59,11 @@ func TestExtractVerifiedCoreArchive(t *testing.T) {
 	if _, err := entry.Write(payload); err != nil { t.Fatal(err) }
 	if err := zw.Close(); err != nil { t.Fatal(err) }
 	if err := file.Close(); err != nil { t.Fatal(err) }
+	archiveBytes, err := os.ReadFile(archivePath)
+	if err != nil { t.Fatal(err) }
+	archiveSum := sha256.Sum256(archiveBytes)
+	asset.Size = int64(len(archiveBytes))
+	asset.SHA256 = hex.EncodeToString(archiveSum[:])
 
 	dest := filepath.Join(t.TempDir(),"staged","version-1")
 	if err := ExtractVerifiedCoreArchive(archivePath,dest,asset); err != nil {
