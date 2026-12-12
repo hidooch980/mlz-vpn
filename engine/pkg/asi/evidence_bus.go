@@ -8,7 +8,11 @@ import (
 
 const maxEvidenceBusCapacity = 4096
 
-var ErrInvalidEvidenceBusCapacity = errors.New("evidence bus capacity must be between 1 and 4096")
+var (
+	ErrInvalidEvidenceBusCapacity = errors.New("evidence bus capacity must be between 1 and 4096")
+	ErrNilEvidenceBus             = errors.New("evidence bus is nil")
+	ErrEvidenceSequenceExhausted  = errors.New("evidence sequence exhausted")
+)
 
 // RecordedEvidence is an immutable-by-copy observation with a process-local
 // monotonically increasing sequence number.
@@ -39,12 +43,18 @@ func NewEvidenceBus(capacity int) (*EvidenceBus, error) {
 // Append validates before acquiring the lock, then assigns an atomic sequence
 // and evicts the oldest record when the fixed capacity is reached.
 func (b *EvidenceBus) Append(observation Observation) (uint64, error) {
+	if b == nil {
+		return 0, ErrNilEvidenceBus
+	}
 	if err := observation.Validate(); err != nil {
 		return 0, err
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	if b.next == ^uint64(0) {
+		return 0, ErrEvidenceSequenceExhausted
+	}
 	b.next++
 	record := RecordedEvidence{Sequence: b.next, Observation: observation}
 	if len(b.entries) == b.capacity {
@@ -59,7 +69,7 @@ func (b *EvidenceBus) Append(observation Observation) (uint64, error) {
 // Recent returns at most limit records, oldest first within the selected
 // newest window. The returned slice is a copy and cannot mutate the bus.
 func (b *EvidenceBus) Recent(limit int) []RecordedEvidence {
-	if limit <= 0 {
+	if b == nil || limit <= 0 {
 		return []RecordedEvidence{}
 	}
 	b.mu.RLock()
@@ -77,6 +87,9 @@ func (b *EvidenceBus) Recent(limit int) []RecordedEvidence {
 // Snapshot builds a deterministic quality snapshot from the current bounded
 // journal. It copies under the read lock and performs classification outside it.
 func (b *EvidenceBus) Snapshot(now time.Time) Snapshot {
+	if b == nil {
+		return BuildSnapshot(now, nil)
+	}
 	b.mu.RLock()
 	observations := make([]Observation, len(b.entries))
 	for i, entry := range b.entries {
