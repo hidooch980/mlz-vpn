@@ -1,11 +1,15 @@
 package updater
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func testActivePointer(version, body string) ActiveCorePointer {
@@ -80,4 +84,25 @@ func TestReadActiveCorePointerRejectsMalformedAndUnsupportedComponent(t *testing
 	if err:=os.WriteFile(filepath.Join(active,"sing-box.active"),raw,0o600);err!=nil{t.Fatal(err)}
 	if _,_,err:=ReadActiveCorePointer(root,"sing-box");err==nil{t.Fatal("duplicate active pointer key accepted")}
 	if _,_,err:=ReadActiveCorePointer(root,"tor");err==nil{t.Fatal("unsupported component pointer accepted")}
+}
+
+func TestVerifiedCoreAssetRequiresSignedV2AndExactRelease(t *testing.T) {
+	now:=time.Now().UTC()
+	pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+	payload:=[]byte("signed archive")
+	sum:=sha256.Sum256(payload)
+	asset:=CoreAsset{URL:"https://github.com/hidooch980/mlz-vpn/releases/download/cores/sing-box.zip",SHA256:hex.EncodeToString(sum[:]),Size:int64(len(payload)),ArchiveFormat:"zip",EntryPoint:"bin/sing-box.exe",Files:[]CoreArchiveFile{{Path:"bin/sing-box.exe",Size:4,SHA256:hex.EncodeToString(sum[:])}}}
+	manifest:=&CoreManifest{Schema:CoreManifestSchemaV2,Sequence:5,IssuedAt:now.Add(-time.Minute),ExpiresAt:now.Add(time.Hour),Components:map[string]CoreRelease{"sing-box":{Version:"1.0.0",Platforms:map[string]CoreAsset{"windows_amd64":asset}}}}
+	raw,err:=CanonicalCoreManifestBytes(manifest);if err!=nil{t.Fatal(err)}
+	manifest.Signature=base64.StdEncoding.EncodeToString(ed25519.Sign(priv,raw))
+	got,err:=verifiedCoreAssetFromManifest(manifest,base64.StdEncoding.EncodeToString(pub),now,4,"sing-box","1.0.0","windows_amd64")
+	if err!=nil||got.EntryPoint!=asset.EntryPoint{t.Fatalf("valid signed v2 asset rejected: %+v %v",got,err)}
+	if _,err:=verifiedCoreAssetFromManifest(manifest,base64.StdEncoding.EncodeToString(pub),now,4,"sing-box","2.0.0","windows_amd64");err==nil{t.Fatal("unlisted version accepted")}
+	if _,err:=verifiedCoreAssetFromManifest(manifest,base64.StdEncoding.EncodeToString(pub),now,4,"sing-box","1.0.0","android_arm64");err==nil{t.Fatal("unsupported platform accepted")}
+	tampered:=*manifest
+	tampered.Sequence++
+	if _,err:=verifiedCoreAssetFromManifest(&tampered,base64.StdEncoding.EncodeToString(pub),now,4,"sing-box","1.0.0","windows_amd64");err==nil{t.Fatal("tampered catalog accepted")}
+	legacy:=*manifest
+	legacy.Schema=CoreManifestSchema
+	if _,err:=verifiedCoreAssetFromManifest(&legacy,base64.StdEncoding.EncodeToString(pub),now,4,"sing-box","1.0.0","windows_amd64");err==nil{t.Fatal("v1 catalog accepted for activation")}
 }
