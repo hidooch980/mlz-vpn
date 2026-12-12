@@ -7,17 +7,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 )
 
-const windowsNetworkObserverID = "windows.iphelper.readonly"
+const windowsNetworkObserverID = "windows.powershell.readonly"
 
 // WindowsNetworkObserver reads the active Windows default-route table and
 // DNS-server configuration using a fixed, read-only PowerShell query. It also
-// performs one bounded lookup of a fixed public hostname to test resolver
-// reachability. It never changes routes/DNS or controls the VPN.
+// deliberately leaves DNS health UNKNOWN: configured resolver addresses do
+// not prove reachability, and a system lookup may be answered by the hosts file.
+// It never changes routes/DNS or controls the VPN.
 type WindowsNetworkObserver struct {
 	Timeout time.Duration
 }
@@ -36,7 +38,10 @@ func (o WindowsNetworkObserver) Observe(ctx context.Context, now time.Time) ([]O
 	queryCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	const script = "$ErrorActionPreference='Stop'; $routes=@(Get-NetRoute -PolicyStore ActiveStore -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue); $dnsCount=0; if($routes.Count -gt 0){ $idx=($routes | Sort-Object RouteMetric | Select-Object -First 1 -ExpandProperty InterfaceIndex); $cfg=Get-DnsClientServerAddress -InterfaceIndex $idx -ErrorAction SilentlyContinue; $dnsCount=@($cfg | ForEach-Object { $_.ServerAddresses } | Where-Object { $_ }).Count }; [pscustomobject]@{route_count=$routes.Count;dns_count=$dnsCount} | ConvertTo-Json -Compress"
-	cmd := exec.CommandContext(queryCtx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	systemRoot := os.Getenv("SystemRoot")
+	if systemRoot == "" { return nil, fmt.Errorf("Windows SystemRoot is unavailable") }
+	powershell := filepath.Join(systemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe")
+	cmd := exec.CommandContext(queryCtx, powershell, "-NoProfile", "-NonInteractive", "-Command", script)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil { return nil, err }
 	if err := cmd.Start(); err != nil { return nil, fmt.Errorf("start read-only Windows network query: %w", err) }
@@ -53,15 +58,7 @@ func (o WindowsNetworkObserver) Observe(ctx context.Context, now time.Time) ([]O
 	ttl := 30*time.Second
 	routeState := StateDown
 	if snapshot.RouteCount > 0 { routeState = StateUp }
-	// Probe the system resolver with one fixed, non-user-specific hostname. This
-	// proves resolver reachability only; it does not prove that the query used
-	// the VPN tunnel or that the resolved destination is reachable.
-	dnsState := StateDown
-	dnsCtx, dnsCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-	defer dnsCancel()
-	if answers, dnsErr := net.DefaultResolver.LookupHost(dnsCtx, "example.com"); dnsErr == nil && len(answers) > 0 {
-		dnsState = StateUp
-	}
+	dnsState := StateUnknown
 	observations := []Observation{
 		{Kind:ObservationRouteState,State:routeState,Source:windowsNetworkObserverID,ObservedAt:now,ExpiresAt:now.Add(ttl)},
 		{Kind:ObservationDNSState,State:dnsState,Source:windowsNetworkObserverID,ObservedAt:now,ExpiresAt:now.Add(ttl)},
