@@ -115,6 +115,10 @@ func writeCoreSequence(path string, sequence int64) error {
 // The inventory callback must report versions read from trusted installed binaries;
 // onCheck receives recommendations only. This loop never downloads or activates.
 func (s CoreUpdateService) Run(ctx context.Context, interval time.Duration, installed func() map[string]string, onCheck func(CoreUpdateCheck, error)) {
+	if ctx==nil {
+		if onCheck!=nil { onCheck(CoreUpdateCheck{CheckedAt:time.Now().UTC(),Candidates:[]CoreUpdateCandidate{}},fmt.Errorf("core update context is nil")) }
+		return
+	}
 	if interval <= 0 {
 		interval = 6 * time.Hour
 	}
