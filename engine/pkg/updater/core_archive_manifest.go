@@ -14,6 +14,7 @@ func validateCoreArchiveInventory(asset CoreAsset) error {
 		return fmt.Errorf("archive file inventory count is invalid")
 	}
 	seen := make(map[string]struct{}, len(asset.Files))
+	seenComponents := make(map[string]string, len(asset.Files)*2)
 	var total int64
 	entryPointFound := false
 	for _, file := range asset.Files {
@@ -25,6 +26,15 @@ func validateCoreArchiveInventory(asset CoreAsset) error {
 			return fmt.Errorf("duplicate or case-colliding archive member %q", file.Path)
 		}
 		seen[folded] = struct{}{}
+		parts := strings.Split(file.Path,"/")
+		for i:=range parts {
+			prefix := strings.Join(parts[:i+1],"/")
+			key := strings.ToLower(prefix)
+			if previous,exists:=seenComponents[key]; exists && previous != prefix {
+				return fmt.Errorf("case-colliding archive path component %q and %q",previous,prefix)
+			}
+			seenComponents[key] = prefix
+		}
 		if file.Size <= 0 || file.Size > MaxCoreExpandedBytes || !validSHA256Hex(file.SHA256) {
 			return fmt.Errorf("invalid size or digest for archive member %q", file.Path)
 		}
