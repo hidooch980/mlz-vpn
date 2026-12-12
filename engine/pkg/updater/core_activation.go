@@ -1,0 +1,102 @@
+package updater
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// ActivationGate must serialize against connect/disconnect and invoke fn only
+// while the VPN is guaranteed disconnected for the complete transaction.
+type ActivationGate func(fn func() error) error
+
+// CoreHealthCheck must verify that the staged entry point can initialize and
+// report a healthy state without taking ownership of the user's active tunnel.
+type CoreHealthCheck func(installed InstalledCore) error
+
+// ActivateVerifiedCore switches a protected active-version pointer, verifies
+// the candidate inventory before the switch, runs a caller-supplied health
+// check, and restores the previous pointer on failure. It never replaces a
+// running executable in place. Runtime launchers must explicitly consume the
+// active pointer before this API can be enabled in production.
+func ActivateVerifiedCore(root, component, version string, asset CoreAsset, gate ActivationGate, health CoreHealthCheck) error {
+	if gate == nil || health == nil {
+		return fmt.Errorf("activation requires a disconnected-state gate and health check")
+	}
+	if !validCoreComponent(component) || !validVersionToken(version) {
+		return fmt.Errorf("invalid core component or version")
+	}
+	return gate(func() error {
+		lock, err := AcquireCoreUpdateLock(contextBackground(), filepath.Join(root, ".activation.lock"))
+		if err != nil { return fmt.Errorf("acquire activation lock: %w", err) }
+		defer lock.Close()
+		coreRoot := filepath.Join(root, "cores", component, version)
+		installed, err := VerifyInstalledCoreRelease(coreRoot, version, asset)
+		if err != nil { return fmt.Errorf("candidate inventory verification failed: %w", err) }
+		activeDir := filepath.Join(root, "active")
+		if err := os.MkdirAll(activeDir,0o700); err != nil { return err }
+		info, err := os.Lstat(activeDir)
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("active pointer directory is not protected real directory")
+		}
+		pointer := filepath.Join(activeDir,component+".active")
+		previous, hadPrevious, err := readActiveVersion(pointer)
+		if err != nil { return err }
+		if err := writeActiveVersion(pointer,version); err != nil { return err }
+		if err := health(installed); err != nil {
+			if hadPrevious {
+				if rollbackErr := writeActiveVersion(pointer,previous); rollbackErr != nil {
+					return fmt.Errorf("health check failed (%v) and rollback failed (%w)",err,rollbackErr)
+				}
+			} else if removeErr := os.Remove(pointer); removeErr != nil && !os.IsNotExist(removeErr) {
+				return fmt.Errorf("health check failed (%v) and pointer cleanup failed (%w)",err,removeErr)
+			}
+			return fmt.Errorf("candidate health check failed; previous version restored: %w",err)
+		}
+		return nil
+	})
+}
+
+func readActiveVersion(pointer string) (string,bool,error) {
+	info, err := os.Lstat(pointer)
+	if os.IsNotExist(err) { return "",false,nil }
+	if err != nil { return "",false,err }
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 128 {
+		return "",false,fmt.Errorf("active version pointer is not a small regular file")
+	}
+	raw, err := os.ReadFile(pointer)
+	if err != nil { return "",false,err }
+	version := strings.TrimSpace(string(raw))
+	if !validVersionToken(version) { return "",false,fmt.Errorf("active version pointer is malformed") }
+	return version,true,nil
+}
+
+func writeActiveVersion(pointer,version string) error {
+	if !validVersionToken(version) { return fmt.Errorf("invalid active version token") }
+	dir := filepath.Dir(pointer)
+	f,err := os.CreateTemp(dir,".active-*.tmp")
+	if err != nil { return err }
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Chmod(0o600); err != nil { f.Close(); return err }
+	if _,err := f.WriteString(version+"\n"); err != nil { f.Close(); return err }
+	if err := f.Sync(); err != nil { f.Close(); return err }
+	if err := f.Close(); err != nil { return err }
+	return atomicReplaceFile(tmp,pointer)
+}
+
+func validCoreComponent(component string) bool {
+	switch component {
+	case "sing-box","xray","dnstt-client","tor","lyrebird","psiphon": return true
+	default: return false
+	}
+}
+
+func validVersionToken(version string) bool {
+	if version == "" || len(version)>64 { return false }
+	for _,r := range version {
+		if !(r>='a'&&r<='z') && !(r>='A'&&r<='Z') && !(r>='0'&&r<='9') && r!='.' && r!='-' && r!='+' && r!='_' { return false }
+	}
+	return version!="." && version!=".." 
+}
