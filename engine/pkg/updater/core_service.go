@@ -11,11 +11,14 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 // CoreUpdateService performs catalog checks and candidate planning. It never
 // extracts, installs, launches, or replaces a core executable.
+var coreSequenceWriteMu sync.Mutex
+
 type CoreUpdateService struct {
 	ManifestURL      string
 	PublicKeyBase64  string
@@ -85,7 +88,12 @@ func readCoreSequence(path string) (int64, error) {
 }
 
 func writeCoreSequence(path string, sequence int64) error {
+	coreSequenceWriteMu.Lock()
+	defer coreSequenceWriteMu.Unlock()
 	if sequence <= 0 { return fmt.Errorf("invalid core manifest sequence") }
+	current, err := readCoreSequence(path)
+	if err != nil { return err }
+	if sequence <= current { return fmt.Errorf("core manifest sequence must increase: current=%d proposed=%d", current, sequence) }
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil { return err }
 	f, err := os.CreateTemp(dir, ".core-sequence-*.tmp")
