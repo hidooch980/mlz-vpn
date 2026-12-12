@@ -110,8 +110,11 @@ func BuildSnapshot(now time.Time, observations []Observation) Snapshot {
 			continue
 		}
 		if previous, ok := seen[observation.Kind]; ok {
-			if !sameObservation(previous, observation) {
+			if !sameFact(previous, observation) {
 				conflicts[observation.Kind] = true
+			} else if observation.ObservedAt.After(previous.ObservedAt) ||
+				(observation.ObservedAt.Equal(previous.ObservedAt) && observation.Source < previous.Source) {
+				seen[observation.Kind] = observation
 			}
 			continue
 		}
@@ -138,10 +141,8 @@ func BuildSnapshot(now time.Time, observations []Observation) Snapshot {
 	return out
 }
 
-func sameObservation(a, b Observation) bool {
-	return a.Kind == b.Kind && a.State == b.State && a.Value == b.Value &&
-		a.HasValue == b.HasValue && a.Source == b.Source &&
-		a.ObservedAt.Equal(b.ObservedAt) && a.ExpiresAt.Equal(b.ExpiresAt)
+func sameFact(a,b Observation) bool {
+	return a.Kind==b.Kind&&a.State==b.State&&a.Value==b.Value&&a.HasValue==b.HasValue
 }
 
 
