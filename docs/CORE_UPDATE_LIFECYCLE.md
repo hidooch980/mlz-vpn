@@ -18,7 +18,7 @@
 ## Implemented source surface
 
 - `core_manifest.go`: signed catalog validation and anti-rollback input.
-- `core_download.go`: Windows core asset staging with redirect allowlist, exact size, SHA-256, restricted temp permissions, fsync, and atomic no-replace publication (same-directory hard link). Existing destination files are never overwritten; unsupported filesystems fail closed.
+- `core_download.go`: public download API requires and verifies a signed v2 manifest, exact component/version/platform match, redirect allowlist, exact size and SHA-256, restricted temp permissions, fsync, and atomic no-replace publication (same-directory hard link). Low-level arbitrary-asset staging is package-private. Existing destination files are never overwritten; unsupported filesystems fail closed.
 - `core_plan.go`: forward-only candidate planning for Windows x64/ARM64; requires known installed versions.
 - `core_service.go`: bounded catalog fetch, signature/expiry/sequence validation, monotonic sequence persistence (serialized writes reject rollback), and cancellable immediate-plus-periodic recommendation checks.
 - Unit tests cover signature tampering, expiry, sequence rollback, URL policy, Android rejection, download integrity, and planner behavior.
@@ -90,7 +90,7 @@ V2 is required before extraction. No production catalog is currently configured.
 
 ## Gated activation primitive (not wired to startup)
 
-`ActivateVerifiedCore` is a reusable transaction helper. It requires a caller-supplied activation gate that serializes against connect/disconnect and guarantees the VPN remains disconnected, plus a caller-supplied health check. It re-verifies the signed per-file inventory, serializes activation with a second OS lock, switches a small per-component JSON pointer containing the version, exact entry-point path, and signed entry-point SHA-256 using an atomic replacement primitive. The elevated launcher reads this pointer and re-hashes the selected executable immediately before launch. The pointer is restored if the health check fails.
+`ActivateVerifiedCore` first verifies a signed v2 manifest, monotonic sequence, component, release version, and current Windows architecture. Only sing-box and xray are currently activatable; other signed components can be staged but not switched until their runtime launchers consume active pointers. It then requires a caller-supplied activation gate that serializes against connect/disconnect and guarantees the VPN remains disconnected, plus a caller-supplied health check. It re-verifies the signed per-file inventory, serializes activation with a second OS lock, switches a small per-component JSON pointer containing the version, exact entry-point path, and signed entry-point SHA-256 using an atomic replacement primitive. The elevated launcher reads this pointer and re-hashes the selected executable immediately before launch. The pointer is restored if the health check fails.
 
 This is not yet a production installer:
 - the elevated Windows launcher resolves sing-box and xray through the validated active-version pointer and refuses legacy fallback when a pointer exists; Android uses bundled app/AAR cores and does not use this pointer;
