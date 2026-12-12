@@ -87,8 +87,8 @@ func TestElevatedSidecarManagerUsesInstallDirAndRefusesDownloads(t *testing.T) {
 		t.Fatalf("elevated sidecars must not resolve from the user cache: %s", m.sidecarDir)
 	}
 	_, err := m.EnsureBinaryDownloaded(context.Background(), model.CoreGoodbyeDPI, "https://github.com/x", strings.Repeat("0", 64))
-	if err == nil || !strings.Contains(err.Error(), "elevated") {
-		t.Fatal("elevated manager must refuse on-demand downloads")
+	if err == nil || !strings.Contains(err.Error(), "direct sidecar downloads are disabled") {
+		t.Fatalf("direct sidecar downloads must be disabled in every privilege mode, got %v", err)
 	}
 
 	user := NewManager(cache, "", false)
