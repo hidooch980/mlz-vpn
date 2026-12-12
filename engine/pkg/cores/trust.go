@@ -64,6 +64,7 @@ func (r *DesktopRunner) resolveTrustedCoreBinary(base string) (string, error) {
 	if err != nil { return "", fmt.Errorf("refusing unsafe active core pointer: %w",err) }
 	candidates := make([]string,0,3)
 	if hasActive {
+		if !strings.EqualFold(filepath.Base(filepath.FromSlash(active.EntryPoint)),name) { return "",fmt.Errorf("active entry point does not match %s",base) }
 		candidates = append(candidates,filepath.Join(r.installDir,"cores",base,active.Version,filepath.FromSlash(active.EntryPoint)))
 	} else { candidates = append(candidates,filepath.Join(r.installDir,"cores",name),filepath.Join(r.installDir,name)) }
 	for _, p := range candidates {
@@ -80,7 +81,7 @@ func (r *DesktopRunner) resolveTrustedCoreBinary(base string) (string, error) {
 
 func verifyFileSHA256(path, want string) error {
 	if len(want) != sha256.Size*2 {
-		return fmt.Errorf("embedded SHA-256 for %s is malformed", filepath.Base(path))
+		return fmt.Errorf("SHA-256 for %s is malformed", filepath.Base(path))
 	}
 	if _, err := hex.DecodeString(want); err != nil {
 		return fmt.Errorf("embedded SHA-256 for %s is malformed", filepath.Base(path))
