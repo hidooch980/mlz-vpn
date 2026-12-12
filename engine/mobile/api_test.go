@@ -78,3 +78,24 @@ func TestConnectResultJSON(t *testing.T) {
 		t.Fatalf("success polluted: %v", m)
 	}
 }
+
+func TestGetASIStatusIsReadOnlyAndFailsClosedWithoutIndependentEvidence(t *testing.T) {
+	mu.Lock()
+	saved := orch
+	orch = nil
+	mu.Unlock()
+	defer func() { mu.Lock(); orch = saved; mu.Unlock() }()
+
+	response := decode(t, GetASIStatusJSON())
+	if response["mode"] != "recommendation_only" || response["read_only"] != true {
+		t.Fatalf("unexpected ASI response metadata: %v", response)
+	}
+	decision, ok := response["decision"].(map[string]any)
+	if !ok || decision["code"] != "DATA_UNTRUSTED" || decision["requires_human_approval"] != true {
+		t.Fatalf("missing evidence must fail closed, got: %v", response["decision"])
+	}
+	evidence, ok := response["evidence"].(map[string]any)
+	if !ok || evidence["evidence"] == nil {
+		t.Fatalf("missing evidence snapshot: %v", response["evidence"])
+	}
+}
