@@ -36,7 +36,7 @@ func validateCoreArchiveInventory(asset CoreAsset) error {
 			entryPointFound = true
 		}
 	}
-	if !validArchiveMemberPath(asset.EntryPoint) || !entryPointFound {
+	if !validArchiveMemberPath(asset.EntryPoint) || !strings.HasSuffix(strings.ToLower(asset.EntryPoint), ".exe") || !entryPointFound {
 		return fmt.Errorf("archive entry point is not in the signed file inventory")
 	}
 	return nil
