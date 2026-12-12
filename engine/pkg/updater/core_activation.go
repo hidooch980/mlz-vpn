@@ -139,7 +139,7 @@ func activateCoreFromVerifiedAsset(root, component, version string, asset CoreAs
 		}
 		if err:=os.Remove(journalPath);err!=nil&&!os.IsNotExist(err){return fmt.Errorf("activation committed but journal cleanup failed: %w",err)}
 		return nil
-	})
+	}()
 }
 
 
