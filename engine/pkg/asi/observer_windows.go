@@ -33,6 +33,7 @@ type windowsNetworkSnapshot struct {
 func (o WindowsNetworkObserver) ID() string { return windowsNetworkObserverID }
 
 func (o WindowsNetworkObserver) Observe(ctx context.Context, now time.Time) ([]Observation, error) {
+	if ctx == nil { return nil, fmt.Errorf("Windows observer context is nil") }
 	if now.IsZero() { now = time.Now().UTC() }
 	timeout := o.Timeout
 	if timeout <= 0 || timeout > 5*time.Second { timeout = 2*time.Second }
