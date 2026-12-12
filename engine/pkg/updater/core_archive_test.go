@@ -84,6 +84,7 @@ func TestArchiveInventoryRejectsTraversalAndCaseCollision(t *testing.T) {
 		{{Path:"CON.exe",Size:1,SHA256:digest}},
 		{{Path:"folder./core.exe",Size:1,SHA256:digest}},
 		{{Path:"a",Size:1,SHA256:digest},{Path:"a/core.exe",Size:1,SHA256:digest}},
+		{{Path:"A/core.exe",Size:1,SHA256:digest},{Path:"a/other.exe",Size:1,SHA256:digest}},
 	} {
 		entryPoint := files[len(files)-1].Path
 		asset := CoreAsset{ArchiveFormat:"zip",EntryPoint:entryPoint,Files:files}
