@@ -39,3 +39,17 @@ presence are not reachability tests. No active probes or network mutations are
 performed by this adapter. Device validation is still required, especially
 when Android VPN routing and per-app bypass affect which network is visible to
 the application.
+
+## Mobile status bridge
+
+The Go mobile API exposes `GetASIStatusJSON`, and the Android reflection
+bridge exposes it as `asiStatus()`. The response is explicitly marked
+`recommendation_only` and `read_only`; it contains the normalized runtime
+snapshot and the deterministic council recommendation.
+
+The endpoint does not execute probes, change DNS/routes/firewall, or control
+the VPN. Until independent DNS, route, and transport observers are integrated,
+a normal runtime response is expected to remain `DATA_UNTRUSTED`. A zero
+uninitialized latency counter is not treated as a measured zero-millisecond
+sample. The Flutter presentation layer has not yet been connected to this
+bridge, and Android device behavior remains unverified.
