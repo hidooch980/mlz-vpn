@@ -19,6 +19,9 @@ func AcquireCoreUpdateLock(ctx context.Context, lockPath string) (*CoreUpdateLoc
 	if lockPath == "" { return nil, fmt.Errorf("core update lock path is empty") }
 	if err := ctx.Err(); err != nil { return nil, err }
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil { return nil, err }
+	if info,err:=os.Lstat(lockPath); err==nil {
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink!=0 { return nil,fmt.Errorf("core update lock path is not a regular file") }
+	} else if !os.IsNotExist(err) { return nil,err }
 	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil { return nil, err }
 	for {
