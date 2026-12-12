@@ -94,7 +94,7 @@ V2 is required before extraction. No production catalog is currently configured.
 
 This is not yet a production installer:
 - the Windows/Android application launcher does not yet resolve core executables through the active-version pointer;
-- no crash-recovery journal is consumed during application startup;
+- `RecoverCoreActivation` and a durable pending/committed activation journal are implemented and tested, but recovery is not yet invoked during application startup;
 - the caller-supplied health check has not been wired to a real isolated core process;
 - protected-root ACL verification and physical Windows device testing remain mandatory.
 Do not enable this helper from application startup until these integrations and crash-recovery tests are complete.
