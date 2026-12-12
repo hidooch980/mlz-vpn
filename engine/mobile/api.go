@@ -395,11 +395,7 @@ func GetASIStatusJSON() (out string) {
 	now := time.Now()
 	evidence := asi.CaptureRuntimeSnapshot(now, state, core, latencyMS, time.Minute)
 	platformEvidence := asiPlatformRegistry.Snapshot(now)
-	for _, kind := range []asi.ObservationKind{asi.ObservationDNSState, asi.ObservationRouteState} {
-		if item, ok := platformEvidence.Evidence[kind]; ok && item.Quality != asi.QualityMissing {
-			evidence.Evidence[kind] = item
-		}
-	}
+	evidence = asi.MergeSnapshots(now,evidence,platformEvidence)
 	decision := asi.EvaluateEvidence(evidence)
 	response := struct {
 		Mode     string       `json:"mode"`
