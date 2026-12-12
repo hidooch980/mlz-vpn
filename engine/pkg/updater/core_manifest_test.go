@@ -88,3 +88,10 @@ func TestDecodeCoreManifestRejectsUnknownFieldsAndTrailingJSON(t *testing.T) {
 		t.Fatal("trailing JSON value accepted")
 	}
 }
+
+func TestDecodeCoreManifestRejectsDuplicateJSONKeys(t *testing.T) {
+	duplicate := []byte(`{"schema":"mlz.core-updates.v1","schema":"mlz.core-updates.v1"}`)
+	if _, err := DecodeCoreManifest(duplicate); err == nil {
+		t.Fatal("duplicate JSON object key accepted")
+	}
+}
