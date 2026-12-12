@@ -89,3 +89,17 @@ func TestBuildSnapshotMarksFutureObservationStale(t *testing.T) {
 	}
 }
 
+
+func TestBuildSnapshotCorroboratesAgreeingIndependentSources(t *testing.T) {
+	now:=time.Now()
+	first:=validObservation(ObservationDNSState,StateUp,now)
+	first.Source="observer.a"
+	second:=first
+	second.Source="observer.b"
+	second.ObservedAt=now
+	second.ExpiresAt=now.Add(2*time.Minute)
+	snapshot:=BuildSnapshot(now,[]Observation{first,second})
+	evidence:=snapshot.Evidence[ObservationDNSState]
+	if evidence.Quality!=QualityValid{t.Fatalf("agreeing independent sources became %s",evidence.Quality)}
+	if evidence.Observation.Source!="observer.b"{t.Fatalf("freshest observation not selected deterministically: %+v",evidence.Observation)}
+}
