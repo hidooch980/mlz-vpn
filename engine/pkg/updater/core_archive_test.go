@@ -119,3 +119,17 @@ func TestVerifyInstalledCoreReleaseRejectsUnexpectedFiles(t *testing.T) {
 	asset:=CoreAsset{ArchiveFormat:"zip",EntryPoint:"core.exe",Files:[]CoreArchiveFile{{Path:"core.exe",Size:int64(len(payload)),SHA256:hex.EncodeToString(sum[:])}}}
 	if _,err:=VerifyInstalledCoreRelease(root,"1.0.0",asset);err==nil{t.Fatal("unexpected installed file accepted")}
 }
+
+func TestPublishCoreDirectoryNoReplacePreservesExistingDestination(t *testing.T) {
+	parent:=t.TempDir()
+	source:=filepath.Join(parent,"candidate")
+	destination:=filepath.Join(parent,"active")
+	if err:=os.Mkdir(source,0o700);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(source,"core.exe"),[]byte("candidate"),0o700);err!=nil{t.Fatal(err)}
+	if err:=os.Mkdir(destination,0o700);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(destination,"core.exe"),[]byte("existing"),0o700);err!=nil{t.Fatal(err)}
+	if err:=publishCoreDirectoryNoReplace(source,destination);err==nil{t.Fatal("existing destination was replaced")}
+	got,err:=os.ReadFile(filepath.Join(destination,"core.exe"));if err!=nil{t.Fatal(err)}
+	if string(got)!="existing"{t.Fatalf("existing directory content changed: %q",got)}
+	if _,err:=os.Stat(filepath.Join(source,"core.exe"));err!=nil{t.Fatalf("candidate source unexpectedly moved: %v",err)}
+}
