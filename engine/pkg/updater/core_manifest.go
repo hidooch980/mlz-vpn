@@ -1,10 +1,12 @@
 package updater
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 )
@@ -35,6 +37,26 @@ type CoreAsset struct {
 	URL    string `json:"url"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
+}
+
+// DecodeCoreManifest rejects unknown fields and trailing JSON values. This
+// prevents an older client from silently accepting fields that a newer schema
+// may assign security-sensitive meaning to.
+func DecodeCoreManifest(raw []byte) (*CoreManifest, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var manifest CoreManifest
+	if err := decoder.Decode(&manifest); err != nil {
+		return nil, fmt.Errorf("decode core update manifest: %w", err)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return nil, fmt.Errorf("core update manifest contains trailing JSON")
+		}
+		return nil, fmt.Errorf("invalid trailing core manifest data: %w", err)
+	}
+	return &manifest, nil
 }
 
 func CanonicalCoreManifestBytes(m *CoreManifest) ([]byte, error) {
