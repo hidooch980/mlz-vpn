@@ -38,3 +38,23 @@ must not be interpreted as conflicting measurements.
 Source identifiers are labels, not cryptographic proof of provenance. Real
 Windows and Android adapters still need to supply independently sourced,
 read-only observations before the council can make a fully evidenced decision.
+
+## Read-only observer contract
+
+The platform adapter boundary is defined by `asi.Observer` and
+`ValidateObserverBatch`. An observer has one stable source identifier and
+returns only normalized observations for that source.
+
+The batch validator rejects source mismatches, malformed identifiers,
+future-dated observations, duplicate kinds from one observer in a single
+batch, and batches larger than the five supported evidence kinds. The
+contract is deliberately passive: observers must not run arbitrary network
+probes, mutate DNS/routes/firewall, or control VPN cores.
+
+This is an interface and validation boundary, not a Windows or Android
+implementation. No production observer is registered yet. In particular,
+DNS configuration, route-table presence, VPN service state, and transport
+reachability must be measured by separate trustworthy read-only adapters;
+a configured interface or selected core alone is not proof of end-to-end
+transport health. The council remains fail-closed while required evidence
+is missing.
