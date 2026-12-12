@@ -160,7 +160,10 @@ func MergeSnapshots(now time.Time, snapshots ...Snapshot) Snapshot {
 	sort.Slice(observations,func(i,j int)bool{
 		if observations[i].Kind!=observations[j].Kind{return observations[i].Kind<observations[j].Kind}
 		if observations[i].Source!=observations[j].Source{return observations[i].Source<observations[j].Source}
-		return observations[i].ObservedAt.Before(observations[j].ObservedAt)
+		if !observations[i].ObservedAt.Equal(observations[j].ObservedAt){return observations[i].ObservedAt.Before(observations[j].ObservedAt)}
+		if observations[i].State!=observations[j].State{return observations[i].State<observations[j].State}
+		if observations[i].Value!=observations[j].Value{return observations[i].Value<observations[j].Value}
+		return !observations[i].HasValue&&observations[j].HasValue
 	})
 	return BuildSnapshot(now, observations)
 }
