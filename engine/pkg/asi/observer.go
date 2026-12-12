@@ -4,8 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
-	"time"
+		"time"
 )
 
 const maxObservationsPerObserver = 5
@@ -29,7 +28,7 @@ type Observer interface {
 // ValidateObserverBatch validates the complete result before a caller stores
 // any of its observations. Every item must identify the producing observer.
 func ValidateObserverBatch(observerID string, now time.Time, observations []Observation) error {
-	if observerID == "" || len(observerID) > 80 || strings.Trim(observerID, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:/") != "" {
+	if !validObserverID(observerID) {
 		return ErrInvalidObserverID
 	}
 	if len(observations) > maxObservationsPerObserver {
@@ -52,4 +51,19 @@ func ValidateObserverBatch(observerID string, now time.Time, observations []Obse
 		seen[observation.Kind] = struct{}{}
 	}
 	return nil
+}
+
+func validObserverID(id string) bool {
+	if id == "" || len(id) > 80 {
+		return false
+	}
+	for _, r := range id {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '-' || r == '_' ||
+			r == '.' || r == ':' || r == '/' {
+			continue
+		}
+		return false
+	}
+	return true
 }
