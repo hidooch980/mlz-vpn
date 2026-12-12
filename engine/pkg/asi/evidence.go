@@ -5,6 +5,7 @@ package asi
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -156,5 +157,10 @@ func MergeSnapshots(now time.Time, snapshots ...Snapshot) Snapshot {
 			}
 		}
 	}
+	sort.Slice(observations,func(i,j int)bool{
+		if observations[i].Kind!=observations[j].Kind{return observations[i].Kind<observations[j].Kind}
+		if observations[i].Source!=observations[j].Source{return observations[i].Source<observations[j].Source}
+		return observations[i].ObservedAt.Before(observations[j].ObservedAt)
+	})
 	return BuildSnapshot(now, observations)
 }
