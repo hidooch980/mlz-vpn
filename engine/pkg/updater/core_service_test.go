@@ -2,6 +2,8 @@ package updater
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -10,18 +12,21 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 )
 
+func sequenceTestFingerprint(value string) string { sum:=sha256.Sum256([]byte(value));return hex.EncodeToString(sum[:]) }
+
 func TestCoreSequencePersistence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "core.sequence")
 	if n, err := readCoreSequence(path); err != nil || n != 0 { t.Fatalf("initial sequence: %d %v", n, err) }
-	if err := writeCoreSequence(path, 9); err != nil { t.Fatal(err) }
+	if err := writeCoreSequence(path, 9, sequenceTestFingerprint("catalog-9")); err != nil { t.Fatal(err) }
 	if n, err := readCoreSequence(path); err != nil || n != 9 { t.Fatalf("persisted sequence: %d %v", n, err) }
-	if err := writeCoreSequence(path, 8); err == nil { t.Fatal("sequence rollback was accepted") }
-	if err := writeCoreSequence(path, 10); err != nil { t.Fatalf("monotonic sequence advance failed: %v", err) }
+	if err := writeCoreSequence(path, 8, sequenceTestFingerprint("catalog-8")); err == nil { t.Fatal("sequence rollback was accepted") }
+	if err := writeCoreSequence(path, 10, sequenceTestFingerprint("catalog-10")); err != nil { t.Fatalf("monotonic sequence advance failed: %v", err) }
 	if err := os.WriteFile(path, []byte("not-a-number"), 0o600); err != nil { t.Fatal(err) }
 	if _, err := readCoreSequence(path); err == nil { t.Fatal("corrupt sequence state accepted") }
 }
@@ -35,7 +40,7 @@ func TestCoreSequenceConcurrentWritesNeverRollback(t *testing.T) {
 		wg.Add(1)
 		go func(value int64) {
 			defer wg.Done()
-			_ = writeCoreSequence(path, value)
+			_ = writeCoreSequence(path, value, sequenceTestFingerprint(strconv.FormatInt(value,10)))
 		}(sequence)
 	}
 	wg.Wait()
@@ -78,8 +83,15 @@ func TestCoreUpdateServiceSignedCatalogAndRollback(t *testing.T) {
 	got, err := service.Check(context.Background(), map[string]string{"sing-box":"1.14.3"})
 	if err != nil { t.Fatal(err) }
 	if got.Sequence != manifest.Sequence || len(got.Candidates) != 1 { t.Fatalf("unexpected check result: %#v", got) }
-	if _, err := service.Check(context.Background(), map[string]string{"sing-box":"1.14.3"}); err == nil {
-		t.Fatal("replayed manifest sequence accepted")
+	if _, err := service.Check(context.Background(), map[string]string{"sing-box":"1.14.3"}); err != nil {
+		t.Fatalf("identical signed catalog retry should be idempotent: %v",err)
+	}
+	release.Version="1.14.5"
+	manifest.Components["sing-box"]=release
+	changedRaw,err:=CanonicalCoreManifestBytes(manifest);if err!=nil{t.Fatal(err)}
+	manifest.Signature=base64.StdEncoding.EncodeToString(ed25519.Sign(priv,changedRaw))
+	if _,err:=service.Check(context.Background(),map[string]string{"sing-box":"1.14.3"});err==nil{
+		t.Fatal("same sequence with different signed content was accepted")
 	}
 }
 
