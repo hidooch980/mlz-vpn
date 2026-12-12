@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -28,6 +29,7 @@ func VerifyInstalledCoreRelease(root, version string, asset CoreAsset) (Installe
 	if strings.TrimSpace(root) == "" { return InstalledCore{}, fmt.Errorf("installed core root is empty") }
 	absRoot, err := filepath.Abs(root)
 	if err != nil { return InstalledCore{}, err }
+	if err := verifyRealDirectoryPath(absRoot); err != nil { return InstalledCore{},err }
 	rootInfo, err := os.Lstat(absRoot)
 	if err != nil { return InstalledCore{}, err }
 	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 { return InstalledCore{}, fmt.Errorf("installed core root must be a real directory") }
@@ -90,5 +92,18 @@ func rejectSymlinkParents(root, relative string) error {
 			return fmt.Errorf("installed core parent path is not a real directory")
 		}
 	}
+	return nil
+}
+
+func verifyRealDirectoryPath(path string) error {
+	info,err:=os.Lstat(path)
+	if err!=nil{return err}
+	if !info.IsDir()||info.Mode()&os.ModeSymlink!=0{return fmt.Errorf("path is not a real directory")}
+	resolved,err:=filepath.EvalSymlinks(path)
+	if err!=nil{return err}
+	left,right:=filepath.Clean(path),filepath.Clean(resolved)
+	equal:=left==right
+	if runtime.GOOS=="windows"{equal=strings.EqualFold(left,right)}
+	if !equal{return fmt.Errorf("path traverses a symbolic link or reparse point")}
 	return nil
 }
