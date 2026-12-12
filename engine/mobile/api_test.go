@@ -99,3 +99,23 @@ func TestGetASIStatusIsReadOnlyAndFailsClosedWithoutIndependentEvidence(t *testi
 		t.Fatalf("missing evidence snapshot: %v", response["evidence"])
 	}
 }
+
+func TestRecordAndroidPlatformEvidenceDoesNotClaimDNSHealth(t *testing.T) {
+	previous := asiPlatformRegistry
+	asiPlatformRegistry = asi.NewEvidenceRegistry()
+	defer func(){ asiPlatformRegistry = previous }()
+	raw := `{"default":"wlan0","default_index":7,"interfaces":[{"name":"wlan0","dns":["192.0.2.1"]}]}`
+	if err := recordAndroidPlatformEvidence(raw); err != nil { t.Fatal(err) }
+	snapshot := asiPlatformRegistry.Snapshot(time.Now())
+	route := snapshot.Evidence[asi.ObservationRouteState]
+	if route.Quality != asi.QualityValid || route.Observation.State != asi.StateUp {
+		t.Fatalf("active default network not reflected: %+v",route)
+	}
+	dns := snapshot.Evidence[asi.ObservationDNSState]
+	if dns.Quality != asi.QualityValid || dns.Observation.State != asi.StateUnknown {
+		t.Fatalf("configured DNS was incorrectly treated as healthy: %+v",dns)
+	}
+	if err := recordAndroidPlatformEvidence("{invalid"); err == nil {
+		t.Fatal("malformed Android network snapshot accepted")
+	}
+}
