@@ -30,11 +30,9 @@ func InstallDir() (string, error) {
 
 // NewElevatedDesktopRunner returns a runner for the UAC-elevated TUN engine.
 // Unlike NewDesktopRunner it never resolves cores from PATH or from per-user
-// cache directories: only installDir/cores and installDir are searched. When
-// expectedSHA256 holds a digest for a core ("sing-box", "xray"), the binary is
-// hashed before every launch and refused on mismatch. Digests are embedded at
-// release build time via -ldflags -X; dev builds without them still get the
-// location restriction.
+// cache directories: only installDir/cores and installDir are searched. When an active-version pointer exists, its signed entry-point digest is checked
+// before every launch. Legacy bundled binaries use the build-time embedded digest
+// supplied through -ldflags -X. Elevated mode never uses PATH or per-user files.
 func NewElevatedDesktopRunner(installDir, configDir string, expectedSHA256 map[string]string) *DesktopRunner {
 	hashes := make(map[string]string, len(expectedSHA256))
 	for k, v := range expectedSHA256 {
@@ -84,7 +82,7 @@ func verifyFileSHA256(path, want string) error {
 		return fmt.Errorf("SHA-256 for %s is malformed", filepath.Base(path))
 	}
 	if _, err := hex.DecodeString(want); err != nil {
-		return fmt.Errorf("embedded SHA-256 for %s is malformed", filepath.Base(path))
+		return fmt.Errorf("SHA-256 for %s is malformed", filepath.Base(path))
 	}
 	f, err := os.Open(path)
 	if err != nil {
