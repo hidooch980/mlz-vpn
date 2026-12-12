@@ -28,7 +28,7 @@
 The periodic checker and sequence-file persistence are implemented as reusable source APIs, but are not yet wired into application startup. A production catalog URL/public key and trusted installed-core inventory are not configured. Windows service/sidecar activation, health-check, rollback, and settings/dashboard integration remain outstanding. The sequence file must be placed in an application data directory whose Windows ACL is restricted to the current user; the generic updater helper does not establish that ACL itself. No binary is installed or replaced by these APIs. Physical Windows validation is required before enabling activation. Android updates remain app-package updates.
 ## Sequence-state concurrency boundary
 
-The current sequence writer serializes writers only inside one engine process. The application must enforce a single updater process for a given sequence file; this helper is not a cross-process lock and must not be shared by multiple independently running updater processes. Before enabling multi-process update checks, add and test a Windows-native inter-process lock (or move sequence ownership to a single privileged broker). Keep the sequence file in an application data directory with a restrictive Windows DACL; POSIX-style mode bits alone do not establish that DACL. A future installer must preserve this boundary and fail closed if it cannot establish protected storage.
+The updater service now acquires an OS-backed exclusive lock file beside the sequence file before fetching, validating, planning, and persisting a catalog. Windows uses LockFileEx; non-Windows test/CI builds use advisory flock. The lock is cancellable and must live in the same ACL-restricted application data directory as the sequence file. Direct calls to lower-level sequence helpers remain process-local and are not an alternative public updater entry point. Keep the sequence file in an application data directory with a restrictive Windows DACL; POSIX-style mode bits alone do not establish that DACL. A future installer must preserve this boundary and fail closed if it cannot establish protected storage.
 
 ## Archive extraction gate
 
@@ -78,3 +78,11 @@ The current extractor is a staging-only ZIP extractor. It rejects unlisted membe
 V1 remains accepted only for legacy catalog verification and inert archive staging.
 V2 is required before extraction. No production catalog is currently configured.
 ```
+
+
+## Installed inventory and process serialization
+
+- `AcquireCoreUpdateLock` holds an OS-level exclusive lock for the complete catalog-check transaction, preventing two service instances from accepting competing sequence updates concurrently.
+- `VerifyInstalledCoreRelease` derives a version only from release metadata supplied by a caller that has already verified the signed catalog, then verifies every expected installed file's exact size and SHA-256 without executing it. It rejects symlinked roots/parents and non-regular files.
+- This inventory verifier is a reusable primitive; the application startup inventory provider is not yet wired to it.
+- Staging extraction is not an activation transaction. A production activation layer still needs protected-root ACL verification, no-replace directory publication on Windows, disconnected-state enforcement, runtime health checks, and automatic rollback. No such activation is enabled by this change.
