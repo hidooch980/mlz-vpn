@@ -22,7 +22,9 @@ func ExtractVerifiedCoreArchive(archivePath, destDir string, asset CoreAsset) er
 	if strings.TrimSpace(archivePath) == "" || strings.TrimSpace(destDir) == "" {
 		return fmt.Errorf("archive path and destination are required")
 	}
-	if err := verifyArchiveFile(archivePath, asset); err != nil { return err }
+	archiveFile, reader, err := openVerifiedArchive(archivePath,asset)
+	if err != nil { return err }
+	defer archiveFile.Close()
 	if _, err := os.Lstat(destDir); err == nil {
 		return fmt.Errorf("extraction destination already exists")
 	} else if !os.IsNotExist(err) {
@@ -40,11 +42,6 @@ func ExtractVerifiedCoreArchive(archivePath, destDir string, asset CoreAsset) er
 	}
 	defer os.RemoveAll(tmpDir)
 
-	reader, err := zip.OpenReader(archivePath)
-	if err != nil {
-		return fmt.Errorf("open signed core zip: %w", err)
-	}
-	defer reader.Close()
 	if len(reader.File) == 0 || len(reader.File) > MaxCoreArchiveFiles*2 {
 		return fmt.Errorf("archive entry count exceeds limit")
 	}
@@ -142,21 +139,31 @@ func archiveDirectoryExpected(dir string, expected map[string]CoreArchiveFile) b
 	return false
 }
 
-func verifyArchiveFile(archivePath string, asset CoreAsset) error {
-	info, err := os.Lstat(archivePath)
-	if err != nil { return err }
-	if !validSHA256Hex(asset.SHA256) || asset.Size <= 0 || asset.Size > MaxCoreAssetBytes { return fmt.Errorf("signed archive size or digest is invalid") }
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() != asset.Size {
-		return fmt.Errorf("archive file type or size does not match signed metadata")
+func openVerifiedArchive(archivePath string,asset CoreAsset)(*os.File,*zip.Reader,error) {
+	if !validSHA256Hex(asset.SHA256)||asset.Size<=0||asset.Size>MaxCoreAssetBytes {
+		return nil,nil,fmt.Errorf("signed archive size or digest is invalid")
 	}
-	f, err := os.Open(archivePath)
-	if err != nil { return err }
-	defer f.Close()
-	h := sha256.New()
-	n, err := io.Copy(h, io.LimitReader(f, asset.Size+1))
-	if err != nil { return err }
-	if n != asset.Size || !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), asset.SHA256) {
-		return fmt.Errorf("archive SHA-256 or size verification failed")
+	linkInfo,err:=os.Lstat(archivePath)
+	if err!=nil{return nil,nil,err}
+	if !linkInfo.Mode().IsRegular()||linkInfo.Mode()&os.ModeSymlink!=0||linkInfo.Size()!=asset.Size {
+		return nil,nil,fmt.Errorf("archive file type or size does not match signed metadata")
 	}
-	return nil
+	f,err:=os.Open(archivePath)
+	if err!=nil{return nil,nil,err}
+	fail:=func(err error)(*os.File,*zip.Reader,error){_ = f.Close();return nil,nil,err}
+	fileInfo,err:=f.Stat()
+	if err!=nil{return fail(err)}
+	if !fileInfo.Mode().IsRegular()||!os.SameFile(linkInfo,fileInfo)||fileInfo.Size()!=asset.Size {
+		return fail(fmt.Errorf("archive changed while opening"))
+	}
+	h:=sha256.New()
+	n,err:=io.Copy(h,io.LimitReader(f,asset.Size+1))
+	if err!=nil{return fail(err)}
+	if n!=asset.Size||!strings.EqualFold(hex.EncodeToString(h.Sum(nil)),asset.SHA256) {
+		return fail(fmt.Errorf("archive SHA-256 or size verification failed"))
+	}
+	if _,err:=f.Seek(0,io.SeekStart);err!=nil{return fail(err)}
+	reader,err:=zip.NewReader(f,fileInfo.Size())
+	if err!=nil{return fail(fmt.Errorf("open signed core zip: %w",err))}
+	return f,reader,nil
 }
