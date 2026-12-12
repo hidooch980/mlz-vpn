@@ -35,3 +35,46 @@ The current sequence writer serializes writers only inside one engine process. T
 Archive extraction is intentionally not implemented. The current signed asset schema authenticates the complete downloaded byte stream but does not declare an archive format, exact member inventory, executable entry point, or per-member size limits. Do not infer ZIP/TAR from a filename or content-type header and do not extract arbitrary archive contents.
 
 Before adding extraction, extend the signed catalog schema (with a versioned compatibility plan) to declare an explicit format and a per-component allowlist of exact relative member paths, file types, and bounded sizes. The extractor must reject absolute and parent-traversal paths, alternate path separators, duplicate/case-fold-colliding names, symlinks, hardlinks, reparse points, device nodes, unexpected members, excessive member counts, oversized expanded data, and decompression bombs. Extract only into a fresh version-specific directory beneath a verified protected install root. Never follow pre-existing junctions or symlinks. Verify all expected files before a separate activation transaction. Until these requirements and Windows-specific tests exist, staged archives remain inert data and are never extracted or executed.
+
+
+## Version 2 signed archive contract
+
+```json
+{
+  "schema": "mlz.core-updates.v2",
+  "sequence": 42,
+  "issued_at": "2026-12-12T00:00:00Z",
+  "expires_at": "2026-12-13T00:00:00Z",
+  "components": {
+    "sing-box": {
+      "version": "1.14.5",
+      "platforms": {
+        "windows_amd64": {
+          "url": "https://github.com/hidooch980/mlz-vpn/releases/download/cores/sing-box.zip",
+          "sha256": "<64-hex-archive-digest>",
+          "size": 123456,
+          "archive_format": "zip",
+          "entry_point": "bin/sing-box.exe",
+          "files": [
+            {
+              "path": "bin/sing-box.exe",
+              "size": 456789,
+              "sha256": "<64-hex-member-digest>"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "signature": "<base64-ed25519-signature>"
+}
+```
+
+The v2 schema signs an explicit ZIP format, a single declared executable entry point, and the exact per-file path/size/SHA-256 inventory. The parser rejects unknown fields, duplicate JSON object keys, trailing JSON values, and excessive nesting. Inventory validation rejects absolute paths, traversal, backslashes, drive syntax, non-normalized names, case-fold collisions, missing entry points, unknown formats, excessive file counts, and expanded-size budgets above 512 MiB.
+
+The current extractor is a staging-only ZIP extractor. It rejects unlisted members, duplicate members, non-regular entries, symlinks/device/socket/pipe entries, mismatched expanded sizes, and member digest mismatches. It creates a fresh temporary directory and publishes it as a versioned staging directory. It does not activate or execute files. The destination parent must be ACL-restricted and the caller must use unique versioned paths. Do not treat staging publication as a fully hardened install transaction until a platform-specific no-replace directory publication primitive and Windows ACL validation are in place.
+
+```text
+V1 remains accepted only for legacy catalog verification and inert archive staging.
+V2 is required before extraction. No production catalog is currently configured.
+```
