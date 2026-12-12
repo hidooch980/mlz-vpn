@@ -28,6 +28,9 @@ func VerifyInstalledCoreRelease(root, version string, asset CoreAsset) (Installe
 	if strings.TrimSpace(root) == "" { return InstalledCore{}, fmt.Errorf("installed core root is empty") }
 	absRoot, err := filepath.Abs(root)
 	if err != nil { return InstalledCore{}, err }
+	rootInfo, err := os.Lstat(absRoot)
+	if err != nil { return InstalledCore{}, err }
+	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 { return InstalledCore{}, fmt.Errorf("installed core root must be a real directory") }
 	for _, member := range asset.Files {
 		target := filepath.Join(absRoot, filepath.FromSlash(member.Path))
 		rel, err := filepath.Rel(absRoot, target)
