@@ -5,17 +5,21 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/updater"
 )
 
 type boundedHealthOutput struct {
+	mu sync.Mutex
 	data []byte
 	limit int
 }
 
 func (b *boundedHealthOutput) Write(p []byte)(int,error){
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	n:=len(p)
 	remaining:=b.limit-len(b.data)
 	if remaining>0 {
@@ -47,7 +51,10 @@ func NewCoreHealthCheck(component string) updater.CoreHealthCheck {
 			if ctx.Err()!=nil { return fmt.Errorf("%s candidate version probe timed out: %w",component,ctx.Err()) }
 			return fmt.Errorf("%s candidate version probe failed: %w",component,err)
 		}
-		if strings.TrimSpace(string(output.data))=="" {
+		output.mu.Lock()
+		emptyOutput := strings.TrimSpace(string(output.data)) == ""
+		output.mu.Unlock()
+		if emptyOutput {
 			return fmt.Errorf("%s candidate returned empty version output",component)
 		}
 		return nil
