@@ -25,3 +25,17 @@ func TestMergeSnapshotsPreservesPlatformEvidenceAndConflicts(t *testing.T) {
 		t.Fatalf("disagreeing route evidence not conflicted: %+v",merged.Evidence[ObservationRouteState])
 	}
 }
+
+func TestMergeSnapshotsConflictSelectionIsDeterministic(t *testing.T) {
+	now:=time.Now()
+	a:=BuildSnapshot(now,[]Observation{{Kind:ObservationRouteState,State:StateUp,Source:"observer.a",ObservedAt:now,ExpiresAt:now.Add(time.Minute)}})
+	b:=BuildSnapshot(now,[]Observation{{Kind:ObservationRouteState,State:StateDown,Source:"observer.b",ObservedAt:now,ExpiresAt:now.Add(time.Minute)}})
+	ab:=MergeSnapshots(now,a,b)
+	ba:=MergeSnapshots(now,b,a)
+	gotA:=ab.Evidence[ObservationRouteState]
+	gotB:=ba.Evidence[ObservationRouteState]
+	if gotA.Quality!=QualityConflicted||gotB.Quality!=QualityConflicted{t.Fatal("expected conflict quality")}
+	if gotA.Observation.Source!=gotB.Observation.Source||gotA.Observation.State!=gotB.Observation.State{
+		t.Fatalf("merge order changed conflicted representative: %+v vs %+v",gotA,gotB)
+	}
+}
