@@ -149,9 +149,11 @@ func sameObservation(a, b Observation) bool {
 // reclassifies quality at now. Conflicting platform/runtime facts stay CONFLICTED.
 func MergeSnapshots(now time.Time, snapshots ...Snapshot) Snapshot {
 	observations := make([]Observation, 0, len(snapshots)*5)
+	forcedConflicts:=make(map[ObservationKind]bool)
 	for _, snapshot := range snapshots {
 		for _, evidence := range snapshot.Evidence {
 			if evidence.Quality == QualityMissing { continue }
+			if evidence.Quality == QualityConflicted { forcedConflicts[evidence.Observation.Kind]=true }
 			if err := evidence.Observation.Validate(); err == nil {
 				observations = append(observations, evidence.Observation)
 			}
@@ -165,5 +167,10 @@ func MergeSnapshots(now time.Time, snapshots ...Snapshot) Snapshot {
 		if observations[i].Value!=observations[j].Value{return observations[i].Value<observations[j].Value}
 		return !observations[i].HasValue&&observations[j].HasValue
 	})
-	return BuildSnapshot(now, observations)
+	merged:=BuildSnapshot(now,observations)
+	for kind:=range forcedConflicts {
+		entry,ok:=merged.Evidence[kind]
+		if ok { entry.Quality=QualityConflicted; merged.Evidence[kind]=entry }
+	}
+	return merged
 }
