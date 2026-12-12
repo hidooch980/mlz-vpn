@@ -27,18 +27,18 @@ func TestActivateVerifiedCoreRollsBackOnHealthFailure(t *testing.T) {
 	previous:=testActivePointer("0.9.0","previous")
 	if err:=writeActivePointer(pointerPath,previous);err!=nil{t.Fatal(err)}
 	gate:=func(fn func()error)error{return fn()}
-	err:=ActivateVerifiedCore(root,"sing-box","1.0.0",asset,gate,func(InstalledCore)error{return os.ErrInvalid})
+	err:=activateCoreFromVerifiedAsset(root,"sing-box","1.0.0",asset,gate,func(InstalledCore)error{return os.ErrInvalid})
 	if err==nil{t.Fatal("failed health check accepted")}
 	got,ok,err:=readActivePointer(pointerPath)
 	if err!=nil||!ok||got!=previous{t.Fatalf("rollback did not restore previous pointer: %+v %v",got,err)}
 	if err:=RecoverCoreActivation(root,"sing-box");err!=nil{t.Fatalf("uncommitted transaction recovery failed: %v",err)}
-	if err:=ActivateVerifiedCore(root,"sing-box","1.0.0",asset,gate,func(InstalledCore)error{return nil});err!=nil{t.Fatal(err)}
+	if err:=activateCoreFromVerifiedAsset(root,"sing-box","1.0.0",asset,gate,func(InstalledCore)error{return nil});err!=nil{t.Fatal(err)}
 	got,ok,err=readActivePointer(pointerPath)
 	if err!=nil||!ok||got.Version!="1.0.0"||got.SHA256!=hex.EncodeToString(sum[:]){t.Fatalf("successful activation pointer mismatch: %+v %v",got,err)}
 }
 
 func TestActivateVerifiedCoreRequiresDisconnectedGateAndHealthCheck(t *testing.T) {
-	if err:=ActivateVerifiedCore(t.TempDir(),"sing-box","1.0.0",CoreAsset{},nil,nil);err==nil{t.Fatal("activation without safety gates accepted")}
+	if err:=activateCoreFromVerifiedAsset(t.TempDir(),"sing-box","1.0.0",CoreAsset{},nil,nil);err==nil{t.Fatal("activation without safety gates accepted")}
 }
 
 func TestRecoverCoreActivationRestoresUncommittedJournal(t *testing.T) {
