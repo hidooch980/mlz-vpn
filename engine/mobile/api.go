@@ -32,6 +32,7 @@ var (
 	orch         *orchestrator.Orchestrator
 	bgCancel     context.CancelFunc
 	activeRunner orchestrator.CoreRunner
+	asiPlatformRegistry = asi.NewEvidenceRegistry()
 )
 
 // Init initializes the shared Android Go engine inside MlzVpnService and
@@ -48,6 +49,7 @@ func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, p
 	}
 	runner := newAndroidRunner(cacheDir, tunFD, protector, networkJSON)
 	activeRunner = runner
+	_ = recordAndroidPlatformEvidence(networkJSON)
 	orch = orchestrator.New(orchestrator.Config{
 		CurrentBuild:    111,
 		CurrentVersion:  "1.0.11",
@@ -89,6 +91,9 @@ func UpdatePlatformNetwork(networkJSON string) (out string) {
 	mu.Unlock()
 	if runner == nil {
 		return `{"ok":false,"error":"هسته هنوز راه‌اندازی نشده است.","code":"not_initialized"}`
+	}
+	if err := recordAndroidPlatformEvidence(networkJSON); err != nil {
+		return `{"ok":false,"error":"invalid Android network evidence"}`
 	}
 	updater, ok := runner.(interface{ updateNetworkJSON(string) })
 	if !ok {
@@ -335,6 +340,37 @@ func GetStatusJSON() (out string) {
 	return string(b)
 }
 
+// recordAndroidPlatformEvidence converts Kotlin ConnectivityManager facts into
+// bounded ASI observations. An active Android network is not proof of end-to-end
+// route health, and configured DNS is not proof of resolver reachability.
+func recordAndroidPlatformEvidence(raw string) error {
+	if strings.TrimSpace(raw) == "" || len(raw) > 256<<10 {
+		return fmt.Errorf("Android network snapshot is empty or oversized")
+	}
+	var snapshot map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
+		return fmt.Errorf("decode Android network snapshot: %w", err)
+	}
+	var defaultName string
+	var defaultIndex int32
+	_ = json.Unmarshal(snapshot["default"], &defaultName)
+	_ = json.Unmarshal(snapshot["default_index"], &defaultIndex)
+	now := time.Now()
+	routeState := asi.StateUnknown
+	if strings.TrimSpace(defaultName) != "" && defaultIndex > 0 {
+		routeState = asi.StateUp
+	}
+	observations := []asi.Observation{
+		{Kind:asi.ObservationRouteState,State:routeState,Source:"android.connectivity",ObservedAt:now,ExpiresAt:now.Add(30*time.Second)},
+		{Kind:asi.ObservationDNSState,State:asi.StateUnknown,Source:"android.connectivity",ObservedAt:now,ExpiresAt:now.Add(30*time.Second)},
+	}
+	if err := asi.ValidateObserverBatch("android.connectivity",now,observations); err != nil { return err }
+	for _, observation := range observations {
+		if err := asiPlatformRegistry.Upsert(observation); err != nil { return err }
+	}
+	return nil
+}
+
 // GetASIStatusJSON returns the current read-only ASI evidence snapshot and
 // recommendation. It never starts probes, changes network settings, or
 // controls the VPN. Missing independent DNS/route/transport evidence remains
@@ -358,6 +394,12 @@ func GetASIStatusJSON() (out string) {
 	}
 	now := time.Now()
 	evidence := asi.CaptureRuntimeSnapshot(now, state, core, latencyMS, time.Minute)
+	platformEvidence := asiPlatformRegistry.Snapshot(now)
+	for _, kind := range []asi.ObservationKind{asi.ObservationDNSState, asi.ObservationRouteState} {
+		if item, ok := platformEvidence.Evidence[kind]; ok && item.Quality != asi.QualityMissing {
+			evidence.Evidence[kind] = item
+		}
+	}
 	decision := asi.EvaluateEvidence(evidence)
 	response := struct {
 		Mode     string       `json:"mode"`
