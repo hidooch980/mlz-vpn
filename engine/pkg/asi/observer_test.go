@@ -61,3 +61,11 @@ func TestValidateObserverBatchRejectsTooManyObservations(t *testing.T) {
 		t.Fatalf("oversized batch error = %v", err)
 	}
 }
+
+func TestValidateObserverBatchRejectsInvalidObserverIdentifierCharacters(t *testing.T) {
+	now := time.Now()
+	observation := Observation{Kind: ObservationDNSState, State: StateUp, Source: "windows.dns", ObservedAt: now, ExpiresAt: now.Add(time.Minute)}
+	if err := ValidateObserverBatch("windows dns", now, []Observation{observation}); !errors.Is(err, ErrInvalidObserverID) {
+		t.Fatalf("invalid observer identifier error = %v", err)
+	}
+}
