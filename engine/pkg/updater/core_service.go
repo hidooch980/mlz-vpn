@@ -65,12 +65,12 @@ func (s CoreUpdateService) Check(ctx context.Context, installed map[string]strin
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxManifestBytes+1))
 	if err != nil { return out, err }
 	if len(raw) == 0 || len(raw) > maxManifestBytes { return out, fmt.Errorf("core manifest size is invalid") }
-	var manifest CoreManifest
-	if err := json.Unmarshal(raw, &manifest); err != nil { return out, fmt.Errorf("decode core manifest: %w", err) }
+	manifest, err := DecodeCoreManifest(raw)
+	if err != nil { return out, err }
 	last, err := readCoreSequence(s.SequencePath)
 	if err != nil { return out, err }
-	if err := VerifyCoreManifest(s.PublicKeyBase64, &manifest, out.CheckedAt, last); err != nil { return out, err }
-	candidates, err := PlanCoreUpdates(&manifest, platform, installed)
+	if err := VerifyCoreManifest(s.PublicKeyBase64, manifest, out.CheckedAt, last); err != nil { return out, err }
+	candidates, err := PlanCoreUpdates(manifest, platform, installed)
 	if err != nil { return out, err }
 	if err := writeCoreSequence(s.SequencePath, manifest.Sequence); err != nil { return out, err }
 	out.Sequence = manifest.Sequence
