@@ -25,3 +25,7 @@ Commit `417f612cb36f32eb142e641503e8f97c3f8c97e2` restricts CI token permissions
 - Production: demonstrate QA-only flags are excluded.
 - Dependencies and secrets: record scan date, scope and remediation status without exposing secret values.
 - Release: retain test evidence and require human approval; unresolved high-severity findings block approval.
+
+## Android FileProvider review
+
+The main manifest declares a non-exported FileProvider with URI grants. Its file_paths.xml includes a broad internal files root (`path="."`). This is a potential excessive sharing scope, not evidence of exploitation. Review all URI grant call sites, restrict shared directories to necessary files, and test that unrelated private files cannot be shared. Also verify backup exclusions and the merged release manifest. Status: open.
