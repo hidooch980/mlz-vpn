@@ -16,3 +16,7 @@ Release decision: pending evidence and maintainer approval.
 | [427](https://github.com/hidooch980/mlz-vpn/actions/runs/49222857601) | CI credential hardening | Passed; all four jobs completed successfully |
 
 Automated results do not establish physical-device compatibility, installer signing, privacy compliance or complete security. Stable release remains NO-GO pending evidence.
+
+## CI run 439
+
+All four jobs completed successfully for commit `826e209b80bf096206793bb146f565867b4b9f55`. Evidence: https://github.com/hidooch980/mlz-vpn/actions/runs/49223609034. Physical-device backup behavior and release APK validation remain unverified.
