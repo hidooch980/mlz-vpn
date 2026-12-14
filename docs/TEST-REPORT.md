@@ -20,3 +20,7 @@ Automated results do not establish physical-device compatibility, installer sign
 ## CI run 439
 
 All four jobs completed successfully for commit `826e209b80bf096206793bb146f565867b4b9f55`. Evidence: https://github.com/hidooch980/mlz-vpn/actions/runs/49223609034. Physical-device backup behavior and release APK validation remain unverified.
+
+## CI run 442
+
+All four jobs passed for commit `f703646a6b180b86605ac6c527c38f49dca12b31`. Evidence: https://github.com/hidooch980/mlz-vpn/actions/runs/49224092717. This does not verify the final APK signature or physical-device behavior.
