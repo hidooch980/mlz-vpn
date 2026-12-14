@@ -213,7 +213,7 @@ jobs:
         run: |
           .\scripts\build_windows_installer.ps1 -ReleaseDir "app\build\windows\x64\runner\Release" -OutputPath "dist\windows-x64\mlz-vpn-windows-x64-setup.exe"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-x64
           path: |
@@ -293,7 +293,7 @@ jobs:
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ../dist/android/mlz-vpn-android-armv7.apk
           cp build/app/outputs/flutter-apk/app-x86_64-release.apk ../dist/android/mlz-vpn-android-x86_64.apk
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-apks
           path: dist/android/*.apk
