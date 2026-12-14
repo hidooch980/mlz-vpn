@@ -41,3 +41,7 @@ The inspected Gradle configuration permits debug signing as a release fallback w
 ## Release signing remediation follow-up
 
 Commit `3044532e9d83c27853656bd2946f9cf053636c59` removes the debug signing fallback. This does not guarantee that unsigned artifacts cannot be generated. Require independent verification of the final APK signer against the trusted release certificate before distribution. Status: partially remediated; release artifact verification pending.
+
+## G03 source review evidence
+
+MainActivity.kt uses FileProvider at two reviewed APK installation call sites, with read URI grants and no write grant observed there. The XML still maps the entire internal files directory. This is a potential excessive exposure surface, not a demonstrated exploit. Review all callers and require negative tests proving unrelated private files cannot be shared. G03 remains open.
