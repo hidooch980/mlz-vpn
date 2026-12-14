@@ -15,7 +15,7 @@ CI run 418 passed four jobs. Stable release approval remains blocked pending rem
 
 ## CI credential hardening follow-up
 
-Commit `417f612cb36f32eb142e641503e8f97c3f8c97e2` restricts CI token permissions to contents: read and disables checkout credential persistence. Verification: run 427 was queued at last inspection; remediation is not yet validated.
+Commit `417f612cb36f32eb142e641503e8f97c3f8c97e2` restricts CI token permissions to contents: read and disables checkout credential persistence. Verification: CI run 427 completed successfully across all four jobs. This confirms automated regression tests passed after the credential hardening changes; it is not a full security audit.
 
 ## Release acceptance evidence
 
