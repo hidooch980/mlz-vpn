@@ -12,3 +12,16 @@ Scope: README, build/release documentation, privacy notice, known issues and CI 
 | Dependency and secret scan evidence absent | Medium | Open |
 
 CI run 418 passed four jobs. Stable release approval remains blocked pending remediation and evidence. No runtime changes made.
+
+## CI credential hardening follow-up
+
+Commit `417f612cb36f32eb142e641503e8f97c3f8c97e2` restricts CI token permissions to contents: read and disables checkout credential persistence. Verification: run 427 was queued at last inspection; remediation is not yet validated.
+
+## Release acceptance evidence
+
+- TLS: reject invalid, expired and hostname-mismatched certificates; no insecure fallback.
+- Installer: verify publisher signature and integrity.
+- Privacy: document actual data collection, retention and deletion; redact credentials from logs.
+- Production: demonstrate QA-only flags are excluded.
+- Dependencies and secrets: record scan date, scope and remediation status without exposing secret values.
+- Release: retain test evidence and require human approval; unresolved high-severity findings block approval.
