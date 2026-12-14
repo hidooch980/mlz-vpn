@@ -45,3 +45,7 @@ Commit `3044532e9d83c27853656bd2946f9cf053636c59` removes the debug signing fall
 ## G03 source review evidence
 
 MainActivity.kt uses FileProvider at two reviewed APK installation call sites, with read URI grants and no write grant observed there. The XML still maps the entire internal files directory. This is a potential excessive exposure surface, not a demonstrated exploit. Review all callers and require negative tests proving unrelated private files cannot be shared. G03 remains open.
+
+## G03 remediation evidence
+
+Commit `5995a53bd2f58172af7deae3809eca4f1fa062ea` removes the broad internal files root from FileProvider. CI run 447 is pending. Device-level negative tests and compatibility review remain required; G03 is not closed.
