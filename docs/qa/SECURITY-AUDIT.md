@@ -37,3 +37,7 @@ Commit `09c21608a06b2dc7827a254b0354fe8f7e121585` sets allowBackup=false in the 
 ## Release signing finding
 
 The inspected Gradle configuration permits debug signing as a release fallback when release credentials are absent. Require release signing verification before distribution. Status: open.
+
+## Release signing remediation follow-up
+
+Commit `3044532e9d83c27853656bd2946f9cf053636c59` removes the debug signing fallback. This does not guarantee that unsigned artifacts cannot be generated. Require independent verification of the final APK signer against the trusted release certificate before distribution. Status: partially remediated; release artifact verification pending.
