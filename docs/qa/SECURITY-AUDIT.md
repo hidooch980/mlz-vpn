@@ -29,3 +29,11 @@ Commit `417f612cb36f32eb142e641503e8f97c3f8c97e2` restricts CI token permissions
 ## Android FileProvider review
 
 The main manifest declares a non-exported FileProvider with URI grants. Its file_paths.xml includes a broad internal files root (`path="."`). This is a potential excessive sharing scope, not evidence of exploitation. Review all URI grant call sites, restrict shared directories to necessary files, and test that unrelated private files cannot be shared. Also verify backup exclusions and the merged release manifest. Status: open.
+
+## Android backup hardening
+
+Commit `09c21608a06b2dc7827a254b0354fe8f7e121585` sets allowBackup=false in the main manifest. Verify the merged release manifest and device-to-device transfer behavior before closing this finding. Existing cloud backups and OEM-specific transfer behavior are not certified by this change.
+
+## Release signing finding
+
+The inspected Gradle configuration permits debug signing as a release fallback when release credentials are absent. Require release signing verification before distribution. Status: open.
