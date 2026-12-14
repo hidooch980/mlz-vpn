@@ -24,3 +24,7 @@ All four jobs completed successfully for commit `826e209b80bf096206793bb146f5658
 ## CI run 442
 
 All four jobs passed for commit `f703646a6b180b86605ac6c527c38f49dca12b31`. Evidence: https://github.com/hidooch980/mlz-vpn/actions/runs/49224092717. This does not verify the final APK signature or physical-device behavior.
+
+## CI run 447
+
+All four jobs passed for commit `5995a53bd2f58172af7deae3809eca4f1fa062ea`. Evidence: https://github.com/hidooch980/mlz-vpn/actions/runs/49225451674. Historical total: 20 successful jobs across five reviewed runs. This does not establish device-level FileProvider security or APK signing validity.
