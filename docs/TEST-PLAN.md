@@ -14,3 +14,19 @@ Record commit, build, operating system, device, expected result, actual result a
 | QA08 | Resource consumption | Measured and reviewed |
 
 Run on supported Android and Windows versions. Stable release requires reviewed evidence.
+
+## Ordered security and quality acceptance gates
+
+| Gate | Evidence required | Acceptance |
+|---|---|---|
+| G01 | CI runs 418, 427, 439, 442 | All four jobs in each run passed (historical baseline) |
+| G02 | Merged Android release manifest | Backup policy and component permissions reviewed |
+| G03 | FileProvider negative tests | Unrelated private files cannot be shared |
+| G04 | TLS negative tests | Invalid, expired and mismatched certificates rejected |
+| G05 | Release signer evidence | Trusted release certificate; reject unsigned/debug artifacts |
+| G06 | Dependency and secret scan reports | No unresolved known high/critical findings |
+| G07 | UI accessibility and lifecycle test records | No blocking defects |
+| G08 | Authorized device and installer QA | Recorded results for supported platforms |
+| G09 | Independent review | Maintainer approval with evidence; no unresolved release blockers |
+
+Only G01 has historical passing evidence. All other gates remain open until independently verified. Do not publish based solely on CI success.
