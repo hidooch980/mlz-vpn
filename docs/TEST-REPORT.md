@@ -1,9 +1,18 @@
 # Test report
 
-Status: NOT RUN. No test results are certified by this document.
+Status: PARTIAL EVIDENCE. Manual QA01–QA08 remain unverified.
 
 | Test ID | Commit | Device / OS | Result | Evidence |
 |---|---|---|---|---|
 | QA01–QA08 | Pending | Pending | Not run | Pending |
 
 Release decision: pending evidence and maintainer approval.
+
+## Automated CI evidence
+
+| Run | Scope | Result |
+|---|---|---|
+| [418](https://github.com/hidooch980/mlz-vpn/actions/runs/49222200656) | Four automated jobs | Passed |
+| [427](https://github.com/hidooch980/mlz-vpn/actions/runs/49222857601) | CI credential hardening | Queued at last inspection; not certified |
+
+Automated results do not establish physical-device compatibility, installer signing, privacy compliance or complete security. Stable release remains NO-GO pending evidence.
