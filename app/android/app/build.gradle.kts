@@ -7,7 +7,7 @@ plugins {
 }
 
 // Release signing is loaded from android/key.properties (CI decodes it from
-// repository secrets). Debug signing is only a local-development fallback.
+// repository secrets). Release builds must not use debug signing.
 val keystoreProperties = Properties()
 val keystoreFile = rootProject.file("key.properties")
 if (keystoreFile.exists()) {
@@ -54,7 +54,6 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release")
-                ?: signingConfigs.getByName("debug")
         }
     }
 }
