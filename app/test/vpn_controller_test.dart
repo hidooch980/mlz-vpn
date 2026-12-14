@@ -10,6 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 class FakeBridge implements EngineBridge {
   Completer<Map<String, dynamic>>? connectCompleter;
   Object? disconnectError;
+  String stopState = 'disconnected';
+  Completer<Map<String, dynamic>>? pendingStatus;
   final List<Object> statusQueue = [];
   int statusCalls = 0;
 
@@ -28,12 +30,13 @@ class FakeBridge implements EngineBridge {
   @override
   Future<Map<String, dynamic>> disconnect() async {
     if (disconnectError != null) throw disconnectError!;
-    return {'state': 'disconnected'};
+    return {'state': stopState};
   }
 
   @override
   Future<Map<String, dynamic>> getStatus() async {
     statusCalls++;
+    if (pendingStatus != null) return pendingStatus!.future;
     final next =
         statusQueue.isEmpty ? {'state': 'connected'} : statusQueue.removeAt(0);
     if (next is Map<String, dynamic>) return next;
@@ -93,7 +96,7 @@ void main() {
     bridge.connectCompleter!.completeError(const EngineApiException(
         code: EngineApiException.codeAborted, messageFA: 'اتصال لغو شد.'));
     await connecting;
-    expect(ctrl.current.connState, isNot(VpnConnectionState.error));
+    expect(ctrl.current.connState, VpnConnectionState.disconnected);
   });
 
   test('a failed connect shows the engine Persian reason', () async {
@@ -155,8 +158,63 @@ void main() {
     bridge.disconnectError =
         EngineApiException.of(EngineApiException.codeTimeout);
     await ctrl.toggleConnection();
-    expect(ctrl.current.connState, VpnConnectionState.disconnected);
+    expect(ctrl.current.connState, VpnConnectionState.error);
     expect(ctrl.current.errorMessageFA, contains('قطع اتصال'));
+    bridge.disconnectError = null;
+    await ctrl.toggleConnection();
+    expect(ctrl.current.connState, VpnConnectionState.disconnected);
+  });
+
+  test('country change requires a confirmed stop before reconnect', () async {
+    final (ctrl, bridge) = await make();
+    final start = ctrl.toggleConnection();
+    final original = bridge.connectCompleter!;
+    original.complete({'state': 'connected'});
+    await start;
+    bridge.stopState = 'connected';
+    await ctrl.selectCountry(ctrl.current.country);
+    expect(ctrl.current.connState, VpnConnectionState.error);
+    expect(bridge.connectCompleter, same(original));
+  });
+
+  test('elapsed time follows clock and stop clears session data', () async {
+    var now = DateTime.utc(2026);
+    final bridge = FakeBridge();
+    final ctrl = VpnController(bridge, now: () => now);
+    addTearDown(ctrl.dispose);
+    final start = ctrl.toggleConnection();
+    bridge.connectCompleter!.complete({'state': 'connected'});
+    await start;
+    now = now.add(const Duration(seconds: 75));
+    await ctrl.pollOnce();
+    await ctrl.pollOnce();
+    expect(ctrl.current.connectedSeconds, 75);
+    expect(ctrl.current.realDelayMs, 90);
+    await ctrl.toggleConnection();
+    expect(ctrl.current.connectedSeconds, 0);
+    expect(ctrl.current.realDelayMs, 0);
+    expect(ctrl.current.lastIpTest, isNull);
+  });
+
+  testWidgets('slow progress requests do not overlap or survive cancel',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'last_update_check_ms': DateTime.now().millisecondsSinceEpoch,
+    });
+    final bridge = FakeBridge()
+      ..pendingStatus = Completer<Map<String, dynamic>>();
+    final ctrl = VpnController(bridge);
+    addTearDown(ctrl.dispose);
+    final start = ctrl.toggleConnection();
+    await tester.pump(const Duration(seconds: 6));
+    expect(bridge.statusCalls, 1);
+    await ctrl.toggleConnection();
+    bridge.pendingStatus!.complete({'fallback_status_fa': 'old'});
+    bridge.connectCompleter!.complete({'state': 'connected'});
+    await start;
+    await tester.pump(const Duration(seconds: 3));
+    expect(bridge.statusCalls, 1);
+    expect(ctrl.current.fallbackStatusFA, isNull);
   });
 
   test('overlapping polls are skipped', () async {

@@ -174,6 +174,11 @@ const bool kQaIranMock =
 class VpnController extends StateNotifier<MlzAppState> {
   final EngineBridge _bridge;
   Timer? _pollTimer;
+  Timer? _progressTimer;
+  final DateTime Function() _now;
+  DateTime? _connectedAt;
+  bool _stopping = false;
+  bool _retryStop = false;
   bool _ipAutoTested = false;
   bool _pollInFlight = false;
   int _pollFailures = 0;
@@ -186,7 +191,9 @@ class VpnController extends StateNotifier<MlzAppState> {
   /// engine is gone instead of showing a stale "connected".
   static const int maxPollFailures = 3;
 
-  VpnController(this._bridge) : super(const MlzAppState()) {
+  VpnController(this._bridge, {DateTime Function()? now})
+      : _now = now ?? DateTime.now,
+        super(const MlzAppState()) {
     _loadPrefs();
   }
 
@@ -203,6 +210,7 @@ class VpnController extends StateNotifier<MlzAppState> {
       if (info.version.isNotEmpty) version = info.version;
     } catch (_) {}
 
+    if (!mounted) return;
     state = state.copyWith(
       themeMode: ThemeMode.values[themeIndex.clamp(0, 2)],
       appLockEnabled: appLock,
@@ -226,7 +234,9 @@ class VpnController extends StateNotifier<MlzAppState> {
   }
 
   Future<void> toggleConnection() async {
-    if (state.connState == VpnConnectionState.connected ||
+    if (_stopping) return;
+    if (_retryStop ||
+        state.connState == VpnConnectionState.connected ||
         state.connState == VpnConnectionState.connecting ||
         state.connState == VpnConnectionState.healing) {
       await _disconnect();
@@ -234,17 +244,24 @@ class VpnController extends StateNotifier<MlzAppState> {
     }
 
     _ipAutoTested = false;
+    _connectedAt = null;
+    _stopTelemetryPoll();
     final generation = ++_connectGeneration;
     state = state.copyWith(
         connState: VpnConnectionState.connecting,
+        ipTesting: false,
+        realDelayMs: 0,
         errorMessageFA: null,
         fallbackStatusFA: null,
         lastIpTest: null,
         connectedSeconds: 0);
     // While the engine walks feed servers and then the emergency chain
     // (WARP -> Psiphon -> Tor), surface which fallback is being tried.
-    final progressTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
-      if (state.connState != VpnConnectionState.connecting) return;
+    var checking = false;
+    final progressTimer =
+        _progressTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (checking || state.connState != VpnConnectionState.connecting) return;
+      checking = true;
       try {
         final snap = await _bridge.getStatus();
         final status = fallbackStatusFromSnapshot(snap);
@@ -252,7 +269,11 @@ class VpnController extends StateNotifier<MlzAppState> {
             state.connState == VpnConnectionState.connecting) {
           state = state.copyWith(fallbackStatusFA: status);
         }
-      } catch (_) {}
+      } catch (_) {
+        // Progress is optional; the connect request reports failures.
+      } finally {
+        checking = false;
+      }
     });
     try {
       final snap = await _bridge.connect(
@@ -263,13 +284,23 @@ class VpnController extends StateNotifier<MlzAppState> {
         killSwitch: state.killSwitch,
       );
       progressTimer.cancel();
-      if (generation != _connectGeneration || snap['aborted'] == true) return;
+      if (generation != _connectGeneration) return;
+      if (snap['aborted'] == true) {
+        state = state.copyWith(connState: VpnConnectionState.disconnected);
+        return;
+      }
       _applySnapshot(snap, connecting: true);
-      _startTelemetryPoll();
+      if (state.connState != VpnConnectionState.error &&
+          state.connState != VpnConnectionState.disconnected) {
+        _startTelemetryPoll();
+      }
     } catch (e) {
       progressTimer.cancel();
       if (generation != _connectGeneration) return;
-      if (e is EngineApiException && e.isAborted) return;
+      if (e is EngineApiException && e.isAborted) {
+        state = state.copyWith(connState: VpnConnectionState.disconnected);
+        return;
+      }
       _ipAutoTested = false;
       state = state.copyWith(
         connState: VpnConnectionState.error,
@@ -299,27 +330,44 @@ class VpnController extends StateNotifier<MlzAppState> {
     }
   }
 
-  Future<void> _disconnect() async {
-    _connectGeneration++;
+  Future<bool> _disconnect() async {
+    if (_stopping) return false;
+    _stopping = true;
+    final generation = ++_connectGeneration;
+    _progressTimer?.cancel();
     _stopTelemetryPoll();
     String? failure;
     try {
-      await _bridge.disconnect();
+      final reply =
+          await _bridge.disconnect().timeout(const Duration(seconds: 20));
+      if (reply['state'] != 'disconnected') {
+        failure = 'قطع اتصال تأیید نشد.';
+      }
     } catch (e) {
-      // The UI still shows "disconnected" (the engine tears down on its own
-      // when it is gone), but the user learns that the stop was not confirmed.
       failure = 'قطع اتصال تأیید نشد: ${_cleanError(e)}';
+    } finally {
+      _stopping = false;
     }
+    if (generation != _connectGeneration) return false;
+    _retryStop = failure != null;
+    _connectedAt = null;
     _ipAutoTested = false;
     state = state.copyWith(
-      connState: VpnConnectionState.disconnected,
+      connState: _retryStop
+          ? VpnConnectionState.error
+          : VpnConnectionState.disconnected,
+      realDelayMs: 0,
+      ipTesting: false,
       lastIpTest: null,
       connectedSeconds: 0,
       uploadBps: 0,
       downloadBps: 0,
-      errorMessageFA: failure,
+      errorMessageFA: failure == null
+          ? null
+          : '$failure برای تلاش دوباره برای قطع، دکمه را بزنید.',
       fallbackStatusFA: null,
     );
+    return !_retryStop;
   }
 
   void _stopTelemetryPoll() {
@@ -342,8 +390,13 @@ class VpnController extends StateNotifier<MlzAppState> {
 
   @visibleForTesting
   Future<void> pollOnce() async {
-    if (state.connState == VpnConnectionState.connected) {
-      state = state.copyWith(connectedSeconds: state.connectedSeconds + 1);
+    if (_stopping || _retryStop) return;
+    if (state.connState == VpnConnectionState.connected &&
+        _connectedAt != null) {
+      final elapsed = _now().difference(_connectedAt!).inSeconds;
+      if (elapsed > state.connectedSeconds) {
+        state = state.copyWith(connectedSeconds: elapsed);
+      }
     }
     if (_pollInFlight) return;
     _pollInFlight = true;
@@ -365,8 +418,14 @@ class VpnController extends StateNotifier<MlzAppState> {
       _pollFailures++;
       if (_pollFailures >= maxPollFailures) {
         _stopTelemetryPoll();
+        _connectGeneration++;
+        _connectedAt = null;
         state = state.copyWith(
           connState: VpnConnectionState.error,
+          realDelayMs: 0,
+          connectedSeconds: 0,
+          lastIpTest: null,
+          ipTesting: false,
           uploadBps: 0,
           downloadBps: 0,
           errorMessageFA: 'ارتباط با هستهٔ برنامه قطع شد؛ دوباره وصل شوید.',
@@ -398,12 +457,24 @@ class VpnController extends StateNotifier<MlzAppState> {
         (serverError == null || serverError.isEmpty);
 
     final countries = CountryChoice.listFromStatus(snap['countries']);
+    final ended =
+        st == VpnConnectionState.disconnected || st == VpnConnectionState.error;
+    if (ended) {
+      _connectGeneration++;
+      _connectedAt = null;
+      _ipAutoTested = false;
+    } else if (st == VpnConnectionState.connected) {
+      _connectedAt ??= _now();
+    }
     state = state.copyWith(
+      connectedSeconds: ended ? 0 : state.connectedSeconds,
+      ipTesting: ended ? false : state.ipTesting,
       countries: countries,
       country: countries == null ? null : _refreshSelected(countries),
       connState: st,
-      realDelayMs:
-          (stats['real_delay_ms'] as num?)?.toInt() ?? state.realDelayMs,
+      realDelayMs: ended
+          ? 0
+          : ((stats['real_delay_ms'] as num?)?.toInt() ?? state.realDelayMs),
       uploadBps: (stats['upload_bps'] as num?)?.toInt() ?? 0,
       downloadBps: (stats['download_bps'] as num?)?.toInt() ?? 0,
       uploadTotalBytes: (stats['upload_total_bytes'] as num?)?.toInt() ??
@@ -412,8 +483,11 @@ class VpnController extends StateNotifier<MlzAppState> {
           state.downloadTotalBytes,
       lanShare:
           lanRaw != null ? LanShareModel.fromJson(lanRaw) : state.lanShare,
-      lastIpTest:
-          ipRaw != null ? IpTestResultModel.fromJson(ipRaw) : state.lastIpTest,
+      lastIpTest: ended
+          ? null
+          : (ipRaw != null
+              ? IpTestResultModel.fromJson(ipRaw)
+              : state.lastIpTest),
       errorMessageFA: keepError
           ? state.errorMessageFA
           : (serverError == null || serverError.isEmpty ? null : serverError),
@@ -450,14 +524,16 @@ class VpnController extends StateNotifier<MlzAppState> {
       final snap = await _bridge.getStatus();
       final rows = CountryChoice.listFromStatus(snap['countries']);
       if (rows != null) {
-        state = state.copyWith(countries: rows, country: _refreshSelected(rows));
+        state =
+            state.copyWith(countries: rows, country: _refreshSelected(rows));
       }
     } catch (_) {}
   }
 
   /// Triggered when the user clicks on the IP display rectangle.
   Future<void> testIpRectangle() async {
-    if (state.ipTesting) return;
+    if (state.ipTesting || _stopping || _retryStop) return;
+    final generation = _connectGeneration;
     state = state.copyWith(ipTesting: true);
     try {
       final IpTestResultModel res;
@@ -474,12 +550,14 @@ class VpnController extends StateNotifier<MlzAppState> {
       } else {
         res = await _bridge.testIpHealth().timeout(const Duration(seconds: 20));
       }
+      if (generation != _connectGeneration) return;
       state = state.copyWith(
         ipTesting: false,
         lastIpTest: res,
         realDelayMs: res.realDelayMs > 0 ? res.realDelayMs : state.realDelayMs,
       );
     } catch (e) {
+      if (generation != _connectGeneration) return;
       state = state.copyWith(
         ipTesting: false,
         errorMessageFA: e is TimeoutException
@@ -492,16 +570,14 @@ class VpnController extends StateNotifier<MlzAppState> {
   Future<void> selectCountry(CountryChoice choice) async {
     state = state.copyWith(country: choice);
     if (state.connState == VpnConnectionState.connected) {
-      await _disconnect();
-      await toggleConnection();
+      if (await _disconnect()) await toggleConnection();
     }
   }
 
   Future<void> selectEngineMode(EngineModeOption mode) async {
     state = state.copyWith(engineMode: mode);
     if (state.connState == VpnConnectionState.connected) {
-      await _disconnect();
-      await toggleConnection();
+      if (await _disconnect()) await toggleConnection();
     }
   }
 
@@ -633,8 +709,11 @@ class VpnController extends StateNotifier<MlzAppState> {
   }
 
   Future<void> _refreshStatusSnapshot() async {
+    if (_stopping || _retryStop) return;
+    final generation = _connectGeneration;
     try {
       final snap = await _bridge.getStatus();
+      if (generation != _connectGeneration) return;
       _applySnapshot(snap);
     } catch (_) {}
   }
@@ -737,6 +816,7 @@ class VpnController extends StateNotifier<MlzAppState> {
   @override
   void dispose() {
     _connectGeneration++;
+    _progressTimer?.cancel();
     _pollTimer?.cancel();
     _bridge.dispose();
     super.dispose();

@@ -9,7 +9,11 @@ on:
       tag:
         description: 'Release tag name (must match pubspec, e.g. v1.0.0)'
         required: true
-        default: 'v1.0.10'
+        default: 'v1.0.11'
+      publish:
+        description: 'Publish GitHub release (otherwise only upload artifacts)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -287,7 +291,11 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
-          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
+          for attempt in 1 2 3; do
+            if flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep $((attempt * 30))
+          done
           mkdir -p ../dist/android
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../dist/android/mlz-vpn-android-arm64.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ../dist/android/mlz-vpn-android-armv7.apk
@@ -299,6 +307,7 @@ jobs:
           path: dist/android/*.apk
 
   publish-release:
+    if: github.event_name == 'push' || inputs.publish == true
     needs: [ build-windows, build-android ]
     runs-on: ubuntu-latest
     steps:
