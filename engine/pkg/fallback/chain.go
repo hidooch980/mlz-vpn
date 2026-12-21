@@ -49,13 +49,12 @@ func DefaultChain(cfg ChainConfig) []Transport {
 	if cfg.Android {
 		return chain
 	}
+	tor := &torTransport{cfg: cfg}
 	return append(chain,
 		&sidecarTransport{kind: model.CorePsiphon, budget: 90 * time.Second, start: func(ctx context.Context) (*cores.SidecarProcess, error) {
 			return cores.StartPsiphon(ctx, cfg.Binaries, filepath.Join(cfg.StateDir, "psiphon"), 75*time.Second)
 		}},
-		&sidecarTransport{kind: model.CoreTor, budget: 150 * time.Second, start: func(ctx context.Context) (*cores.SidecarProcess, error) {
-			return cores.StartTor(ctx, cfg.Binaries, filepath.Join(cfg.StateDir, "tor"), 140*time.Second)
-		}},
+		tor,
 	)
 }
 
@@ -129,4 +128,60 @@ func ActiveStatusFA(kind model.CoreKind) string {
 		msg += " سرعت این مسیر کم است."
 	}
 	return msg
+}
+
+// torTransport is the Tor fallback with feed-provided bridge lines
+// (wave 1.2.0 Snowflake/WebTunnel), set before each chain walk.
+type torTransport struct {
+	cfg ChainConfig
+
+	mu        sync.Mutex
+	proc      *cores.SidecarProcess
+	snowflake []string
+	webtunnel []string
+}
+
+func (t *torTransport) Kind() model.CoreKind  { return model.CoreTor }
+func (t *torTransport) Budget() time.Duration { return 150 * time.Second }
+
+// SetBridges records healthiest-first bridge lines from the signed feed.
+func (t *torTransport) SetBridges(snowflake, webtunnel []string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.snowflake = append([]string(nil), snowflake...)
+	t.webtunnel = append([]string(nil), webtunnel...)
+}
+
+func (t *torTransport) Prepare(ctx context.Context) (Route, error) {
+	t.Stop()
+	t.mu.Lock()
+	snow, web := t.snowflake, t.webtunnel
+	t.mu.Unlock()
+	proc, err := cores.StartTorWithBridges(ctx, t.cfg.Binaries,
+		filepath.Join(t.cfg.StateDir, "tor"), 140*time.Second, snow, web)
+	if err != nil {
+		return Route{}, err
+	}
+	t.mu.Lock()
+	t.proc = proc
+	t.mu.Unlock()
+	return Route{UpstreamSocks: proc.SocksAddress()}, nil
+}
+
+func (t *torTransport) Stop() {
+	t.mu.Lock()
+	proc := t.proc
+	t.proc = nil
+	t.mu.Unlock()
+	proc.Stop()
+}
+
+// SetTorBridges hands feed bridge lines to the Tor transport in chain, if
+// present. Other transports are untouched.
+func SetTorBridges(chain []Transport, snowflake, webtunnel []string) {
+	for _, tr := range chain {
+		if tor, ok := tr.(*torTransport); ok {
+			tor.SetBridges(snowflake, webtunnel)
+		}
+	}
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' show Scrollable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mlz_vpn/main.dart';
@@ -46,6 +47,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         find.text('حالت اتصال (اتوماتیک یا بر اساس هسته‌ها)'), findsOneWidget);
+    // Wave 1.2.0 profiles lengthened the picker; scroll to the Xray group.
+    await tester.scrollUntilVisible(find.text('ضدفیلتر Xray'), 200,
+        scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('ضدفیلتر Xray'));
     await tester.pumpAndSettle();
     expect(find.text('ضدفیلتر Xray'), findsOneWidget);

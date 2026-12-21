@@ -15,9 +15,24 @@ class MlzTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        refreshTile()
+    }
+
+    /** Wave 1.3.0: tile shows the same honest status as widget/app. */
+    private fun refreshTile() {
+        val state = MlzWidgetState.currentState(this)
         qsTile?.apply {
-            state = if (MlzVpnService.isRunning || MlzVpnService.isStarting) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            // Only a confirmed tunnel is ACTIVE; connecting is not
+            // shown as protected.
+            this.state = if (MlzWidgetState.isActive(state)) {
+                Tile.STATE_ACTIVE
+            } else {
+                Tile.STATE_INACTIVE
+            }
             label = "MLZ VPN"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                subtitle = MlzWidgetState.statusLabelFA(state)
+            }
             updateTile()
         }
     }
@@ -29,8 +44,8 @@ class MlzTileService : TileService() {
         if (MlzVpnService.isRunning || MlzVpnService.isStarting) {
             val stop = Intent(this, MlzVpnService::class.java).apply { action = MlzVpnService.ACTION_STOP }
             startService(stop)
-            qsTile?.state = Tile.STATE_INACTIVE
-            qsTile?.updateTile()
+            MlzWidgetState.publish(this, MlzWidgetState.STATE_DISCONNECTED)
+            refreshTile()
             return
         }
 
@@ -41,8 +56,9 @@ class MlzTileService : TileService() {
 
         val start = Intent(this, MlzVpnService::class.java).apply {
             action = MlzVpnService.ACTION_START
-            putExtra("engine_mode", "auto")
-            putExtra("country_code", "auto")
+            putExtra("engine_mode", MlzAutoConnect.lastEngineMode(this@MlzTileService))
+            putExtra("country_code", MlzAutoConnect.lastCountryCode(this@MlzTileService))
+            putExtra("battery_saver", MlzAutoConnect.lastBatterySaver(this@MlzTileService))
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(start)
@@ -51,8 +67,8 @@ class MlzTileService : TileService() {
         }
         // Do not claim an active tunnel here: MlzVpnService fails closed if the
         // native core is missing, and onStartListening will reflect the truth.
-        qsTile?.state = Tile.STATE_INACTIVE
-        qsTile?.updateTile()
+        MlzWidgetState.publish(this, MlzWidgetState.STATE_CONNECTING)
+        refreshTile()
     }
 
     /**

@@ -3,6 +3,7 @@ package com.mlzvpn.app
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.telephony.TelephonyManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -164,6 +165,15 @@ object MlzCoreBridge {
                 }
             }
             val root = JSONObject()
+            // Wave 1.2.0: carrier name keys the smart protocol selector's
+            // per-operator learning. Best effort; no permission needed for
+            // the operator name, and any failure just omits it.
+            try {
+                val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+                val operator = tm?.networkOperatorName?.trim().orEmpty()
+                if (operator.isNotEmpty()) root.put("operator", operator)
+            } catch (_: Throwable) {
+            }
             root.put("default", defaultName ?: "")
             root.put("default_index", defaultIndex)
             root.put("interfaces", arr)
@@ -188,6 +198,20 @@ object MlzCoreBridge {
         }
     }
 
+    /** Wave 1.1.0 auto-reconnect preference; no-op until the core is up. */
+    fun setAutoReconnect(enabled: Boolean): Boolean {
+        if (!initialized) return false
+        return try {
+            val method = mobileClass().getMethod(
+                "setAutoReconnect", Boolean::class.javaPrimitiveType
+            )
+            method.invoke(null, enabled)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun connect(engineMode: String, countryCode: String, batterySaver: Boolean): String =
         invoke("connect", engineMode, countryCode, batterySaver)
 
@@ -207,6 +231,28 @@ object MlzCoreBridge {
         invoke("toggleLANSharing", enabled, usePin)
 
     fun checkUpdate(): String = invoke("checkAppUpdate")
+
+    // ── Wave 1.3.0 user features (gomobile names) ────────────────────
+    fun setSplitTunnel(cacheDir: String, json: String): String =
+        invoke("setSplitTunnelJSON", cacheDir, json)
+
+    fun personalServers(cacheDir: String): String =
+        invoke("personalServersJSON", cacheDir)
+
+    fun addPersonalServer(cacheDir: String, json: String): String =
+        invoke("addPersonalServerJSON", cacheDir, json)
+
+    fun updatePersonalServer(cacheDir: String, json: String): String =
+        invoke("updatePersonalServerJSON", cacheDir, json)
+
+    fun deletePersonalServer(cacheDir: String, id: String): String =
+        invoke("deletePersonalServerJSON", cacheDir, id)
+
+    fun testPersonalServers(cacheDir: String): String =
+        invoke("testPersonalServersJSON", cacheDir)
+
+    fun usage(cacheDir: String, days: Int): String =
+        invoke("usageJSON", cacheDir, days)
 
     fun downloadUpdate(context: Context, cacheDir: String): String {
         val (build, version) = baseBuildAndVersion(context)

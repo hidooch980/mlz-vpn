@@ -249,12 +249,16 @@ class DualSelectorRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  group.titleFA,
-                  style: TextStyle(
-                    color: groupDisabled ? c.textMuted : c.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
+                Flexible(
+                  child: Text(
+                    group.titleFA,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: groupDisabled ? c.textMuted : c.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
                 ),
                 if (group.protocolsHint.isNotEmpty) ...[

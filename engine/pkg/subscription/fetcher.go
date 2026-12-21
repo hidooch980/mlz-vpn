@@ -23,14 +23,28 @@ import (
 // and embedded emergency seed URIs used when offline or under heavy cold-start censorship.
 type FeedSourceConfig struct {
 	PublicKeyBase64 string
-	FeedURLs        []string
-	EmbeddedSeeds   []model.FeedNode
+	// NextPublicKeyBase64 is the rotation slot (wave 1.1.0): while non-empty,
+	// feeds signed by either the current or the next key are accepted. It
+	// ships empty and is filled by the owner during a key rotation; see
+	// docs/FEED-KEY-ROTATION-FA.md.
+	NextPublicKeyBase64 string
+	// FeedURLs is the failover order of signed-feed mirrors (built-ins first,
+	// then any independent mirror). Every response is signature-verified
+	// before use, whichever mirror served it.
+	FeedURLs      []string
+	EmbeddedSeeds []model.FeedNode
 	// StatePath persists the last accepted signed sequence across restarts.
 	StatePath string
 	// CachePath persists the raw bytes of the last verified feed so a restart
 	// (or an offline launch) can reuse it instead of the tiny emergency seeds.
 	// The cached copy is re-verified against the pinned key on load.
 	CachePath string
+}
+
+// trustedKeys returns the feed keys accepted during a rotation window:
+// the current key plus the (possibly empty) next-key slot.
+func (c FeedSourceConfig) trustedKeys() []string {
+	return []string{c.PublicKeyBase64, c.NextPublicKeyBase64}
 }
 
 // MaxCachedFeedAge bounds how old an on-disk cached feed may be (measured from
@@ -89,7 +103,7 @@ func (f *Fetcher) loadCachedFeed(now time.Time) {
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return
 	}
-	if err := VerifyFeedSignature(f.cfg.PublicKeyBase64, &payload); err != nil {
+	if err := VerifyFeedSignatureAny(f.cfg.trustedKeys(), &payload); err != nil {
 		return
 	}
 	if payload.GeneratedAt.IsZero() || payload.GeneratedAt.After(now.Add(FeedFutureSkew)) {
@@ -177,7 +191,7 @@ func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, 
 
 		// Fail closed: an unsigned feed is never accepted, even if configuration
 		// accidentally omits the pinned Ed25519 public key.
-		if sigErr := VerifyFeedSignature(f.cfg.PublicKeyBase64, &payload); sigErr != nil {
+		if sigErr := VerifyFeedSignatureAny(f.cfg.trustedKeys(), &payload); sigErr != nil {
 			lastErr = sigErr
 			continue
 		}
@@ -285,6 +299,7 @@ func convertFeedNodes(feedNodes []model.FeedNode) []model.Node {
 		}
 		parsed.Tags = fn.Tags
 		parsed.Weight = fn.Weight
+		parsed.Dedicated = fn.Dedicated
 		out = append(out, parsed)
 	}
 	return out

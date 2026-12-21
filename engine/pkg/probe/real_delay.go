@@ -68,6 +68,11 @@ type ProbeResult struct {
 	SuccessRate float64
 	FinalScore  float64
 	Err         error
+	// Quality is the measured throughput/stability sample (wave 1.1.0);
+	// zero means unmeasured and scores neutrally in Prioritize.
+	Quality QualitySample
+	// TestedAt is when this node's delay was last measured (health report).
+	TestedAt time.Time
 }
 
 // RankNodes tests candidate nodes using a bounded worker pool (<= 6 concurrent probes)
@@ -117,11 +122,11 @@ func ProbeNodes(ctx context.Context, nodes []model.Node, mode model.EngineMode, 
 				err = errors.New("no delay measured")
 			}
 			if err != nil {
-				results[idx] = ProbeResult{Node: node, Err: err}
+				results[idx] = ProbeResult{Node: node, Err: err, TestedAt: time.Now()}
 				return
 			}
 			node.RealDelay = ms
-			results[idx] = ProbeResult{Node: node, RealDelayMS: ms, SuccessRate: 1.0}
+			results[idx] = ProbeResult{Node: node, RealDelayMS: ms, SuccessRate: 1.0, TestedAt: time.Now()}
 		}(i, n)
 	}
 	wg.Wait()

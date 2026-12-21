@@ -34,7 +34,34 @@ const (
 	EngineModeSidecarEmergency EngineMode = "sidecar_emergency"
 	EngineModeDPIDesync        EngineMode = "dpi_desync"
 	EngineModeBatterySaver     EngineMode = "battery_saver"
+
+	// Wave 1.2.0 ready-made protocol profiles. They are engine modes so the
+	// existing IPC/mobile/UI selection path carries them without a second
+	// settings channel; pkg/resilience maps each profile to its ordering,
+	// fragmentation, multipath and fallback behaviour.
+	EngineModeProfileSpeed      EngineMode = "profile_speed"
+	EngineModeProfileGaming     EngineMode = "profile_gaming"
+	EngineModeProfileAntiFilter EngineMode = "profile_antifilter"
+	EngineModeProfileEmergency  EngineMode = "profile_emergency"
+
+	// Wave 1.3.0 user profiles layered on the 1.2.0 protocol profiles:
+	// streaming prioritises country/stability/throughput, banking sends
+	// domestic banking/payment domains direct and tunnels everything else.
+	// Gaming and anti-filter keep their 1.2.0 modes above.
+	EngineModeProfileStreaming EngineMode = "profile_streaming"
+	EngineModeProfileBanking   EngineMode = "profile_banking"
 )
+
+// IsProtocolProfile reports whether the mode is a wave 1.2.0 ready profile.
+func (m EngineMode) IsProtocolProfile() bool {
+	switch m {
+	case EngineModeProfileSpeed, EngineModeProfileGaming,
+		EngineModeProfileAntiFilter, EngineModeProfileEmergency,
+		EngineModeProfileStreaming, EngineModeProfileBanking:
+		return true
+	}
+	return false
+}
 
 // CoreKind identifies the underlying proxy or anti-censorship core.
 type CoreKind string
@@ -65,6 +92,15 @@ const (
 	CoreGoodbyeDPI CoreKind = "goodbyedpi"
 	CoreZapret     CoreKind = "zapret"
 
+	// Wave 1.2.0 protocol-wave sidecars. ShadowTLS/AnyTLS/Naive run inside
+	// sing-box (protocol field distinguishes them); these kinds name the
+	// transports that need their own process or registrar/server.
+	CoreMASQUE     CoreKind = "masque"
+	CoreSlipstream CoreKind = "slipstream"
+	CoreWebTunnel  CoreKind = "webtunnel"
+	CoreSnowflake  CoreKind = "snowflake"
+	CoreConjure    CoreKind = "conjure"
+
 	// Emergency fallback transports (see package fallback).
 	CoreWARP CoreKind = "warp"
 	CoreTor  CoreKind = "tor"
@@ -91,6 +127,16 @@ type Node struct {
 	Params    map[string]string `json:"params,omitempty"`
 	RealDelay int               `json:"real_delay_ms,omitempty"`
 	Score     float64           `json:"score,omitempty"`
+	// Personal marks a wave 1.3.0 user-supplied server (own config or
+	// subscription). It is never part of the signed public feed and its
+	// credentials must never be logged or published.
+	Personal bool `json:"personal,omitempty"`
+	// Dedicated marks a wave 2.0.0 MLZ-operated server from the signed
+	// feed (adapter-ready: no such server exists yet, so no feed entry
+	// carries it today). Dedicated nodes get a bounded ranking priority
+	// and an honest «سرور اختصاصی MLZ» label; they still must pass the
+	// same probe/health checks as public nodes.
+	Dedicated bool `json:"dedicated,omitempty"`
 }
 
 // FeedNode is the compact server entry distributed in signed feed.v1.json bundles.
@@ -102,6 +148,10 @@ type FeedNode struct {
 	Tags      []string `json:"tags,omitempty"`
 	Weight    float64  `json:"weight"`
 	ConfigURI string   `json:"config_uri"`
+	// Dedicated (wave 2.0.0) marks an MLZ-operated server. omitempty
+	// keeps the canonical signed form of existing feeds byte-identical,
+	// so already-published feeds keep verifying.
+	Dedicated bool `json:"dedicated,omitempty"`
 }
 
 // FeedPayload is the Ed25519-signed 5-minute server configuration bundle.

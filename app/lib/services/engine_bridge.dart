@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../models/user_features.dart';
 import '../models/vpn_models.dart';
 import 'engine_bridge_android.dart';
 import 'engine_bridge_windows.dart';
@@ -6,8 +7,8 @@ import 'engine_bridge_windows.dart';
 /// Platform-neutral contract between Flutter UI and the Go core engine.
 abstract class EngineBridge {
   factory EngineBridge.create() {
-    if (Platform.isWindows) {
-      return WindowsEngineBridge();
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      return DesktopEngineBridge();
     }
     return AndroidEngineBridge();
   }
@@ -40,4 +41,47 @@ abstract class EngineBridge {
   Future<void> downloadAndInstallUpdate(AppUpdateInfo info);
 
   Future<void> dispose();
+}
+
+/// Optional wave 1.1.0 capability: platform auto-connect wiring. Kept off
+/// [EngineBridge] so existing fakes keep compiling; the controller checks
+/// for it dynamically.
+abstract class AutoConnectBridge {
+  /// Windows: register/remove the HKCU Run startup entry. Android: store
+  /// the flag the BootReceiver reads after reboot.
+  Future<void> setAutoConnectOnBoot(bool enabled);
+
+  /// Push the auto-reconnect-after-network-change preference to the engine
+  /// (and, on Android, to the native store the service reads at start).
+  Future<void> setAutoReconnect(bool enabled);
+}
+
+/// Optional wave 1.3.0 capability: split tunneling, personal servers and
+/// usage history. Kept off [EngineBridge] so existing fakes keep
+/// compiling; the controller checks for it dynamically. Personal
+/// credentials only ever travel UI -> local engine; list results never
+/// contain them.
+abstract class UserFeaturesBridge {
+  Future<void> setSplitTunnel(SplitTunnelSettings settings);
+
+  Future<List<PersonalServer>> listPersonalServers();
+
+  Future<List<PersonalServer>> addPersonalServer({
+    required String name,
+    required String kind, // config | subscription
+    required String secret,
+  });
+
+  Future<List<PersonalServer>> updatePersonalServer({
+    required String id,
+    required String name,
+    required String kind,
+    required String secret, // empty keeps the stored secret
+  });
+
+  Future<List<PersonalServer>> deletePersonalServer(String id);
+
+  Future<List<PersonalTestResult>> testPersonalServers();
+
+  Future<UsageSummary?> usageSummary({int days = 7});
 }

@@ -15,8 +15,8 @@ class BiometricLockGate extends StatelessWidget {
     try {
       final ok = await auth.authenticate(
         localizedReason: 'برای ورود به MLZ VPN احراز هویت کنید',
-        options:
-            const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+        biometricOnly: false,
+        persistAcrossBackgrounding: true,
       );
       if (ok) {
         onUnlocked();

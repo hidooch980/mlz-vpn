@@ -35,6 +35,27 @@ type SingBoxBuildOptions struct {
 	// WARP, when set, replaces the proxy outbound with a Cloudflare WARP
 	// WireGuard endpoint (emergency fallback when no feed server works).
 	WARP *WARPProfile
+	// SecondaryNode + Multipath (wave 1.2.0): two sing-box servers are kept
+	// up together behind a urltest group tagged proxy-out. sing-box probes
+	// both paths and moves new connections to the healthier one without
+	// interrupting existing connections; it is failover, not packet bonding.
+	SecondaryNode *model.Node
+	Multipath     bool
+	// DialerSocks chains the proxy outbound's own dial through a local
+	// SOCKS5 desync sidecar (ByeDPI): the ClientHello is fragmented on the
+	// way to the proxy server instead of replacing the proxy.
+	DialerSocks    string
+	DialerUser     string
+	DialerPassword string
+	// PreferDoQ makes encrypted DNS-over-QUIC the final resolver instead of
+	// DoH (both are always configured; see routing.BuildIranSplitDNSOptions).
+	PreferDoQ bool
+	// SplitTunnel (wave 1.3.0) is the per-app routing choice; the zero
+	// value is off, so existing callers keep the pre-1.3.0 behaviour.
+	SplitTunnel routing.SplitTunnelConfig
+	// BankingDirect (wave 1.3.0 banking profile) forces domestic
+	// banking/payment domains direct while everything else tunnels.
+	BankingDirect bool
 }
 
 // tunAddresses are always dual-stack: with only an IPv4 address the desktop
@@ -108,20 +129,47 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 		inbounds = append(inbounds, lanInbound)
 	}
 
-	outbounds := make([]map[string]any, 0, 2)
+	outbounds := make([]map[string]any, 0, 4)
 	var endpoints []map[string]any
-	if opts.WARP != nil {
+	switch {
+	case opts.WARP != nil:
 		warp, err := buildWARPEndpoint(proxyTag, *opts.WARP)
 		if err != nil {
 			return nil, err
 		}
 		endpoints = append(endpoints, warp)
-	} else {
-		proxyOutbound, err := buildSingBoxOutbound(proxyTag, opts)
+	case opts.UpstreamSocks == "" && strings.EqualFold(opts.PrimaryNode.Protocol, "wireguard"):
+		ep, err := buildWireGuardEndpoint(proxyTag, opts.PrimaryNode)
 		if err != nil {
 			return nil, err
 		}
-		outbounds = append(outbounds, proxyOutbound)
+		endpoints = append(endpoints, ep)
+	case opts.Multipath && opts.SecondaryNode != nil && opts.UpstreamSocks == "":
+		obs, err := buildMultipathOutbounds(proxyTag, opts)
+		if err != nil {
+			return nil, err
+		}
+		outbounds = append(outbounds, obs...)
+	default:
+		obs, err := buildSingBoxOutbounds(proxyTag, opts)
+		if err != nil {
+			return nil, err
+		}
+		outbounds = append(outbounds, obs...)
+	}
+	if opts.DialerSocks != "" && len(outbounds) > 0 {
+		dialer, err := buildSocksOutbound("dpi-dialer-out", opts.DialerSocks, opts.DialerUser, opts.DialerPassword)
+		if err != nil {
+			return nil, err
+		}
+		for _, ob := range outbounds {
+			// Chain every real proxy path through the desync dialer; the
+			// urltest group and inner ShadowTLS detour keep their own tags.
+			if ob["type"] != "urltest" && ob["detour"] == nil {
+				ob["detour"] = "dpi-dialer-out"
+			}
+		}
+		outbounds = append(outbounds, dialer)
 	}
 	outbounds = append(outbounds, map[string]any{"type": "direct", "tag": "direct", "domain_resolver": "dns-iran-direct"})
 
@@ -134,8 +182,17 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 		ruleSets = append(ruleSets, localRuleSet("geoip-ir", opts.RuleSetDir, "geoip-ir.srs"))
 	}
 
-	dnsConfig := routing.BuildIranSplitDNS(proxyTag)
+	dnsConfig := routing.BuildIranSplitDNSOptions(proxyTag, routing.SplitDNSOptions{PreferDoQ: opts.PreferDoQ})
 	dnsConfig.Rules = filterDNSRules(dnsConfig.Rules, available)
+	// Wave 1.3.0: banking domains resolve domestically, and split-tunnel
+	// apps resolve consistently with their routing choice. Both rules go
+	// first so they win over the geosite rule.
+	if opts.BankingDirect {
+		dnsConfig.Rules = append([]routing.DNSRule{routing.BankingDNSRule()}, dnsConfig.Rules...)
+	}
+	if rule, ok := routing.SplitDNSRule(opts.SplitTunnel, opts.Android); ok {
+		dnsConfig.Rules = append([]routing.DNSRule{rule}, dnsConfig.Rules...)
+	}
 
 	routeRules := make([]any, 0, 8)
 	if opts.TunnelMode == model.TunnelModeTUN {
@@ -151,11 +208,32 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 			"port":    []int{443},
 		})
 	}
-	for _, rule := range filterRouteRules(routing.BuildIranRouteRules(proxyTag), available) {
+	// Wave 1.3.0 split tunneling + banking profile. IranRouteRules ends
+	// with an unconditional proxy rule; when the split/banking rules need
+	// to decide after it (only-mode final=direct, banking direct), that
+	// trailing rule is dropped and route.final carries the decision.
+	splitPre, splitPost, routeFinal := routing.SplitRules(opts.SplitTunnel, proxyTag, opts.Android)
+	iranRules := filterRouteRules(routing.BuildIranRouteRules(proxyTag), available)
+	if len(splitPost) > 0 || opts.BankingDirect {
+		if n := len(iranRules); n > 0 && iranRules[n-1].Outbound == proxyTag &&
+			len(iranRules[n-1].DomainSuffix) == 0 && len(iranRules[n-1].RuleSet) == 0 {
+			iranRules = iranRules[:n-1]
+		}
+	}
+	for _, rule := range splitPre {
+		routeRules = append(routeRules, rule)
+	}
+	for _, rule := range iranRules {
+		routeRules = append(routeRules, rule)
+	}
+	if opts.BankingDirect {
+		routeRules = append(routeRules, routing.BankingRouteRule())
+	}
+	for _, rule := range splitPost {
 		routeRules = append(routeRules, rule)
 	}
 	route := map[string]any{
-		"final":                   proxyTag,
+		"final":                   routeFinal,
 		"rule_set":                ruleSets,
 		"rules":                   routeRules,
 		"default_domain_resolver": map[string]any{"server": "dns-remote", "strategy": "prefer_ipv4"},
@@ -227,31 +305,142 @@ func BuildSingBoxLockdownConfig(mtu int) ([]byte, error) {
 	return json.MarshalIndent(cfg, "", "  ")
 }
 
-func buildSingBoxOutbound(tag string, opts SingBoxBuildOptions) (map[string]any, error) {
+func buildSocksOutbound(tag, addr, user, pass string) (map[string]any, error) {
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("invalid socks address %q: %w", addr, err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return nil, err
+	}
+	ob := map[string]any{
+		"type":        "socks",
+		"tag":         tag,
+		"server":      host,
+		"server_port": port,
+		"version":     "5",
+	}
+	if user != "" {
+		ob["username"] = user
+		ob["password"] = pass
+	}
+	return ob, nil
+}
+
+// buildSingBoxOutbounds returns the proxy outbound(s): one normally, two for
+// ShadowTLS with an inner Shadowsocks outbound detouring through it.
+func buildSingBoxOutbounds(tag string, opts SingBoxBuildOptions) ([]map[string]any, error) {
 	if opts.UpstreamSocks != "" {
-		host, portStr, err := net.SplitHostPort(opts.UpstreamSocks)
-		if err != nil {
-			return nil, fmt.Errorf("invalid upstream socks address %q: %w", opts.UpstreamSocks, err)
-		}
-		port, err := strconv.Atoi(portStr)
+		ob, err := buildSocksOutbound(tag, opts.UpstreamSocks, opts.UpstreamUser, opts.UpstreamPassword)
 		if err != nil {
 			return nil, err
 		}
-		ob := map[string]any{
-			"type":        "socks",
-			"tag":         tag,
-			"server":      host,
-			"server_port": port,
-			"version":     "5",
-		}
-		if opts.UpstreamUser != "" {
-			ob["username"] = opts.UpstreamUser
-			ob["password"] = opts.UpstreamPassword
-		}
-		return ob, nil
+		return []map[string]any{ob}, nil
 	}
+	return buildSingBoxNodeOutbounds(tag, opts.PrimaryNode)
+}
 
-	return buildSingBoxNodeOutbound(tag, opts.PrimaryNode)
+// buildMultipathOutbounds keeps two servers up behind one urltest group.
+// The group carries the proxy-out tag so routing, DNS detours and the Clash
+// health check are unchanged. interrupt_exist_connections stays false: when
+// the active path slows or dies, new connections move, live ones are not cut.
+func buildMultipathOutbounds(tag string, opts SingBoxBuildOptions) ([]map[string]any, error) {
+	primary, err := buildSingBoxNodeOutbounds("proxy-a", opts.PrimaryNode)
+	if err != nil {
+		return nil, err
+	}
+	secondary, err := buildSingBoxNodeOutbounds("proxy-b", *opts.SecondaryNode)
+	if err != nil {
+		return nil, fmt.Errorf("multipath secondary: %w", err)
+	}
+	group := map[string]any{
+		"type":                        "urltest",
+		"tag":                         tag,
+		"outbounds":                   []string{"proxy-a", "proxy-b"},
+		"url":                         "https://www.gstatic.com/generate_204",
+		"interval":                    "10s",
+		"tolerance":                   50,
+		"interrupt_exist_connections": false,
+	}
+	return append(append(primary, secondary...), group), nil
+}
+
+// buildSingBoxNodeOutbounds is buildSingBoxNodeOutbound plus the extra
+// outbound ShadowTLS needs when an inner Shadowsocks rides through it.
+func buildSingBoxNodeOutbounds(tag string, n model.Node) ([]map[string]any, error) {
+	if strings.EqualFold(n.Protocol, "shadowtls") && strings.ToLower(n.Params["inner"]) != "" {
+		shadow, err := buildSingBoxNodeOutbound(tag+"-shadowtls", n)
+		if err != nil {
+			return nil, err
+		}
+		inner := map[string]any{
+			"type":            "shadowsocks",
+			"tag":             tag,
+			"server":          n.Address,
+			"server_port":     n.Port,
+			"method":          n.Params["inner_method"],
+			"password":        n.Params["inner_password"],
+			"detour":          tag + "-shadowtls",
+			"domain_resolver": "dns-iran-direct",
+		}
+		if inner["method"] == "" || inner["password"] == "" {
+			return nil, fmt.Errorf("shadowtls inner shadowsocks requires inner_method and inner_password")
+		}
+		return []map[string]any{inner, shadow}, nil
+	}
+	ob, err := buildSingBoxNodeOutbound(tag, n)
+	if err != nil {
+		return nil, err
+	}
+	return []map[string]any{ob}, nil
+}
+
+// buildWireGuardEndpoint renders a plain WireGuard node as a sing-box
+// endpoint (the legacy wireguard outbound was removed in sing-box 1.13).
+// AmneziaWG obfuscation is NOT expressible here and never silently dropped:
+// those nodes run through the amneziawg sidecar or fail closed.
+func buildWireGuardEndpoint(tag string, n model.Node) (map[string]any, error) {
+	p := n.Params
+	if !validWireGuardKey(p["privatekey"]) || !validWireGuardKey(p["publickey"]) {
+		return nil, fmt.Errorf("wireguard node requires valid privatekey and publickey")
+	}
+	addresses := splitList(p["address"])
+	if len(addresses) == 0 {
+		return nil, fmt.Errorf("wireguard node requires an interface address")
+	}
+	for i, a := range addresses {
+		if !strings.Contains(a, "/") {
+			if strings.Contains(a, ":") {
+				addresses[i] = a + "/128"
+			} else {
+				addresses[i] = a + "/32"
+			}
+		}
+	}
+	peer := map[string]any{
+		"address":                       n.Address,
+		"port":                          n.Port,
+		"public_key":                    p["publickey"],
+		"allowed_ips":                   []string{"0.0.0.0/0", "::/0"},
+		"persistent_keepalive_interval": 25,
+	}
+	if psk := p["presharedkey"]; psk != "" {
+		peer["pre_shared_key"] = psk
+	}
+	mtu := 1280
+	if v, err := strconv.Atoi(p["mtu"]); err == nil && v >= 576 && v <= 1500 {
+		mtu = v
+	}
+	return map[string]any{
+		"type":        "wireguard",
+		"tag":         tag,
+		"system":      false,
+		"mtu":         mtu,
+		"address":     addresses,
+		"private_key": p["privatekey"],
+		"peers":       []map[string]any{peer},
+	}, nil
 }
 
 func buildSingBoxNodeOutbound(tag string, n model.Node) (map[string]any, error) {
@@ -355,6 +544,75 @@ func buildSingBoxNodeOutbound(tag string, n model.Node) (map[string]any, error) 
 				ob["plugin_opts"] = pluginOpts
 			}
 		}
+	case "shadowtls":
+		version := 3
+		if v, err := strconv.Atoi(defaultString(p["version"], "3")); err == nil {
+			version = v
+		}
+		if version < 1 || version > 3 {
+			return nil, fmt.Errorf("shadowtls version must be 1, 2 or 3")
+		}
+		if version >= 2 && p["password"] == "" {
+			return nil, fmt.Errorf("shadowtls v2/v3 node is missing password")
+		}
+		ob["type"] = "shadowtls"
+		ob["version"] = version
+		if p["password"] != "" {
+			ob["password"] = p["password"]
+		}
+		tls, err := buildTLS("shadowtls", p, n.Address)
+		if err != nil {
+			return nil, err
+		}
+		if tls == nil {
+			return nil, fmt.Errorf("shadowtls requires TLS handshake options (sni)")
+		}
+		ob["tls"] = tls
+	case "anytls":
+		if p["password"] == "" {
+			return nil, fmt.Errorf("anytls node is missing password")
+		}
+		ob["type"] = "anytls"
+		ob["password"] = p["password"]
+		if v := p["idle_session_check_interval"]; v != "" {
+			ob["idle_session_check_interval"] = v
+		}
+		if v := p["idle_session_timeout"]; v != "" {
+			ob["idle_session_timeout"] = v
+		}
+		if v, err := strconv.Atoi(p["min_idle_session"]); err == nil && v > 0 {
+			ob["min_idle_session"] = v
+		}
+		tls, err := buildTLS("anytls", p, n.Address)
+		if err != nil {
+			return nil, err
+		}
+		if tls == nil {
+			return nil, fmt.Errorf("anytls requires TLS options (sni)")
+		}
+		ob["tls"] = tls
+	case "naive":
+		// sing-box naive outbound needs a build with -tags
+		// with_naive_outbound (Cronet). The config is generated faithfully;
+		// a core built without it rejects the config and the candidate
+		// fails closed instead of silently using another protocol.
+		if p["username"] == "" {
+			return nil, fmt.Errorf("naive node is missing username")
+		}
+		ob["type"] = "naive"
+		ob["username"] = p["username"]
+		ob["password"] = p["password"]
+		if truthy(p["quic"]) {
+			ob["quic"] = true
+			if cc := strings.ToLower(p["quic_congestion_control"]); cc != "" {
+				ob["quic_congestion_control"] = cc
+			}
+		}
+		if truthy(p["udp_over_tcp"]) {
+			ob["udp_over_tcp"] = map[string]any{"enabled": true}
+		}
+		sni := firstNonEmpty(p["sni"], p["server_name"], n.Address)
+		ob["tls"] = map[string]any{"enabled": true, "server_name": sni}
 	default:
 		return nil, fmt.Errorf("unsupported sing-box protocol %q", n.Protocol)
 	}
@@ -388,6 +646,7 @@ func buildTLS(protocol string, p map[string]string, server string) (map[string]a
 	}
 	enabled := security == "tls" || security == "reality" ||
 		protocol == "trojan" || protocol == "hysteria2" || protocol == "tuic" ||
+		protocol == "shadowtls" || protocol == "anytls" ||
 		truthy(p["tls"]) || strings.EqualFold(strings.TrimSpace(p["tls"]), "tls")
 	if !enabled {
 		return nil, nil
@@ -419,6 +678,9 @@ func buildTLS(protocol string, p map[string]string, server string) (map[string]a
 			reality["short_id"] = sid
 		}
 		tls["reality"] = reality
+	}
+	if err := applyECH(tls, p, security); err != nil {
+		return nil, err
 	}
 	applySingBoxTLSFragment(tls, p) // singbox_antidpi.go (feat/shutdown-resilience)
 	return tls, nil

@@ -115,7 +115,7 @@ func (o *Orchestrator) clearSystemProxyIfApplied() {
 	o.proxyApplied = false
 	o.mu.Unlock()
 	if applied {
-		_ = ClearSystemProxy()
+		_ = clearSystemProxyFn()
 	}
 }
 

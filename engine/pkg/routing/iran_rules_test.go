@@ -4,8 +4,22 @@ import "testing"
 
 func TestBuildIranRules(t *testing.T) {
 	dns := BuildIranSplitDNS("proxy-out")
-	if dns.Final != "dns-remote" || len(dns.Servers) != 2 || len(dns.Rules) < 2 {
+	// Wave 1.2.0: DoH + DoQ (both inside the tunnel) + Iranian direct = 3.
+	if dns.Final != "dns-remote" || len(dns.Servers) != 3 || len(dns.Rules) < 2 {
 		t.Fatalf("unexpected split-dns config: %+v", dns)
+	}
+	types := map[string]string{}
+	for _, srv := range dns.Servers {
+		types[srv.Tag] = srv.Type
+		if srv.Tag != "dns-iran-direct" && srv.Detour != "proxy-out" {
+			t.Fatalf("encrypted DNS must detour through the tunnel: %+v", srv)
+		}
+	}
+	if types["dns-remote"] != "https" || types["dns-remote-doq"] != "quic" {
+		t.Fatalf("expected DoH and DoQ servers, got %v", types)
+	}
+	if doq := BuildIranSplitDNSOptions("proxy-out", SplitDNSOptions{PreferDoQ: true}); doq.Final != "dns-remote-doq" {
+		t.Fatalf("PreferDoQ must make DoQ final, got %q", doq.Final)
 	}
 
 	routes := BuildIranRouteRules("proxy-out")

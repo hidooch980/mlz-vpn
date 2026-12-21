@@ -1,0 +1,38 @@
+name: Publish MLZ VPN website
+
+# Wave 2.0.0: the official Persian site lives in website/ as plain static
+# files (no build step, no external dependencies). Publishing is a manual
+# workflow_dispatch on purpose — merging website changes must never
+# silently deploy; the maintainer triggers this when ready. GitHub Pages
+# must be enabled for the repository (Settings → Pages → GitHub Actions)
+# before the first run can succeed.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: website
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -2,12 +2,10 @@ package updater
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +14,24 @@ import (
 	"strings"
 	"testing"
 )
+
+// fixtureVerifier stands in for the keyless Sigstore verifier in tests that
+// exercise manifest fetching/downloading: the fixture bundle is the hex
+// SHA-256 of the exact manifest bytes it covers, so tampering with either
+// side fails exactly like a real bundle mismatch. The real policy is covered
+// by TestVerifySignedEntityKeylessPolicy.
+func fixtureVerifier(manifest, bundle []byte) error {
+	sum := sha256.Sum256(manifest)
+	if string(bundle) != hex.EncodeToString(sum[:]) {
+		return fmt.Errorf("fixture bundle does not cover manifest")
+	}
+	return nil
+}
+
+func fixtureBundle(manifest []byte) []byte {
+	sum := sha256.Sum256(manifest)
+	return []byte(hex.EncodeToString(sum[:]))
+}
 
 func TestIsNewerVersion(t *testing.T) {
 	cases := []struct {
@@ -39,59 +55,28 @@ func TestIsNewerVersion(t *testing.T) {
 	}
 }
 
-func TestVerifyManifestSignature(t *testing.T) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := &VersionManifest{
-		Version:     "1.2.0",
-		BuildNumber: 200,
-		ChangelogFA: []string{"تست"},
-	}
-	canonical, err := CanonicalManifestBytes(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, canonical))
-	pubB64 := base64.StdEncoding.EncodeToString(pub)
-	if err := VerifyManifestSignature(pubB64, m); err != nil {
-		t.Fatalf("valid signature rejected: %v", err)
-	}
-
-	tampered := *m
-	tampered.Version = "1.2.1"
-	if err := VerifyManifestSignature(pubB64, &tampered); err == nil {
-		t.Fatal("tampered manifest accepted")
-	}
-	unsigned := *m
-	unsigned.Signature = ""
-	if err := VerifyManifestSignature(pubB64, &unsigned); err == nil {
-		t.Fatal("unsigned manifest accepted")
-	}
-}
-
 func TestCheckForUpdateAndVerifyDownload(t *testing.T) {
 	defer AllowLoopbackDownloadsForTesting()()
 	payload := []byte("mlz-vpn-binary-test-payload")
 	sum := sha256.Sum256(payload)
 	hexSum := hex.EncodeToString(sum[:])
 
+	manifestBytes, _ := json.Marshal(VersionManifest{
+		Version:     "1.2.0",
+		BuildNumber: 200,
+		ChangelogFA: []string{"بهبود سرعت اتصال"},
+		Assets: map[string]AssetInfo{
+			PlatformAssetKey(): {URL: "ASSET_URL", SHA256: hexSum},
+		},
+	})
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/version.json":
-			_ = json.NewEncoder(w).Encode(VersionManifest{
-				Version:     "1.2.0",
-				BuildNumber: 200,
-				ChangelogFA: []string{"بهبود سرعت اتصال"},
-				Assets: map[string]AssetInfo{
-					PlatformAssetKey(): {
-						URL:    srv.URL + "/asset.bin",
-						SHA256: hexSum,
-					},
-				},
-			})
+			_, _ = w.Write([]byte(strings.Replace(string(manifestBytes), "ASSET_URL", srv.URL+"/asset.bin", 1)))
+		case "/version.json.sigstore.json":
+			served := []byte(strings.Replace(string(manifestBytes), "ASSET_URL", srv.URL+"/asset.bin", 1))
+			_, _ = w.Write(fixtureBundle(served))
 		case "/asset.bin":
 			_, _ = w.Write(payload)
 		default:
@@ -100,7 +85,11 @@ func TestCheckForUpdateAndVerifyDownload(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	res, err := CheckForUpdateVersion(context.Background(), 100, "1.0.0", []string{srv.URL + "/version.json"}, 0)
+	// The production keyless verifier must reject the fixture bundle.
+	if _, err := CheckForUpdateVersion(context.Background(), 100, "1.0.0", []string{srv.URL + "/version.json"}, 0); err == nil {
+		t.Fatal("production verifier accepted a non-Sigstore bundle")
+	}
+	res, err := CheckForUpdateVersionWithVerifier(context.Background(), 100, "1.0.0", []string{srv.URL + "/version.json"}, 0, fixtureVerifier)
 	if err != nil {
 		t.Fatalf("CheckForUpdate error: %v", err)
 	}
@@ -178,46 +167,46 @@ func TestDownloadAndVerifyRejectsDisallowedHostsAndRedirects(t *testing.T) {
 	}
 }
 
-type signedRelease struct {
+type verifiedRelease struct {
 	srv  *httptest.Server
-	pub  string
 	sum  string
 	data []byte
 }
 
-func newSignedReleaseServer(t *testing.T, mutate func(m *VersionManifest, base string)) signedRelease {
+// newVerifiedReleaseServer serves a manifest plus its fixture bundle on the
+// same mirror, exactly like a release publishes version.json and
+// version.json.sigstore.json side by side.
+func newVerifiedReleaseServer(t *testing.T) verifiedRelease {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rel := signedRelease{data: []byte("signed-release-payload"), pub: base64.StdEncoding.EncodeToString(pub)}
-	s := sha256.Sum256(rel.data)
-	rel.sum = hex.EncodeToString(s[:])
+	rel := verifiedRelease{data: []byte("verified-release-payload")}
+	sum := sha256.Sum256(rel.data)
+	rel.sum = hex.EncodeToString(sum[:])
 	var srv *httptest.Server
+	manifest := func() []byte {
+		m := VersionManifest{
+			Version:     "9.9.9",
+			BuildNumber: 999,
+			Assets: map[string]AssetInfo{
+				PlatformAssetKey():         {URL: srv.URL + "/dl/app.zip", SHA256: rel.sum},
+				"otheros_x64":              {URL: srv.URL + "/dl/other.zip", SHA256: rel.sum},
+				runtime.GOOS + "_evil":     {URL: "https://evil.example.com/app.zip", SHA256: rel.sum},
+				runtime.GOOS + "_badext":   {URL: srv.URL + "/dl/app.msi", SHA256: rel.sum},
+				runtime.GOOS + "_wrongsha": {URL: srv.URL + "/dl/app.zip", SHA256: strings.Repeat("a", 64)},
+			},
+		}
+		b, _ := json.Marshal(m)
+		return b
+	}
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/version.json":
-			m := VersionManifest{
-				Version:     "9.9.9",
-				BuildNumber: 999,
-				Assets: map[string]AssetInfo{
-					PlatformAssetKey():         {URL: srv.URL + "/dl/app.zip", SHA256: rel.sum},
-					"otheros_x64":              {URL: srv.URL + "/dl/other.zip", SHA256: rel.sum},
-					runtime.GOOS + "_evil":     {URL: "https://evil.example.com/app.zip", SHA256: rel.sum},
-					runtime.GOOS + "_badext":   {URL: srv.URL + "/dl/app.msi", SHA256: rel.sum},
-					runtime.GOOS + "_wrongsha": {URL: srv.URL + "/dl/app.zip", SHA256: strings.Repeat("a", 64)},
-				},
-			}
-			if mutate != nil {
-				mutate(&m, srv.URL)
-			}
-			canon, _ := CanonicalManifestBytes(&m)
-			m.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, canon))
+			b := manifest()
 			if r.URL.Query().Get("tamper") == "1" {
-				m.Version = "9.9.10"
+				b = []byte(strings.Replace(string(b), "9.9.9", "9.9.10", 1))
 			}
-			_ = json.NewEncoder(w).Encode(m)
+			_, _ = w.Write(b)
+		case "/version.json.sigstore.json":
+			_, _ = w.Write(fixtureBundle(manifest()))
 		case "/dl/app.zip", "/dl/other.zip", "/dl/app.msi":
 			_, _ = w.Write(rel.data)
 		default:
@@ -229,15 +218,15 @@ func newSignedReleaseServer(t *testing.T, mutate func(m *VersionManifest, base s
 	return rel
 }
 
-func TestDownloadVerifiedUpdateUsesSignedManifestOnly(t *testing.T) {
+func TestDownloadVerifiedUpdateUsesVerifiedManifestOnly(t *testing.T) {
 	defer AllowLoopbackDownloadsForTesting()()
-	rel := newSignedReleaseServer(t, nil)
+	rel := newVerifiedReleaseServer(t)
 	base := VerifiedDownloadOptions{
-		CurrentBuild:    100,
-		CurrentVersion:  "1.0.0",
-		ManifestURLs:    []string{rel.srv.URL + "/version.json"},
-		PublicKeyBase64: rel.pub,
-		DestDir:         t.TempDir(),
+		CurrentBuild:     100,
+		CurrentVersion:   "1.0.0",
+		ManifestURLs:     []string{rel.srv.URL + "/version.json"},
+		ManifestVerifier: fixtureVerifier,
+		DestDir:          t.TempDir(),
 	}
 
 	got, err := DownloadVerifiedUpdate(context.Background(), base)
@@ -261,15 +250,14 @@ func TestDownloadVerifiedUpdateUsesSignedManifestOnly(t *testing.T) {
 		}
 	}
 	o := base
-	o.PublicKeyBase64 = ""
-	fail("no public key", o)
+	o.ManifestVerifier = nil // production keyless verifier rejects the fixture bundle
+	fail("production verifier vs fixture bundle", o)
 	o = base
 	o.ManifestURLs = []string{rel.srv.URL + "/version.json?tamper=1"}
 	fail("tampered manifest", o)
 	o = base
-	other, _, _ := ed25519.GenerateKey(rand.Reader)
-	o.PublicKeyBase64 = base64.StdEncoding.EncodeToString(other)
-	fail("wrong key", o)
+	o.ManifestURLs = []string{rel.srv.URL + "/missing/version.json"}
+	fail("missing manifest and bundle", o)
 	o = base
 	o.AssetKey = "otheros_x64"
 	fail("other platform asset", o)

@@ -45,6 +45,10 @@ type SidecarDescriptor struct {
 	AndroidLib   string         `json:"android_lib,omitempty"`
 	DownloadURL  string         `json:"download_url,omitempty"`
 	SHA256       string         `json:"sha256,omitempty"`
+	// StatusFA is the honest availability label shown to the user. Empty
+	// means the transport ships in this build; otherwise it names what is
+	// missing (binary/server) and the path fails closed until it exists.
+	StatusFA string `json:"status_fa,omitempty"`
 }
 
 // SidecarRunConfig holds runtime parameters when spinning up a sidecar on loopback.
@@ -70,9 +74,10 @@ type SidecarInstance interface {
 func AllInCatalog() map[model.CoreKind]SidecarDescriptor {
 	list := []SidecarDescriptor{
 		// Tier 1: Pure-Go Embedded Engines (Android AAR + Windows single binary)
-		{Kind: model.CoreAmneziaWG, DisplayName: "AmneziaWG", Tier: TierEmbeddedGo, Capabilities: []string{"wireguard_obfs", "udp", "modern"}},
+		{Kind: model.CoreAmneziaWG, DisplayName: "AmneziaWG", Tier: TierOnDemandBinary, Capabilities: []string{"wireguard_obfs", "udp", "modern"}, BinaryBase: "amneziawg-go", AndroidLib: "libmlz_amneziawg.so", StatusFA: "نیازمند باینری AmneziaWG و سرور؛ کانفیگ و رتبه‌بندی آماده است"},
 		{Kind: model.CoreSpoofDPI, DisplayName: "SpoofDPI", Tier: TierEmbeddedGo, Capabilities: []string{"sni_split", "dpi_desync", "bootstrap"}},
-		{Kind: model.CoreUsque, DisplayName: "usque (WARP MASQUE)", Tier: TierEmbeddedGo, Capabilities: []string{"http3", "masque", "modern"}},
+		{Kind: model.CoreUsque, DisplayName: "usque (WARP MASQUE)", Tier: TierOnDemandBinary, Capabilities: []string{"http3", "masque", "modern"}, BinaryBase: "usque", AndroidLib: "libmlz_usque.so", StatusFA: "نیازمند باینری usque و سرور MASQUE؛ کانفیگ و رتبه‌بندی آماده است"},
+		{Kind: model.CoreMASQUE, DisplayName: "MASQUE (HTTP/3)", Tier: TierOnDemandBinary, Capabilities: []string{"http3", "masque", "quic", "modern"}, BinaryBase: "usque", AndroidLib: "libmlz_usque.so", StatusFA: "نیازمند باینری usque و سرور MASQUE؛ کانفیگ و رتبه‌بندی آماده است"},
 		{Kind: model.CoreLyrebird, DisplayName: "Lyrebird (obfs4/Snowflake/WebTunnel)", Tier: TierEmbeddedGo, Capabilities: []string{"pluggable_transport", "emergency", "webrtc"}},
 		{Kind: model.CoreCloak, DisplayName: "Cloak", Tier: TierEmbeddedGo, Capabilities: []string{"tls_cover", "anti_probing", "modern"}},
 		{Kind: model.CorePsiphon, DisplayName: "Psiphon Tunnel", Tier: TierEmbeddedGo, Capabilities: []string{"emergency", "multi_transport"}},
@@ -85,11 +90,15 @@ func AllInCatalog() map[model.CoreKind]SidecarDescriptor {
 		{Kind: model.CoreChisel, DisplayName: "Chisel", Tier: TierEmbeddedGo, Capabilities: []string{"http_ws_tunnel", "dpi_desync"}},
 
 		// Tier 2: C/Rust Sidecar Binaries (On-demand Windows SHA-256 / Android nativeLibraryDir .so)
-		{Kind: model.CoreByeDPI, DisplayName: "ByeDPI (ciadpi)", Tier: TierOnDemandBinary, Capabilities: []string{"dpi_desync", "bootstrap"}, BinaryBase: "ciadpi", AndroidLib: "libmlz_byedpi.so"},
+		{Kind: model.CoreByeDPI, DisplayName: "ByeDPI (ciadpi)", Tier: TierOnDemandBinary, Capabilities: []string{"dpi_desync", "bootstrap"}, BinaryBase: "ciadpi", AndroidLib: "libmlz_byedpi.so", StatusFA: "نیازمند باینری ciadpi در بسته؛ بدون آن این مسیر امن مسدود می‌شود"},
 		{Kind: model.CoreArti, DisplayName: "Arti (Tor Rust)", Tier: TierOnDemandBinary, Capabilities: []string{"tor", "emergency"}, BinaryBase: "arti", AndroidLib: "libmlz_arti.so"},
-		{Kind: model.CoreNaiveProxy, DisplayName: "NaiveProxy", Tier: TierOnDemandBinary, Capabilities: []string{"chrome_tls", "modern"}, BinaryBase: "naive", AndroidLib: "libmlz_naive.so"},
+		{Kind: model.CoreNaiveProxy, DisplayName: "NaiveProxy", Tier: TierOnDemandBinary, Capabilities: []string{"chrome_tls", "modern"}, BinaryBase: "naive", AndroidLib: "libmlz_naive.so", StatusFA: "خروجی Naive در sing-box نیازمند build با with_naive_outbound است؛ در غیر این صورت امن مسدود می‌شود"},
 		{Kind: model.CoreWSTunnel, DisplayName: "wstunnel", Tier: TierOnDemandBinary, Capabilities: []string{"ws_tunnel", "udp_over_tcp"}, BinaryBase: "wstunnel", AndroidLib: "libmlz_wstunnel.so"},
 		{Kind: model.CoreDNSTT, DisplayName: "dnstt (DNS Tunnel, last resort)", Tier: TierOnDemandBinary, Capabilities: []string{"dns_tunnel", "blackout", "last_resort"}, BinaryBase: "dnstt-client"},
+		{Kind: model.CoreSlipstream, DisplayName: "Slipstream (DNS Tunnel)", Tier: TierOnDemandBinary, Capabilities: []string{"dns_tunnel", "quic", "blackout", "last_resort"}, BinaryBase: "slipstream-client", AndroidLib: "libmlz_slipstream.so", StatusFA: "نیازمند باینری slipstream-client و سرور Slipstream؛ کانفیگ و رتبه‌بندی آماده است"},
+		{Kind: model.CoreWebTunnel, DisplayName: "WebTunnel (Tor PT)", Tier: TierOnDemandBinary, Capabilities: []string{"pluggable_transport", "emergency", "https_cover"}, BinaryBase: "lyrebird", AndroidLib: "libmlz_lyrebird.so", StatusFA: "از مسیر Tor/lyrebird اجرا می‌شود و به پل سالم نیاز دارد"},
+		{Kind: model.CoreSnowflake, DisplayName: "Snowflake (Tor PT)", Tier: TierOnDemandBinary, Capabilities: []string{"pluggable_transport", "emergency", "webrtc"}, BinaryBase: "lyrebird", AndroidLib: "libmlz_lyrebird.so", StatusFA: "از مسیر Tor/lyrebird اجرا می‌شود و به پل سالم نیاز دارد"},
+		{Kind: model.CoreConjure, DisplayName: "Conjure", Tier: TierOnDemandBinary, Capabilities: []string{"refraction", "emergency", "anti_ip_blocking"}, BinaryBase: "conjure-client", AndroidLib: "libmlz_conjure.so", StatusFA: "نیازمند باینری conjure-client و سرور ثبت‌کننده Conjure؛ کانفیگ و رتبه‌بندی آماده است"},
 		{Kind: model.CoreKcptun, DisplayName: "kcptun", Tier: TierOnDemandBinary, Capabilities: []string{"kcp", "lossy_udp"}, BinaryBase: "kcptun", AndroidLib: "libmlz_kcptun.so"},
 
 		// Tier 3: Privileged Windows-Only Sidecars (only active during elevated TUN sessions)

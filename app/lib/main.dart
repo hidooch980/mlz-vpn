@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
@@ -7,28 +8,33 @@ import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'screens/main_shell.dart';
+import 'services/auto_connect.dart';
 import 'services/windows_tray_service.dart';
 import 'state/vpn_controller.dart';
 import 'theme/mlz_theme.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final container = ProviderContainer();
 
-  if (Platform.isWindows) {
-    await windowManager.ensureInitialized();
-    const opts = WindowOptions(
-      size: Size(920, 640),
-      minimumSize: Size(760, 560),
-      center: true,
-      title: 'MLZ VPN',
-    );
-    await windowManager.waitUntilReadyToShow(opts, () async {
-      await windowManager.show();
-      await windowManager.focus();
-    });
+  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+    // window_manager 0.7 native API (wave 2.0.0): same Aurora desktop
+    // window on Windows, Linux and macOS.
+    try {
+      final window = WindowManager.instance.getCurrent();
+      if (window != null) {
+        window.title = 'MLZ VPN';
+        window.minimumSize = const Size(760, 560).toNative();
+        window.setSize(const Size(920, 640).toNative(), false);
+        window.center();
+        window.show();
+        window.focus();
+      }
+    } catch (_) {
+      // Headless/CI desktop: the Flutter window still opens with defaults.
+    }
 
-    final tray = WindowsTrayService(
+    final tray = DesktopTrayService(
       onToggleConnect: () =>
           container.read(vpnControllerProvider.notifier).toggleConnection(),
       onAppExitCleanup: () async {
@@ -36,6 +42,13 @@ Future<void> main() async {
       },
     );
     await tray.init();
+  }
+
+  // Launched from the desktop startup entry (Windows Run / XDG autostart / LaunchAgent): connect by itself only when
+  // the user enabled auto-connect on boot (checked in the controller).
+  if (launchedFromAutostart(args)) {
+    unawaited(
+        container.read(vpnControllerProvider.notifier).handleAutostartLaunch());
   }
 
   runApp(
@@ -53,11 +66,15 @@ class MlzVpnApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode =
         ref.watch(vpnControllerProvider.select((s) => s.themeMode));
+    final language = ref.watch(vpnControllerProvider.select((s) => s.language));
 
     return MaterialApp(
       title: 'MLZ VPN',
       debugShowCheckedModeBanner: false,
-      locale: const Locale('fa', 'IR'),
+      // Wave 1.3.0: fa/en/bal. Balochi has no framework delegate, so
+      // system widgets stay fa-IR while app strings/direction follow
+      // the chosen language.
+      locale: language.frameworkLocale,
       supportedLocales: const [Locale('fa', 'IR'), Locale('en', 'US')],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -69,7 +86,7 @@ class MlzVpnApp extends ConsumerWidget {
       darkTheme: MlzTheme.dark(),
       builder: (context, child) {
         return Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: language.direction,
           child: child ?? const SizedBox.shrink(),
         );
       },

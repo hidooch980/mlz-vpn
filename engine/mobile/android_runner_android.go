@@ -313,7 +313,11 @@ func (p *androidPlatform) GetInterfaces() (libbox.NetworkInterfaceIterator, erro
 	return &networkInterfaceList{values: items}, nil
 }
 
-func (p *androidPlatform) UnderNetworkExtension() bool                              { return false }
+func (p *androidPlatform) UnderNetworkExtension() bool { return false }
+
+// UnderAppStore (sing-box 1.14.10 libbox interface): MLZ VPN is sideloaded
+// as an APK, never distributed through an app store sandbox.
+func (p *androidPlatform) UnderAppStore() bool                                      { return false }
 func (p *androidPlatform) IncludeAllNetworks() bool                                 { return false }
 func (p *androidPlatform) ReadWIFIState() *libbox.WIFIState                         { return nil }
 func (p *androidPlatform) ClearDNSCache()                                           {}

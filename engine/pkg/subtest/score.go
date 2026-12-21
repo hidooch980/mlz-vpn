@@ -20,6 +20,14 @@ func ProtocolBonus(transport string) float64 {
 		return 0.18
 	case "ws-tls", "grpc-tls", "httpupgrade-tls":
 		return 0.14
+	case "shadowtls":
+		return 0.20
+	case "anytls", "webtunnel":
+		return 0.18
+	case "naive", "masque", "amneziawg", "conjure":
+		return 0.16
+	case "snowflake":
+		return 0.14
 	case "hysteria2":
 		return 0.10
 	case "tuic":
@@ -28,6 +36,8 @@ func ProtocolBonus(transport string) float64 {
 		return 0.06
 	case "ws", "grpc", "httpupgrade":
 		return 0.03
+	case "dnstt", "slipstream":
+		return 0.06
 	case "shadowsocks":
 		return 0.02
 	default:

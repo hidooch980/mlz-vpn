@@ -154,7 +154,10 @@ func IsIREntryDomain(n model.Node) bool {
 func HasNoTLS(n model.Node) bool {
 	proto := strings.ToLower(strings.TrimSpace(n.Protocol))
 	switch proto {
-	case "shadowsocks", "hysteria2", "tuic":
+	case "shadowsocks", "hysteria2", "tuic",
+		// Wave 1.2.0: encrypted at the protocol layer or TLS by definition.
+		"amneziawg", "wireguard", "masque", "naive", "shadowtls", "anytls",
+		"dnstt", "slipstream", "webtunnel", "snowflake", "conjure", "byedpi":
 		return false
 	}
 	switch strings.ToLower(strings.TrimSpace(n.Params["security"])) {
@@ -198,9 +201,17 @@ func IdentityKey(n model.Node) string {
 		if id := get("uuid", "id"); id != "" {
 			return "uuid:" + strings.ToLower(id)
 		}
-	case "trojan", "hysteria2":
+	case "trojan", "hysteria2", "shadowtls", "anytls", "naive", "masque":
 		if pw := get("password"); pw != "" {
 			return "pw:" + pw
+		}
+	case "amneziawg", "wireguard":
+		if pub := get("publickey", "public_key"); pub != "" {
+			return "wgpub:" + pub
+		}
+	case "dnstt", "slipstream":
+		if d := get("domain"); d != "" {
+			return "dnsdomain:" + strings.ToLower(d)
 		}
 	}
 	return ""
@@ -221,6 +232,10 @@ var adMarkers = []string{"telegram", "t.me", "@", "تلگرام", "کانال"}
 var protectedParams = map[string]bool{
 	"uuid": true, "id": true, "password": true, "pbk": true, "sid": true,
 	"public-key": true, "publickey": true, "method": true, "spx": true,
+	// Wave 1.2.0 credentials/keys that ad-stripping must never touch.
+	"privatekey": true, "private_key": true, "presharedkey": true,
+	"pubkey": true, "inner_password": true, "inner_method": true,
+	"ech_config": true, "fingerprint": true, "registrar": true,
 }
 
 // CleanAdParams removes advertising text from URI parameter values. A value
@@ -265,6 +280,11 @@ func stripAdText(v string) string {
 
 var supportedProtocols = map[string]bool{
 	"vless": true, "vmess": true, "trojan": true, "shadowsocks": true, "hysteria2": true, "tuic": true,
+	// Wave 1.2.0 protocol wave. The tester still rejects what it cannot
+	// really measure (sidecar transports) instead of publishing untested.
+	"amneziawg": true, "wireguard": true, "masque": true, "naive": true,
+	"shadowtls": true, "anytls": true, "byedpi": true, "dnstt": true,
+	"slipstream": true, "webtunnel": true, "snowflake": true, "conjure": true,
 }
 
 // maxPerIdentity caps how many servers may share one IdentityKey. A single
@@ -350,12 +370,10 @@ func Transport(n model.Node) string {
 	p := n.Params
 	proto := strings.ToLower(n.Protocol)
 	switch proto {
-	case "hysteria2":
-		return "hysteria2"
-	case "tuic":
-		return "tuic"
-	case "shadowsocks":
-		return "shadowsocks"
+	case "hysteria2", "tuic", "shadowsocks",
+		"amneziawg", "wireguard", "masque", "naive", "shadowtls", "anytls",
+		"byedpi", "dnstt", "slipstream", "webtunnel", "snowflake", "conjure":
+		return proto
 	}
 	network := strings.ToLower(firstNonEmpty(p["type"], p["net"]))
 	security := strings.ToLower(p["security"])
@@ -393,15 +411,28 @@ func Family(transport string) string {
 		return "xhttp"
 	case "ws-tls", "grpc-tls", "httpupgrade-tls":
 		return "cdn"
-	case "hysteria2", "tuic":
+	case "shadowtls", "anytls", "naive":
+		return "stealth"
+	case "hysteria2", "tuic", "amneziawg", "masque", "wireguard", "conjure":
 		return "udp"
+	case "dnstt", "slipstream":
+		return "dns"
+	case "webtunnel", "snowflake":
+		return "tor"
 	default:
 		return "other"
 	}
 }
 
-// IsUDP reports transports that run over QUIC/UDP (no TCP pre-check).
-func IsUDP(transport string) bool { return transport == "hysteria2" || transport == "tuic" }
+// IsUDP reports transports that run over QUIC/UDP or DNS (no TCP pre-check).
+func IsUDP(transport string) bool {
+	switch transport {
+	case "hysteria2", "tuic", "amneziawg", "masque", "wireguard", "conjure",
+		"dnstt", "slipstream":
+		return true
+	}
+	return false
+}
 
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {

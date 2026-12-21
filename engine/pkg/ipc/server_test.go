@@ -3,12 +3,10 @@ package ipc
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -66,20 +64,26 @@ func TestIPCAuthAndEndpoints(t *testing.T) {
 
 func TestDownloadUpdateUsesEngineVerifiedManifest(t *testing.T) {
 	defer updater.AllowLoopbackDownloadsForTesting()()
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	assetBytes := []byte("fake-update-archive")
 	sum := sha256.Sum256(assetBytes)
 	var srv *httptest.Server
 	attackerHits := 0
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/version.json":
+		manifest := func() []byte {
 			m := updater.VersionManifest{Version: "9.0.0", BuildNumber: 900, Assets: map[string]updater.AssetInfo{
 				updater.PlatformAssetKey(): {URL: srv.URL + "/upd.zip", SHA256: hex.EncodeToString(sum[:])},
 			}}
-			canon, _ := updater.CanonicalManifestBytes(&m)
-			m.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, canon))
-			_ = json.NewEncoder(w).Encode(m)
+			b, _ := json.Marshal(m)
+			return b
+		}
+		switch r.URL.Path {
+		case "/version.json":
+			_, _ = w.Write(manifest())
+		case "/version.json.sigstore.json":
+			// Fixture bundle: hex SHA-256 of the manifest it covers (the
+			// real keyless policy is tested in pkg/updater).
+			bundleSum := sha256.Sum256(manifest())
+			_, _ = w.Write([]byte(hex.EncodeToString(bundleSum[:])))
 		case "/upd.zip":
 			_, _ = w.Write(assetBytes)
 		case "/attacker.zip":
@@ -92,11 +96,17 @@ func TestDownloadUpdateUsesEngineVerifiedManifest(t *testing.T) {
 	defer srv.Close()
 
 	orch := orchestrator.New(orchestrator.Config{
-		CacheDir:        t.TempDir(),
-		CurrentBuild:    100,
-		CurrentVersion:  "1.0.0",
-		UpdatePublicKey: base64.StdEncoding.EncodeToString(pub),
-		ManifestURLs:    []string{srv.URL + "/version.json"},
+		CacheDir:       t.TempDir(),
+		CurrentBuild:   100,
+		CurrentVersion: "1.0.0",
+		UpdateManifestVerifier: func(manifest, bundle []byte) error {
+			bundleSum := sha256.Sum256(manifest)
+			if string(bundle) != hex.EncodeToString(bundleSum[:]) {
+				return fmt.Errorf("fixture bundle does not cover manifest")
+			}
+			return nil
+		},
+		ManifestURLs: []string{srv.URL + "/version.json"},
 	}, noopRunner{})
 	s := NewServer(orch, "secret-token-123", nil)
 
@@ -123,7 +133,7 @@ func TestDownloadUpdateUsesEngineVerifiedManifest(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &res)
 	got, err := os.ReadFile(res.Path)
 	if err != nil || string(got) != string(assetBytes) {
-		t.Fatalf("expected the signed manifest asset on disk: %v", err)
+		t.Fatalf("expected the verified manifest asset on disk: %v", err)
 	}
 	if attackerHits != 0 {
 		t.Fatal("engine fetched a caller-supplied URL")

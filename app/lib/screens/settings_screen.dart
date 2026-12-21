@@ -1,20 +1,36 @@
-import 'dart:io';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/vpn_models.dart';
+import '../services/desktop_platform.dart';
 import '../state/vpn_controller.dart';
 import '../theme/mlz_theme.dart';
 import '../widgets/settings_sheets.dart';
+import '../widgets/user_features_cards.dart';
 
 /// Settings, grouped the way people think about it: appearance, network &
 /// safety, then the smart tools. Every control keeps its original behaviour.
-class SettingsScreen extends ConsumerWidget {
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Wave 1.3.0: load personal servers + usage from the engine when
+    // settings first opens (on Windows this starts the proxy engine).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(vpnControllerProvider.notifier).refreshUserFeatures();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(vpnControllerProvider);
     final ctrl = ref.read(vpnControllerProvider.notifier);
     final c = context.mlz;
@@ -25,7 +41,7 @@ class SettingsScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'تنظیمات و ابزارها',
+            state.strings.settingsTitle,
             style: TextStyle(
               color: c.textPrimary,
               fontSize: 24,
@@ -35,7 +51,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'ظاهر، رفتار شبکه و ابزارهای هوشمند در یک جا',
+            state.strings.settingsSubtitle,
             style: TextStyle(color: c.textMuted, fontSize: 12.5),
           ),
           const SizedBox(height: 18),
@@ -51,7 +67,7 @@ class SettingsScreen extends ConsumerWidget {
                   subtitle: 'تم برنامه و روش برقراری تونل',
                 ),
                 const SizedBox(height: 16),
-                Text('تم برنامه',
+                Text(state.strings.theme,
                     style: TextStyle(
                         color: c.textMuted,
                         fontSize: 12,
@@ -67,9 +83,36 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                   onSelect: ctrl.setThemeMode,
                 ),
-                if (Platform.isWindows) ...[
+                const SizedBox(height: 18),
+                Text(state.strings.languageLabel,
+                    style: TextStyle(
+                        color: c.textMuted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                _segmented<AppLanguage>(
+                  c: c,
+                  current: state.language,
+                  items: const [
+                    (AppLanguage.fa, 'فارسی', Icons.language_rounded),
+                    (AppLanguage.en, 'English', Icons.language_rounded),
+                    (
+                      AppLanguage.bal,
+                      'بلوچی (پیش‌نویس)',
+                      Icons.language_rounded
+                    ),
+                  ],
+                  onSelect: ctrl.setLanguage,
+                ),
+                if (state.language.isDraft) ...[
+                  const SizedBox(height: 6),
+                  Text(state.strings.balochiDraftNote,
+                      style: TextStyle(
+                          color: c.warning, fontSize: 11.5, height: 1.6)),
+                ],
+                if (isDesktopPlatform(currentDesktopPlatform())) ...[
                   const SizedBox(height: 18),
-                  Text('روش اتصال در ویندوز',
+                  Text(desktopConnectionMethodTitleFA(currentDesktopPlatform()),
                       style: TextStyle(
                           color: c.textMuted,
                           fontSize: 12,
@@ -78,10 +121,10 @@ class SettingsScreen extends ConsumerWidget {
                   _segmented<TunnelModeOption>(
                     c: c,
                     current: state.tunnelMode,
-                    items: const [
+                    items: [
                       (
                         TunnelModeOption.tun,
-                        'TUN (ادمین)',
+                        tunElevationHintFA(currentDesktopPlatform()),
                         Icons.shield_rounded
                       ),
                       (
@@ -146,6 +189,28 @@ class SettingsScreen extends ConsumerWidget {
                 Divider(height: 1, color: c.borderHairline),
                 _switchRow(
                   c,
+                  icon: Icons.power_settings_new_rounded,
+                  iconColor: c.connectedGlow,
+                  title: 'اتصال خودکار هنگام روشن‌شدن',
+                  subtitle:
+                      'پس از روشن‌شدن دستگاه یا ورود به ویندوز، خودش وصل می‌شود (پیش‌فرض خاموش)',
+                  value: state.autoConnectOnBoot,
+                  onChanged: ctrl.setAutoConnectOnBoot,
+                ),
+                Divider(height: 1, color: c.borderHairline),
+                _switchRow(
+                  c,
+                  icon: Icons.wifi_find_rounded,
+                  iconColor: c.brandPrimary,
+                  title: 'وصل مجدد پس از تغییر شبکه',
+                  subtitle:
+                      'اگر شبکه عوض شود (وای‌فای/داده) و تونل قطع شده باشد، خودش دوباره وصل می‌شود',
+                  value: state.autoReconnect,
+                  onChanged: ctrl.setAutoReconnect,
+                ),
+                Divider(height: 1, color: c.borderHairline),
+                _switchRow(
+                  c,
                   icon: Icons.fingerprint_rounded,
                   iconColor: c.auroraViolet,
                   title: 'قفل برنامه با اثرانگشت / PIN',
@@ -153,6 +218,94 @@ class SettingsScreen extends ConsumerWidget {
                   value: state.appLockEnabled,
                   onChanged: ctrl.setAppLock,
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // ── Wave 1.3.0 user features ────────────────────────────────
+          const SplitTunnelCard(),
+          const SizedBox(height: 12),
+          const PersonalServersCard(),
+          const SizedBox(height: 12),
+          const UsageCard(),
+          const SizedBox(height: 12),
+
+          // ── Server health (wave 1.1.0) ──────────────────────────────
+          SpatialGlassCard(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: SectionHeader(
+                        title: 'سلامت سرورها',
+                        subtitle: 'سرور سالم هر کشور و زمان آخرین تست',
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'تازه‌سازی',
+                      onPressed: ctrl.refreshCountries,
+                      icon: Icon(Icons.refresh_rounded, color: c.textMuted),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (state.countries.isEmpty)
+                  Text(
+                    'هنوز گزارشی از موتور دریافت نشده؛ یک بار وصل شوید یا تازه‌سازی کنید.',
+                    style: TextStyle(color: c.textMuted, fontSize: 12),
+                  )
+                else
+                  for (final row in ctrl.countryPickerRows.skip(1)) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(row.flag, style: const TextStyle(fontSize: 18)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  row.nameFA,
+                                  style: TextStyle(
+                                    color: c.textPrimary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  row.healthDetailFA(),
+                                  style: TextStyle(
+                                      color: c.textMuted,
+                                      fontSize: 11.5,
+                                      height: 1.6),
+                                ),
+                              ],
+                            ),
+                          ),
+                          StatusPill(
+                            label: row.healthyCount > 0
+                                ? '${row.healthyCount} سالم'
+                                : 'تست‌نشده',
+                            color: row.healthyCount > 0
+                                ? c.connectedGlow
+                                : c.warning,
+                            icon: row.healthyCount > 0
+                                ? Icons.check_rounded
+                                : Icons.schedule_rounded,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Divider(height: 1, color: c.borderHairline),
+                  ],
               ],
             ),
           ),

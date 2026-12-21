@@ -109,6 +109,9 @@ func parseURI(rawURI string) (model.Node, error) {
 	}
 
 	scheme := strings.ToLower(u.Scheme)
+	if IsWaveScheme(scheme) {
+		return parseWaveURI(u, scheme, rawURI)
+	}
 	switch scheme {
 	case "vless", "trojan", "hysteria2", "hy2", "tuic":
 		return parseStandardURL(u, scheme, rawURI)
@@ -411,6 +414,9 @@ var caseInsensitiveParams = map[string]bool{
 	"mode": true, "insecure": true, "allowinsecure": true, "allow_insecure": true,
 	"skip-cert-verify": true, "congestion_control": true, "udp_relay_mode": true,
 	"obfs": true, "alpn": true, "tls": true,
+	// Wave 1.2.0 enumeration params.
+	"ech": true, "quic": true, "inner": true, "resolver_type": true,
+	"utls_rotate": true, "dns": true, "provider": true,
 }
 
 func normalizeParamValue(key, value string) string {

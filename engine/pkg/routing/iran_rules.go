@@ -63,20 +63,35 @@ type DNSConfig struct {
 }
 
 type DNSServer struct {
-	Type       string `json:"type"`
-	Tag        string `json:"tag"`
-	Server     string `json:"server,omitempty"`
-	ServerPort int    `json:"server_port,omitempty"`
-	Path       string `json:"path,omitempty"`
-	Detour     string `json:"detour,omitempty"`
-	Insecure   bool   `json:"insecure,omitempty"`
+	Type       string         `json:"type"`
+	Tag        string         `json:"tag"`
+	Server     string         `json:"server,omitempty"`
+	ServerPort int            `json:"server_port,omitempty"`
+	Path       string         `json:"path,omitempty"`
+	Detour     string         `json:"detour,omitempty"`
+	Insecure   bool           `json:"insecure,omitempty"`
+	TLS        map[string]any `json:"tls,omitempty"`
+}
+
+// SplitDNSOptions selects which encrypted resolver is final (wave 1.2.0).
+// Both DoH and DoQ are always configured inside the tunnel; PreferDoQ only
+// changes which one answers by default. Domestic lookups keep using the
+// Iranian resolver directly, everything else never leaves the tunnel in
+// clear text.
+type SplitDNSOptions struct {
+	PreferDoQ bool
 }
 
 type DNSRule struct {
 	RuleSet      []string `json:"rule_set,omitempty"`
 	DomainSuffix []string `json:"domain_suffix,omitempty"`
 	Domain       []string `json:"domain,omitempty"`
-	Server       string   `json:"server"`
+	// Wave 1.3.0 split tunneling: per-app DNS matchers (sing-box supports
+	// process_name/package_name and invert in DNS rules).
+	ProcessName []string `json:"process_name,omitempty"`
+	PackageName []string `json:"package_name,omitempty"`
+	Invert      bool     `json:"invert,omitempty"`
+	Server      string   `json:"server"`
 }
 
 // RouteRule covers both matchers and sing-box 1.11+ rule actions. Action is
@@ -89,12 +104,28 @@ type RouteRule struct {
 	RuleSet      []string `json:"rule_set,omitempty"`
 	DomainSuffix []string `json:"domain_suffix,omitempty"`
 	Domain       []string `json:"domain,omitempty"`
-	Outbound     string   `json:"outbound,omitempty"`
+	// Wave 1.3.0 split tunneling: desktop process / Android package match.
+	ProcessName []string `json:"process_name,omitempty"`
+	PackageName []string `json:"package_name,omitempty"`
+	Invert      bool     `json:"invert,omitempty"`
+	Outbound    string   `json:"outbound,omitempty"`
 }
 
 // BuildIranSplitDNS returns Split-DNS rules keeping domestic lookups on clean
 // Iranian DNS while routing global lookups through encrypted DoH inside the proxy.
 func BuildIranSplitDNS(proxyOutboundTag string) DNSConfig {
+	return BuildIranSplitDNSOptions(proxyOutboundTag, SplitDNSOptions{})
+}
+
+// BuildIranSplitDNSOptions is BuildIranSplitDNS with DoH/DoQ selection.
+// The DoQ server (type "quic", RFC 9250) and the DoH server (type "https",
+// RFC 8484) both detour through the proxy outbound, so foreign DNS is
+// encrypted end to end and cannot leak to the ISP resolver.
+func BuildIranSplitDNSOptions(proxyOutboundTag string, opts SplitDNSOptions) DNSConfig {
+	final := "dns-remote"
+	if opts.PreferDoQ {
+		final = "dns-remote-doq"
+	}
 	return DNSConfig{
 		Servers: []DNSServer{
 			{
@@ -103,6 +134,15 @@ func BuildIranSplitDNS(proxyOutboundTag string) DNSConfig {
 				Server: "1.1.1.1",
 				Path:   "/dns-query",
 				Detour: proxyOutboundTag,
+				TLS:    map[string]any{"enabled": true, "server_name": "one.one.one.one"},
+			},
+			{
+				Type:       "quic",
+				Tag:        "dns-remote-doq",
+				Server:     "1.1.1.1",
+				ServerPort: 853,
+				Detour:     proxyOutboundTag,
+				TLS:        map[string]any{"enabled": true, "server_name": "one.one.one.one"},
 			},
 			{
 				Type:   "udp",
@@ -121,7 +161,7 @@ func BuildIranSplitDNS(proxyOutboundTag string) DNSConfig {
 				Server:  "dns-iran-direct",
 			},
 		},
-		Final:    "dns-remote",
+		Final:    final,
 		Strategy: "prefer_ipv4",
 	}
 }

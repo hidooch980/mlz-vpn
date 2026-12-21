@@ -3,6 +3,7 @@ package probe
 import (
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 )
@@ -18,8 +19,28 @@ type CountrySummary struct {
 	ServerCount int    `json:"server_count"`
 	// HealthyCount is the number of servers that answered the last probe round.
 	HealthyCount int `json:"healthy_count"`
+	// DedicatedCount / DedicatedHealthyCount (wave 2.0.0): MLZ-operated
+	// servers in this country and how many answered the last probe.
+	// Zero until a real dedicated server joins the signed feed.
+	DedicatedCount        int `json:"dedicated_count,omitempty"`
+	DedicatedHealthyCount int `json:"dedicated_healthy_count,omitempty"`
 	// BestPingMS is the best Real Delay measured in the last probe round (0 = not measured).
 	BestPingMS int `json:"best_ping_ms"`
+	// LastTestedUnix is when any server of this country was last probed
+	// (0 = never tested); the in-app server-health report shows it.
+	LastTestedUnix int64 `json:"last_tested_unix,omitempty"`
+	// BestThroughputMbps / BestJitterMS are the best measured speed and the
+	// steadiest jitter among this country's sampled servers (0 = unmeasured).
+	BestThroughputMbps float64 `json:"best_throughput_mbps,omitempty"`
+	BestJitterMS       float64 `json:"best_jitter_ms,omitempty"`
+}
+
+// NodeHealth is the last measured state of one server, keyed by NodeKey in
+// SummarizeCountriesWithHealth.
+type NodeHealth struct {
+	DelayMS  int // 0 = failed or unmeasured
+	Quality  QualitySample
+	TestedAt time.Time
 }
 
 // FlagEmoji turns an ISO 3166-1 alpha-2 code into its flag emoji ("" if invalid).
@@ -39,6 +60,16 @@ func FlagEmoji(code string) string {
 // then unmeasured countries by server count (desc); ties by code. Servers
 // without a region form one "unknown" group that is always last.
 func SummarizeCountries(nodes []model.Node, delays map[string]int) []CountrySummary {
+	health := make(map[string]NodeHealth, len(delays))
+	for k, ms := range delays {
+		health[k] = NodeHealth{DelayMS: ms}
+	}
+	return SummarizeCountriesWithHealth(nodes, health)
+}
+
+// SummarizeCountriesWithHealth is SummarizeCountries plus the wave 1.1.0
+// health report fields (last tested time, best measured throughput/jitter).
+func SummarizeCountriesWithHealth(nodes []model.Node, health map[string]NodeHealth) []CountrySummary {
 	byCode := map[string]*CountrySummary{}
 	seen := map[string]struct{}{}
 	for _, n := range nodes {
@@ -64,11 +95,27 @@ func SummarizeCountries(nodes []model.Node, delays map[string]int) []CountrySumm
 			byCode[code] = row
 		}
 		row.ServerCount++
-		if ms := delays[key]; ms > 0 {
+		if n.Dedicated {
+			row.DedicatedCount++
+		}
+		h := health[key]
+		if !h.TestedAt.IsZero() && h.TestedAt.Unix() > row.LastTestedUnix {
+			row.LastTestedUnix = h.TestedAt.Unix()
+		}
+		if h.DelayMS > 0 {
 			row.HealthyCount++
-			if row.BestPingMS == 0 || ms < row.BestPingMS {
-				row.BestPingMS = ms
+			if n.Dedicated {
+				row.DedicatedHealthyCount++
 			}
+			if row.BestPingMS == 0 || h.DelayMS < row.BestPingMS {
+				row.BestPingMS = h.DelayMS
+			}
+		}
+		if h.Quality.ThroughputMbps > row.BestThroughputMbps {
+			row.BestThroughputMbps = h.Quality.ThroughputMbps
+		}
+		if h.Quality.Measured() && (row.BestJitterMS == 0 || h.Quality.JitterMS < row.BestJitterMS) {
+			row.BestJitterMS = h.Quality.JitterMS
 		}
 	}
 	out := make([]CountrySummary, 0, len(byCode))

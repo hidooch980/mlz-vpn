@@ -309,6 +309,14 @@ func StartPsiphon(ctx context.Context, bins FallbackBinaries, dataDir string, ti
 // StartTor launches the bundled, hash-verified tor + lyrebird pair with
 // Snowflake/obfs4 bridges and waits for a 100% bootstrap.
 func StartTor(ctx context.Context, bins FallbackBinaries, dataDir string, timeout time.Duration) (*SidecarProcess, error) {
+	return StartTorWithBridges(ctx, bins, dataDir, timeout, nil, nil)
+}
+
+// StartTorWithBridges is StartTor plus feed-provided Snowflake/WebTunnel
+// bridge lines (wave 1.2.0), already ordered healthiest-first by the caller.
+// Extra Snowflake lines precede the built-in ones; WebTunnel lines are
+// added as their own pluggable transport.
+func StartTorWithBridges(ctx context.Context, bins FallbackBinaries, dataDir string, timeout time.Duration, snowflake, webtunnel []string) (*SidecarProcess, error) {
 	torBin, err := bins.Resolve(bins.Tor)
 	if err != nil {
 		return nil, err
@@ -331,7 +339,8 @@ func StartTor(ctx context.Context, bins FallbackBinaries, dataDir string, timeou
 	if runtime.GOOS == "windows" {
 		lyrebird = bins.Lyrebird.File
 	}
-	torrc, err := BuildTorrc(TorOptions{SocksPort: port, DataDir: dataDir, LyrebirdPath: lyrebird})
+	snow := append(append([]string{}, snowflake...), TorSnowflakeBridges...)
+	torrc, err := BuildTorrc(TorOptions{SocksPort: port, DataDir: dataDir, LyrebirdPath: lyrebird, Snowflake: snow, WebTunnel: webtunnel})
 	if err != nil {
 		return nil, err
 	}

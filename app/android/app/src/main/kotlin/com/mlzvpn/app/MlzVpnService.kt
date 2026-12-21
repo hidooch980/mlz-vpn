@@ -82,7 +82,13 @@ class MlzVpnService : VpnService() {
         // A new attempt must not show the previous attempt's failure.
         lastError = null
         ensureNotificationChannel()
-        startForeground(NOTIF_ID, buildNotification("در حال آماده‌سازی هسته..."))
+        MlzWidgetState.publish(this, MlzWidgetState.STATE_CONNECTING)
+        startForeground(
+            NOTIF_ID,
+            buildNotification(
+                MlzWidgetState.notificationTextFA(MlzWidgetState.STATE_CONNECTING)
+            )
+        )
         if (!MlzCoreBridge.available()) {
             failClosed("هسته بومی اندروید (mlz-core.aar) در این بسته وجود ندارد؛ اتصال به‌صورت امن مسدود شد.")
             return
@@ -102,10 +108,9 @@ class MlzVpnService : VpnService() {
                         .addRoute("::", 0)
                         .addDnsServer("172.19.0.2")
                         .apply {
-                            try {
-                                addDisallowedApplication(packageName)
-                            } catch (_: Exception) {
-                            }
+                            // Wave 1.3.0 per-app split tunneling (own
+                            // package always outside the TUN).
+                            MlzSplitTunnel.applyToBuilder(this@MlzVpnService, this)
                         }
                         .establish()
                 }
@@ -120,6 +125,18 @@ class MlzVpnService : VpnService() {
                 }
 
                 MlzCoreBridge.init(this, fd)
+                MlzCoreBridge.setAutoReconnect(MlzAutoConnect.reconnectEnabled(this))
+                // Wave 1.3.0: sing-box package_name rules mirror the
+                // VpnService allowed/disallowed set applied above.
+                try {
+                    MlzCoreBridge.setSplitTunnel(
+                        cacheDir.absolutePath,
+                        MlzSplitTunnel.storedJson(this)
+                    )
+                } catch (_: Throwable) {
+                    // VpnService-level split still applies; the Go rule
+                    // is the second layer, not the only one.
+                }
                 val rawStatus = MlzCoreBridge.connect(engineMode, countryCode, batterySaver)
                 val status = JSONObject(rawStatus)
                 if (stopRequested || status.optBoolean("aborted", false)) {
@@ -145,7 +162,15 @@ class MlzVpnService : VpnService() {
 
                 isRunning = true
                 lastError = null
-                updateNotification("MLZ VPN متصل و امن است")
+                val nodeName = status.optString("active_node_name")
+                MlzWidgetState.publish(
+                    this, MlzWidgetState.STATE_CONNECTED, nodeName
+                )
+                updateNotification(
+                    MlzWidgetState.notificationTextFA(
+                        MlzWidgetState.STATE_CONNECTED, nodeName
+                    )
+                )
                 startNetworkMonitor()
             } catch (e: Throwable) {
                 if (!stopRequested) {
@@ -162,6 +187,7 @@ class MlzVpnService : VpnService() {
         isRunning = false
         isStarting = false
         lastError = message
+        MlzWidgetState.publish(this, MlzWidgetState.STATE_ERROR)
         try {
             MlzCoreBridge.disconnect()
         } catch (_: Throwable) {
@@ -195,6 +221,7 @@ class MlzVpnService : VpnService() {
         stopNetworkMonitor()
         isRunning = false
         isStarting = false
+        MlzWidgetState.publish(this, MlzWidgetState.STATE_DISCONNECTED)
         // Go's Disconnect may wait on the core runner's lock while a start is
         // in progress; keep that off the main thread to avoid an ANR. The TUN
         // is closed after the cores stop so no packet escapes in between.
@@ -323,11 +350,20 @@ class MlzVpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val openPending = PendingIntent.getActivity(
+            this, 1, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("MLZ VPN")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentIntent(openPending)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "قطع اتصال", stopPending)
             .build()
     }

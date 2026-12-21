@@ -156,6 +156,7 @@ func (o *Orchestrator) RetestNewNodes(ctx context.Context, nodes []model.Node) (
 	for lo := 0; lo < len(pending) && ctx.Err() == nil; lo += batch {
 		chunk := pending[lo:min(lo+batch, len(pending))]
 		alive := map[string]bool{}
+		measured := map[string]int{} // NodeKey -> delay ms (0 = failed)
 		bctx, cancel := context.WithTimeout(ctx, probe.ServerTestBudget)
 		if hasCore {
 			withIDs := make([]model.Node, len(chunk))
@@ -174,6 +175,7 @@ func (o *Orchestrator) RetestNewNodes(ctx context.Context, nodes []model.Node) (
 				if delays[n.ID] > 0 {
 					alive[endpointKey(chunk[i])] = true
 				}
+				measured[probe.NodeKey(chunk[i])] = delays[n.ID]
 			}
 		} else {
 			var mu sync.Mutex
@@ -182,11 +184,15 @@ func (o *Orchestrator) RetestNewNodes(ctx context.Context, nodes []model.Node) (
 				wg.Add(1)
 				go func(n model.Node) {
 					defer wg.Done()
-					if ms, err := (probe.TCPDialer{Timeout: probe.ServerTestBudget}).ProbeGenerate204(bctx, n, ""); err == nil && ms > 0 {
-						mu.Lock()
+					ms, err := (probe.TCPDialer{Timeout: probe.ServerTestBudget}).ProbeGenerate204(bctx, n, "")
+					mu.Lock()
+					if err == nil && ms > 0 {
 						alive[endpointKey(n)] = true
-						mu.Unlock()
+						measured[probe.NodeKey(n)] = ms
+					} else {
+						measured[probe.NodeKey(n)] = 0
 					}
+					mu.Unlock()
 				}(n)
 			}
 			wg.Wait()
@@ -197,6 +203,13 @@ func (o *Orchestrator) RetestNewNodes(ctx context.Context, nodes []model.Node) (
 			break // shutting down: results are incomplete, not failures
 		}
 		o.live.record(chunk, alive)
+		// Feed the server-health report: healthy counts and last-tested time
+		// stay fresh even before the user connects.
+		results := make([]probe.ProbeResult, len(chunk))
+		for i, n := range chunk {
+			results[i] = probe.ProbeResult{Node: n, RealDelayMS: measured[probe.NodeKey(n)]}
+		}
+		o.recordHealth(results, measured, time.Now())
 		tested += len(chunk)
 		dead += len(chunk) - len(alive)
 	}

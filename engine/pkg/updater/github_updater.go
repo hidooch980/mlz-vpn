@@ -4,9 +4,7 @@ package updater
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -36,7 +34,7 @@ const maxDownloadRedirects = 5
 
 var allowLoopbackForTesting atomic.Bool
 
-// AllowLoopbackDownloadsForTesting lets tests in other packages serve signed
+// AllowLoopbackDownloadsForTesting lets tests in other packages serve
 // manifests and assets from an httptest server on 127.0.0.1. It returns a
 // restore function. It is never enabled by production code.
 func AllowLoopbackDownloadsForTesting() (restore func()) {
@@ -89,10 +87,9 @@ type VersionManifest struct {
 	ReleasedAt          string               `json:"released_at"`
 	ChangelogFA         []string             `json:"changelog_fa"`
 	Assets              map[string]AssetInfo `json:"assets"`
-	// Signature is an Ed25519 signature over the canonical manifest without
-	// this field. Release builds require it so a tampered version.json cannot
-	// advertise an attacker-controlled download.
-	Signature string `json:"signature,omitempty"`
+	// There is deliberately no signature field: version.json is signed
+	// keylessly (Sigstore) over its exact bytes and the bundle is published
+	// next to it as version.json.sigstore.json. See sigstore_verify.go.
 }
 
 // CheckResult tells the Flutter UI whether an update is available and where to fetch it.
@@ -110,15 +107,30 @@ func CheckForUpdate(ctx context.Context, currentBuild int, manifestURLs []string
 
 // CheckForUpdateVersion compares both the monotonic build number and the semantic
 // version, so a release pipeline that forgets to bump one still cannot offer a
-// downgrade or a same-version "update".
+// downgrade or a same-version "update". Every mirror's manifest must pass
+// keyless Sigstore verification (VerifyManifestBundle) before it is parsed;
+// a mirror that fails is skipped and, if none verifies, the check fails.
 func CheckForUpdateVersion(ctx context.Context, currentBuild int, currentVersion string, manifestURLs []string, localProxyPort int) (CheckResult, error) {
-	return CheckForUpdateVersionSigned(ctx, currentBuild, currentVersion, manifestURLs, localProxyPort, "")
+	return checkForUpdate(ctx, currentBuild, currentVersion, manifestURLs, localProxyPort, nil)
 }
 
-// CheckForUpdateVersionSigned additionally verifies the Ed25519 manifest
-// signature when publicKeyBase64 is non-empty. Shipping builds pass the MLZ
-// release public key; an unsigned manifest is then rejected.
-func CheckForUpdateVersionSigned(ctx context.Context, currentBuild int, currentVersion string, manifestURLs []string, localProxyPort int, publicKeyBase64 string) (CheckResult, error) {
+// CheckForUpdateVersionWithVerifier is CheckForUpdateVersion with an injected
+// manifest verifier. It exists for tests, which cannot mint a real
+// Fulcio/Rekor bundle for the release identity; production code must use
+// CheckForUpdateVersion (a nil verifier selects VerifyManifestBundle).
+func CheckForUpdateVersionWithVerifier(ctx context.Context, currentBuild int, currentVersion string, manifestURLs []string, localProxyPort int, verify ManifestVerifier) (CheckResult, error) {
+	return checkForUpdate(ctx, currentBuild, currentVersion, manifestURLs, localProxyPort, verify)
+}
+
+const (
+	maxManifestBytes = 512 * 1024
+	maxBundleBytes   = 1024 * 1024
+)
+
+func checkForUpdate(ctx context.Context, currentBuild int, currentVersion string, manifestURLs []string, localProxyPort int, verify ManifestVerifier) (CheckResult, error) {
+	if verify == nil {
+		verify = VerifyManifestBundle
+	}
 	client := &http.Client{Timeout: 8 * time.Second}
 	if localProxyPort > 0 {
 		if u, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", localProxyPort)); err == nil {
@@ -128,36 +140,28 @@ func CheckForUpdateVersionSigned(ctx context.Context, currentBuild int, currentV
 
 	var lastErr error
 	for _, mURL := range manifestURLs {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, mURL, nil)
+		manifestBytes, err := fetchBytes(ctx, client, mURL, maxManifestBytes)
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		resp, err := client.Do(req)
+		// The bundle must come from the same mirror as the manifest it
+		// signs; mixing mirrors could pair a manifest with a bundle that
+		// was never published alongside it.
+		bundleBytes, err := fetchBytes(ctx, client, bundleURL(mURL), maxBundleBytes)
 		if err != nil {
+			lastErr = fmt.Errorf("fetch signature bundle for %s: %w", mURL, err)
+			continue
+		}
+		if err := verify(manifestBytes, bundleBytes); err != nil {
 			lastErr = err
 			continue
 		}
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			lastErr = fmt.Errorf("status %d", resp.StatusCode)
-			continue
-		}
-
 		var m VersionManifest
-		decErr := json.NewDecoder(io.LimitReader(resp.Body, 512*1024)).Decode(&m)
-		resp.Body.Close()
-		if decErr != nil {
-			lastErr = decErr
+		if err := json.Unmarshal(manifestBytes, &m); err != nil {
+			lastErr = err
 			continue
 		}
-		if publicKeyBase64 != "" {
-			if err := VerifyManifestSignature(publicKeyBase64, &m); err != nil {
-				lastErr = err
-				continue
-			}
-		}
-
 		return CheckResult{
 			UpdateAvailable: m.BuildNumber > currentBuild || IsNewerVersion(m.Version, currentVersion),
 			CurrentBuild:    currentBuild,
@@ -165,42 +169,46 @@ func CheckForUpdateVersionSigned(ctx context.Context, currentBuild int, currentV
 			AssetKey:        PlatformAssetKey(),
 		}, nil
 	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no update manifest mirrors configured")
+	}
 	return CheckResult{}, lastErr
 }
 
-// CanonicalManifestBytes serializes the manifest with the signature field
-// cleared, which is what the release job signs.
-func CanonicalManifestBytes(m *VersionManifest) ([]byte, error) {
-	copy := *m
-	copy.Signature = ""
-	return json.Marshal(copy)
+// bundleURL derives the Sigstore bundle URL for a manifest URL on the same
+// mirror: version.json -> version.json.sigstore.json (query/fragment dropped).
+func bundleURL(manifestURL string) string {
+	u, err := url.Parse(manifestURL)
+	if err != nil || u.Path == "" {
+		return manifestURL + BundleSuffix
+	}
+	u.Path += BundleSuffix
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String()
 }
 
-// VerifyManifestSignature verifies the Ed25519 signature over the canonical
-// manifest. It rejects missing keys, malformed base64, and missing signatures.
-func VerifyManifestSignature(publicKeyBase64 string, m *VersionManifest) error {
-	if m == nil {
-		return fmt.Errorf("update manifest is missing")
-	}
-	if strings.TrimSpace(m.Signature) == "" {
-		return fmt.Errorf("update manifest is not signed")
-	}
-	pubRaw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(publicKeyBase64))
-	if err != nil || len(pubRaw) != ed25519.PublicKeySize {
-		return fmt.Errorf("invalid update public key")
-	}
-	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(m.Signature))
-	if err != nil || len(sig) != ed25519.SignatureSize {
-		return fmt.Errorf("invalid update manifest signature encoding")
-	}
-	raw, err := CanonicalManifestBytes(m)
+func fetchBytes(ctx context.Context, client *http.Client, rawURL string, maxBytes int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !ed25519.Verify(ed25519.PublicKey(pubRaw), raw, sig) {
-		return fmt.Errorf("update manifest signature mismatch")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("status %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > maxBytes {
+		return nil, fmt.Errorf("response from %s exceeds %d bytes", rawURL, maxBytes)
+	}
+	return body, nil
 }
 
 // IsNewerVersion reports whether remote is strictly newer than current using
@@ -350,10 +358,12 @@ func DownloadAndVerify(ctx context.Context, asset AssetInfo, destPath string, lo
 
 // VerifiedDownloadOptions configures DownloadVerifiedUpdate.
 type VerifiedDownloadOptions struct {
-	CurrentBuild    int
-	CurrentVersion  string
-	ManifestURLs    []string
-	PublicKeyBase64 string
+	CurrentBuild   int
+	CurrentVersion string
+	ManifestURLs   []string
+	// ManifestVerifier overrides keyless bundle verification in tests only;
+	// nil selects the production VerifyManifestBundle.
+	ManifestVerifier ManifestVerifier
 	// AssetKey optionally selects a manifest asset (e.g. "windows_x64").
 	// It must belong to the running platform; empty means PlatformAssetKey().
 	AssetKey       string
@@ -362,7 +372,7 @@ type VerifiedDownloadOptions struct {
 }
 
 // VerifiedDownload describes an update file that was downloaded and matched
-// the SHA-256 in an Ed25519-verified manifest.
+// the SHA-256 in a keyless-verified manifest.
 type VerifiedDownload struct {
 	Path     string `json:"path"`
 	Version  string `json:"version"`
@@ -376,24 +386,25 @@ func AssetKeyAllowedForPlatform(key string) bool {
 	return key != "" && strings.HasPrefix(key, runtime.GOOS+"_")
 }
 
-var allowedUpdateExts = map[string]bool{".exe": true, ".zip": true, ".apk": true}
+// .gz covers the Linux .tar.gz bundle (wave 2.0.0); the download is still
+// bound to the keyless-signed manifest URL + SHA-256 and the platform
+// asset key, so the extension list is only a sanity gate.
+var allowedUpdateExts = map[string]bool{".exe": true, ".zip": true, ".apk": true, ".gz": true}
 
 // DownloadVerifiedUpdate fetches the release manifest, requires a valid
-// Ed25519 signature, and downloads the platform asset using only the URL and
-// SHA-256 from that signed manifest. Callers never supply a URL or digest.
+// keyless Sigstore bundle for it, and downloads the platform asset using only
+// the URL and SHA-256 from that verified manifest. Callers never supply a
+// URL or digest.
 func DownloadVerifiedUpdate(ctx context.Context, opts VerifiedDownloadOptions) (VerifiedDownload, error) {
-	if strings.TrimSpace(opts.PublicKeyBase64) == "" {
-		return VerifiedDownload{}, fmt.Errorf("update public key is not configured")
-	}
 	if opts.DestDir == "" {
 		return VerifiedDownload{}, fmt.Errorf("update destination directory is not configured")
 	}
-	res, err := CheckForUpdateVersionSigned(ctx, opts.CurrentBuild, opts.CurrentVersion, opts.ManifestURLs, opts.LocalProxyPort, opts.PublicKeyBase64)
+	res, err := checkForUpdate(ctx, opts.CurrentBuild, opts.CurrentVersion, opts.ManifestURLs, opts.LocalProxyPort, opts.ManifestVerifier)
 	if err != nil {
 		return VerifiedDownload{}, err
 	}
 	if res.Manifest == nil || !res.UpdateAvailable {
-		return VerifiedDownload{}, fmt.Errorf("no newer signed release is available")
+		return VerifiedDownload{}, fmt.Errorf("no newer verified release is available")
 	}
 	key := strings.TrimSpace(opts.AssetKey)
 	if key == "" {
@@ -404,11 +415,11 @@ func DownloadVerifiedUpdate(ctx context.Context, opts VerifiedDownloadOptions) (
 	}
 	asset, ok := res.Manifest.Assets[key]
 	if !ok {
-		return VerifiedDownload{}, fmt.Errorf("signed manifest has no asset %q", key)
+		return VerifiedDownload{}, fmt.Errorf("verified manifest has no asset %q", key)
 	}
 	u, err := url.Parse(asset.URL)
 	if err != nil {
-		return VerifiedDownload{}, fmt.Errorf("invalid asset URL in signed manifest: %w", err)
+		return VerifiedDownload{}, fmt.Errorf("invalid asset URL in verified manifest: %w", err)
 	}
 	ext := strings.ToLower(path.Ext(u.Path))
 	if !allowedUpdateExts[ext] {

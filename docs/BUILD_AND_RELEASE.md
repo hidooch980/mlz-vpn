@@ -1,9 +1,9 @@
 # ساخت، امضا و انتشار MLZ VPN
 
-این سند دستورهای تکرارپذیر برای ساخت ویندوز و اندروید، ساخت کلیدهای امضا و انتشار امن را توضیح می‌دهد.
+این سند دستورهای تکرارپذیر برای ساخت ویندوز و اندروید، امضای بدون کلید ماندگار (keyless) و انتشار امن را توضیح می‌دهد.
 
 ## پیش‌نیازها
-- Go **1.25.5+** (وابستگی `sing-box v1.14.4` حداقل این نسخه را می‌خواهد).
+- Go **1.26+** (وابستگی `sing-box v1.14.10` حداقل این نسخه را می‌خواهد).
 - Flutter **3.50+** و Dart 3.14+.
 - برای اندروید: Android SDK 35/36، NDK **28.2.13676358** و `gomobile` فork سازگار با sing-box.
 - برای نصب‌کنندهٔ ویندوز: **NSIS 3.x** (`makensis`).
@@ -90,37 +90,40 @@ flutter build apk --release --dart-define=MLZ_TEST_IRAN_MOCK=true
 
 ## به‌روزرسانی داخل برنامه
 1. نسخهٔ `app/pubspec.yaml` را مثلاً به `1.0.12+112` افزایش دهید و همان عدد را در `engine/cmd/mlz-engine/main.go` و `engine/mobile/api.go` هم بگذارید.
-2. تگ `v1.0.12` را push کنید تا workflow، `version.json` امضاشده و همهٔ assetها را بسازد.
+2. snapshot ریشهٔ اعتماد Sigstore را تازه کنید: `bash scripts/refresh-sigstore-trusted-root.sh` و diff را بررسی و commit کنید.
+3. تگ `v1.0.12` را push کنید تا workflow، `version.json` و bundle امضای keyless آن (`version.json.sigstore.json`) و همهٔ assetها را بسازد و منتشر کند. انتشار فقط با push تگ انجام می‌شود؛ `workflow_dispatch` عمداً وجود ندارد، چون هویت keyless به ref گره خورده و کلاینت فقط `refs/tags/vX.Y.Z` را می‌پذیرد.
 3. در ویندوز، برنامه فایل `windows_x64_setup` را دانلود و پس از بررسی SHA-256 اجرا می‌کند.
 4. در اندروید، برنامه asset متناظر ABI (`android_arm64`، `android_armv7` یا `android_x86_64`) را دانلود می‌کند، SHA-256 را تطبیق می‌دهد و با `FileProvider` نصب را شروع می‌کند.
 
-## کلیدهای امضا
+## امضا: فید با کلید، انتشار بدون کلید (keyless)
 
-پروژه **دو هویت Ed25519 جدا** دارد. دلیلش این است که کلید فید مرتباً در CI استفاده می‌شود، در حالی که کلید release اجازهٔ اجرای یک نصب‌کننده با دسترسی ادمین روی دستگاه همهٔ کاربران را می‌دهد. نشت کلید فید نباید برای انتشار به‌روزرسانی جعلی کافی باشد.
+پروژه فقط **یک کلید ماندگار** دارد: کلید Ed25519 فید. برای انتشار **هیچ کلید خصوصی، secret یا environment لازم نیست و هیچ قدم دستی برای مالک وجود ندارد**: job انتشار در GitHub Actions با هویت OIDC کوتاه‌عمر خودش (Fulcio) و با cosign، بایت‌های دقیق `version.json` را امضا می‌کند و bundle آن را کنارش منتشر می‌کند (`version.json.sigstore.json`)؛ اثبات در لاگ شفافیت Rekor ثبت می‌شود. نشت کلید فید، که مرتباً در CI استفاده می‌شود، برای انتشار به‌روزرسانی جعلی کافی نیست، چون کلاینت برای آپدیت فقط هویت workflow انتشار را می‌پذیرد.
 
-| کلید | امضا می‌کند | Secret در GitHub | کلید عمومی کجا جاسازی می‌شود |
+| مورد | امضا می‌کند | Secret در GitHub | کلاینت چطور بررسی می‌کند |
 |---|---|---|---|
 | Feed | `feeds/feed.v1.json` | `MLZ_FEED_PRIVKEY` (Repository secret) | `feedPublicKey` در `engine/cmd/mlz-engine/main.go` و `engine/mobile/api.go` |
-| Release | `version.json` | `MLZ_RELEASE_PRIVKEY` (فقط در Environment به نام `release`) | `updatePublicKey` در `main.go` و `releasePublicKey` در `api.go` |
+| Release (keyless) | `version.json` + bundle کنارش | **هیچ‌کدام**؛ فقط `permissions: id-token: write` در job انتشار | bundle با `sigstore-go` و ریشهٔ اعتماد جاسازی‌شده بررسی می‌شود؛ هویت دقیق: SAN برابر `https://github.com/hidooch980/mlz-vpn/.github/workflows/release.yml@refs/tags/vX.Y.Z` و issuer برابر `https://token.actions.githubusercontent.com`، همراه اثبات Rekor و timestamp معتبر. هر مغایرت = رد آپدیت (fail-closed) |
 
-### ساخت کلیدها
+`version.json` دیگر فیلد `signature` ندارد. کلاینت bundle را از همان آینه‌ای می‌گیرد که مانیفست را گرفته (`version.json.sigstore.json`) و پیش از خواندن مانیفست، روی همهٔ آینه‌ها با failover بررسی می‌کند.
+
+### ریشهٔ اعتماد Sigstore (snapshot جاسازی‌شده)
+کلاینت برای بررسی آفلاین، snapshot فایل `trusted_root.json` سیگ‌استور (Fulcio/Rekor/CT/TSA) را در `engine/pkg/updater/trusted_root.json` جاسازی کرده است. پیش از هر انتشار آن را تازه کنید:
+
+```bash
+bash scripts/refresh-sigstore-trusted-root.sh
+```
+
+اسکریپت با کلاینت TUF خود `sigstore-go` فایل را می‌گیرد و بررسی می‌کند؛ diff را مثل هر تغییر لنگر اعتماد بازبینی و commit کنید. محدودیت صادقانه: اگر snapshot کهنه شود و Sigstore مادهٔ اعتماد تازه‌ای بچرخاند، کلاینت‌های قدیمی bundleهای تازه را رد می‌کنند (fail-closed، نه پذیرش ناامن) و کاربر باید نسخهٔ تازه را دستی دانلود کند. به همین دلیل تازه‌سازی snapshot بخشی از چک‌لیست هر انتشار است. همچنین اگر Sigstore لاگ پیش‌فرض را از Rekor v1 به v2 تغییر دهد، کلاینت‌های با `sigstore-go v1.0.0` bundle تازه را رد می‌کنند تا کتابخانه در نسخهٔ بعدی به‌روز شود.
+
+### کلید فید
 ```powershell
 cd feeds
 go run ./cmd/keygen -purpose feed
-go run ./cmd/keygen -purpose release
 ```
-هر دستور دو خط چاپ می‌کند: `*_PRIVKEY` (فقط در GitHub Secrets، هرگز در مخزن، چت یا فایل محلی) و `*_PUBKEY` (در کد قرار می‌گیرد).
+دو خط چاپ می‌شود: `MLZ_FEED_PRIVKEY` (فقط در GitHub Secrets، هرگز در مخزن، چت یا فایل محلی) و `MLZ_FEED_PUBKEY` (در کد قرار می‌گیرد). گزینهٔ `-purpose release` حذف شده است؛ برای انتشار کلیدی ساخته نمی‌شود.
 
-### Environment انتشار
-در GitHub: Settings → Environments → New environment → `release`. گزینهٔ Required reviewers را روشن کنید و `MLZ_RELEASE_PRIVKEY` را **فقط در همین environment** بسازید، نه در Repository secrets.
-
-### مهاجرت از کلید مشترک (یک بار، برای اولین release بعد از جداسازی)
-کلاینت‌های 1.0.10 و قبل‌تر فقط کلید عمومی فید را می‌شناسند و `version.json` امضاشده با کلید release جدید را رد می‌کنند. یعنی بدون مرحلهٔ پل، این کاربران هیچ‌وقت به‌روزرسانی خودکار نمی‌گیرند.
-
-برای release پل (اولین نسخه‌ای که کلید release را داخل خود دارد):
-1. یک بار `version.json` آن نسخه را با **کلید فید قدیمی** امضا کنید تا کلاینت‌های قدیمی آن را بپذیرند.
-2. از نسخهٔ بعد، فقط کلید release استفاده شود.
-3. پس از انتشار پل، کلید فید را بچرخانید، چون ماه‌ها در jobهایی بوده که کانفیگ ناشناس اجرا می‌کردند.
+### کلاینت‌های قدیمی (≤1.0.10)
+کلاینت‌های 1.0.10 و قبل‌تر این مانیفست keyless را نمی‌پذیرند (آن‌ها امضای Ed25519 داخل `version.json` را انتظار دارند). برای آن‌ها به‌روزرسانی خودکار ممکن نیست و **دانلود دستی نسخهٔ تازه لازم است**؛ امضای پل با کلید فید عمداً انجام نمی‌شود.
 
 ### کلید APK
 ```powershell
@@ -135,8 +138,7 @@ storeFile=../keystore.jks
 ```
 
 ## انتشار خودکار
-workflow `.github/workflows/release.yml` با push تگ `v*` اجرا می‌شود. Secretهای لازم:
-- `MLZ_RELEASE_PRIVKEY`: کلید خصوصی release (Base64)، در environment `release`.
+workflow `.github/workflows/release.yml` با push تگ `v*` اجرا می‌شود. برای امضای مانیفست هیچ secret یا environment لازم نیست (keyless). Secretهای لازم فقط برای امضای APK اندروید است:
 - `ANDROID_KEYSTORE_BASE64`: محتوای Base64 فایل `keystore.jks`.
 - `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS`، `ANDROID_KEY_PASSWORD`.
 
@@ -150,5 +152,5 @@ workflow `.github/workflows/release.yml` با push تگ `v*` اجرا می‌ش�
 - اگر کمتر از ۱۰ سرور قبول شوند، فید با برچسب `degraded` و همان تعداد واقعی منتشر می‌شود (حداقل ۳). سرورهایی که در تست رد شده‌اند هرگز دوباره امضا نمی‌شوند.
 - feedgen سرورهای `insecure`، بدون TLS، با دامنهٔ ورودی `.ir` و بیش از ۲ سرور با یک UUID یا کلید Reality را حذف می‌کند و تبلیغ کانال‌ها را از لینک منتشرشده پاک می‌کند.
 - Release فقط پس از موفقیت کامل CI (`ci-engine.yml` به‌صورت reusable workflow) ساخته و منتشر می‌شود.
-- کلاینت فید را با کلید عمومی فید و `version.json` را با کلید عمومی release بررسی می‌کند؛ امضای نامعتبر، فید قدیمی‌تر از TTL یا rollback رد می‌شود.
+- کلاینت فید را با کلید عمومی فید و `version.json` را با bundle keyless آن (هویت دقیق workflow انتشار + Rekor + timestamp) بررسی می‌کند؛ امضای نامعتبر، فید قدیمی‌تر از TTL یا rollback رد می‌شود.
 - نصب‌کنندهٔ ویندوز و APKها باید با کلید یکسان نسخه‌های قبلی امضا شوند؛ در غیر این صورت به‌روزرسانی درجا توسط سیستم‌عامل رد می‌شود.

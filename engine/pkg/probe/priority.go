@@ -31,13 +31,21 @@ type PriorityInput struct {
 	// country is selected the candidates are already filtered to it.
 	AutoCountry bool
 	Now         time.Time
+	// FamilyBonus is the learned per-protocol-family adjustment for this
+	// operator/network (wave 1.2.0 smart selector), in roughly [-0.3, 0.3].
+	FamilyBonus map[string]float64
+	// BurnedFamilies are protocol families that keep failing on this
+	// network right now; they are demoted below every healthy family
+	// (automatic rotation) but stay above insecure-TLS nodes.
+	BurnedFamilies map[string]bool
 }
 
 // Priority tiers: lower is tried first regardless of score.
 const (
 	tierPreferred   = 0
-	tierUDPBlocked  = 1 // UDP-only protocols on a network where UDP is blocked
-	tierInsecureTLS = 2 // certificate verification disabled: always last
+	tierBurned      = 1 // protocol family burned on this network: rotate away
+	tierUDPBlocked  = 2 // UDP-only protocols on a network where UDP is blocked
+	tierInsecureTLS = 3 // certificate verification disabled: always last
 )
 
 // ProtocolFamily classifies a node by the transport property that matters for
@@ -45,6 +53,11 @@ const (
 func ProtocolFamily(n model.Node) string {
 	p := lowerParams(n)
 	proto := strings.ToLower(n.Protocol)
+	switch proto {
+	case "amneziawg", "masque", "naive", "shadowtls", "anytls", "byedpi",
+		"dnstt", "slipstream", "webtunnel", "snowflake", "conjure":
+		return proto
+	}
 	switch {
 	case p["security"] == "reality":
 		return "reality"
@@ -71,8 +84,10 @@ func ProtocolFamily(n model.Node) string {
 // IsUDPProtocol reports whether the node needs UDP egress to work.
 func IsUDPProtocol(n model.Node) bool {
 	switch ProtocolFamily(n) {
-	case "hysteria2", "tuic", "wireguard", "juicity":
+	case "hysteria2", "tuic", "wireguard", "juicity", "amneziawg", "masque", "conjure":
 		return true
+	case "naive":
+		return truthyParam(n, "quic")
 	}
 	return false
 }
@@ -94,8 +109,14 @@ func IsInsecureTLS(n model.Node) bool {
 func usesVisibleSNI(n model.Node) bool {
 	fam := ProtocolFamily(n)
 	switch fam {
-	case "reality", "hysteria2", "tuic", "wireguard", "juicity", "shadowsocks":
+	case "reality", "hysteria2", "tuic", "wireguard", "juicity", "shadowsocks",
+		"amneziawg", "masque", "shadowtls", "dnstt", "slipstream",
+		"webtunnel", "snowflake", "conjure", "byedpi":
+		// ShadowTLS/WebTunnel borrow a real site's handshake; MASQUE and
+		// the DNS/refraction transports never show a plain TLS SNI.
 		return false
+	case "naive", "anytls":
+		return true
 	case "trojan":
 		return true
 	case "xhttp":
@@ -147,16 +168,48 @@ func resilience(n model.Node, c NetworkConditions) float64 {
 		return 0.45
 	case "shadowsocks":
 		return 0.5
+	case "shadowtls":
+		if c.SNIInterference {
+			return 1.0
+		}
+		return 0.9
+	case "anytls", "webtunnel", "conjure":
+		if c.SNIInterference {
+			return 0.95
+		}
+		return 0.85
+	case "naive", "snowflake":
+		return 0.85
+	case "masque", "amneziawg":
+		if c.UDPKnown && !c.UDPBlocked {
+			return 0.9
+		}
+		if c.UDPKnown && c.UDPBlocked {
+			return 0
+		}
+		return 0.65
+	case "dnstt", "slipstream":
+		// Slow, but survives when only DNS works.
+		return 0.7
+	case "byedpi":
+		return 0.6
 	}
 	return 0.4
 }
 
 func priorityTier(n model.Node, c NetworkConditions) int {
+	return priorityTierIn(n, PriorityInput{Conditions: c})
+}
+
+func priorityTierIn(n model.Node, in PriorityInput) int {
 	if IsInsecureTLS(n) {
 		return tierInsecureTLS
 	}
-	if c.UDPKnown && c.UDPBlocked && IsUDPProtocol(n) {
+	if in.Conditions.UDPKnown && in.Conditions.UDPBlocked && IsUDPProtocol(n) {
 		return tierUDPBlocked
+	}
+	if in.BurnedFamilies[ProtocolFamily(n)] {
+		return tierBurned
 	}
 	return tierPreferred
 }
@@ -212,13 +265,13 @@ func Prioritize(results []ProbeResult, in PriorityInput) []ProbeResult {
 	for i := range out {
 		n := out[i].Node
 		success := in.History.successRate(n)
-		score := blendScore(n, out[i].RealDelayMS, success, in, regionRank) - in.History.failurePenalty(n, now)
+		score := blendScore(n, out[i].RealDelayMS, success, qualityForMode(in.Mode, out[i].Quality), in, regionRank) - in.History.failurePenalty(n, now) + in.FamilyBonus[ProtocolFamily(n)]
 		score = math.Round(score*1e6) / 1e6
 		out[i].SuccessRate = success
 		out[i].FinalScore = score
 		out[i].Node.RealDelay = out[i].RealDelayMS
 		out[i].Node.Score = score
-		tiers[i] = priorityTier(n, in.Conditions)
+		tiers[i] = priorityTierIn(n, in)
 	}
 	idx := make([]int, len(out))
 	for i := range idx {
@@ -248,7 +301,11 @@ func Prioritize(results []ProbeResult, in PriorityInput) []ProbeResult {
 	return sorted
 }
 
-func blendScore(n model.Node, delayMS int, success float64, in PriorityInput, regionRank map[string]float64) float64 {
+// blendScore mixes the classic terms with the measured quality term
+// (throughput + stability, wave 1.1.0). The classic part is scaled by
+// (1-qualityWeight), so with no quality sample anywhere (neutral 0.5) the
+// ordering is exactly the pre-1.1.0 ordering.
+func blendScore(n model.Node, delayMS int, success, quality float64, in PriorityInput, regionRank map[string]float64) float64 {
 	latency := 1.0 - float64(delayMS)/1500.0
 	if latency < 0 {
 		latency = 0
@@ -267,19 +324,61 @@ func blendScore(n model.Node, delayMS int, success float64, in PriorityInput, re
 		}
 	}
 
+	var classic, qualityWeight float64
 	switch in.Mode {
+	case model.EngineModeProfileGaming:
+		// Latency first, stability second; throughput barely matters.
+		classic = 0.55*latency + 0.30*success + 0.05*res + 0.05*weight + 0.05*region
+		qualityWeight = 0.25
+	case model.EngineModeProfileSpeed:
+		classic = 0.40*latency + 0.25*success + 0.10*res + 0.10*weight + 0.05*region
+		qualityWeight = 0.35 // measured throughput decides
+	case model.EngineModeProfileAntiFilter:
+		classic = 0.15*latency + 0.25*success + 0.45*res + 0.10*weight + 0.05*region
+		qualityWeight = 0.05
+	case model.EngineModeProfileStreaming:
+		// Streaming: country/region and proven stability first, measured
+		// throughput decides via the quality term; raw ping matters less
+		// than a path that does not stall mid-video.
+		classic = 0.15*latency + 0.35*success + 0.15*res + 0.10*weight + 0.25*region
+		qualityWeight = 0.40
+	case model.EngineModeProfileBanking:
+		// Banking: a stable, resilient exit; speed is secondary and the
+		// domestic banking domains never enter the tunnel at all.
+		classic = 0.20*latency + 0.40*success + 0.25*res + 0.10*weight + 0.05*region
+		qualityWeight = 0.10
+	case model.EngineModeProfileEmergency:
+		// Survival over speed: resilience and proven success dominate.
+		classic = 0.05*latency + 0.35*success + 0.45*res + 0.10*weight + 0.05*region
+		qualityWeight = 0.0
 	case model.EngineModeSingBoxFast:
-		return 0.50*latency + 0.25*success + 0.10*res + 0.10*weight + 0.05*region
+		classic = 0.50*latency + 0.25*success + 0.10*res + 0.10*weight + 0.05*region
+		qualityWeight = 0.20
 	case model.EngineModeXrayAntiDPI:
 		bonus := 0.0
 		if n.Engine == model.CoreXray {
 			bonus = 0.15
 		}
-		return 0.30*latency + 0.25*success + 0.25*res + 0.10*weight + 0.05*region + bonus
+		classic = 0.30*latency + 0.25*success + 0.25*res + 0.10*weight + 0.05*region + bonus
+		qualityWeight = 0.10
 	default:
-		return 0.35*latency + 0.30*success + 0.20*res + 0.10*weight + 0.05*region
+		classic = 0.35*latency + 0.30*success + 0.20*res + 0.10*weight + 0.05*region
+		qualityWeight = 0.15
 	}
+	score := (1-qualityWeight)*classic + qualityWeight*quality
+	if n.Dedicated {
+		// Wave 2.0.0: MLZ-operated servers are preferred when healthy,
+		// but the bonus is bounded so a much faster public server still
+		// wins and a dead dedicated server (filtered by probe success
+		// before ranking) never does.
+		score += DedicatedBonus
+	}
+	return score
 }
+
+// DedicatedBonus is the bounded ranking priority for MLZ dedicated
+// servers (wave 2.0.0).
+const DedicatedBonus = 0.06
 
 // regionScores ranks regions with at least one healthy server by their best
 // measured Real Delay (ties by code) and maps the fastest to 1.0 and the
@@ -318,4 +417,30 @@ func lowerParams(n model.Node) map[string]string {
 		out[strings.ToLower(k)] = strings.ToLower(strings.TrimSpace(v))
 	}
 	return out
+}
+
+func truthyParam(n model.Node, key string) bool {
+	switch strings.ToLower(strings.TrimSpace(n.Params[key])) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
+// qualityForMode re-weights the measured quality sample per user profile
+// (wave 1.3.0): gaming cares about jitter/stability, streaming about
+// throughput. Unmeasured samples stay neutral (0.5) exactly as
+// QualityScore, so ordering without samples is unchanged.
+func qualityForMode(mode model.EngineMode, q QualitySample) float64 {
+	if !q.Measured() {
+		return 0.5
+	}
+	switch mode {
+	case model.EngineModeProfileGaming:
+		return clamp01(0.20*ThroughputScore(q.ThroughputMbps) + 0.80*StabilityScore(q))
+	case model.EngineModeProfileStreaming:
+		return clamp01(0.70*ThroughputScore(q.ThroughputMbps) + 0.30*StabilityScore(q))
+	default:
+		return QualityScore(q)
+	}
 }
