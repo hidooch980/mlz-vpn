@@ -10,6 +10,11 @@ on:
     branches: [ main ]
   # release.yml calls this workflow so a tag is only built after CI passes.
   workflow_call:
+    inputs:
+      skip_macos:
+        description: 'Skip the macOS desktop build (release runs: macOS runner queue cancellations must not gate publishing)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -126,6 +131,10 @@ jobs:
   # Wave 2.0.0: macOS builds in CI (no local Mac in this project; runtime
   # behaviour on real hardware remains unverified and is labelled as such).
   macos-desktop-build:
+    # Optional on release runs (skip_macos): three v2.0.0 release attempts
+    # died here when the queued macOS job was cancelled before a runner was
+    # assigned, skipping every platform build. Push/PR runs still build it.
+    if: ${{ !inputs.skip_macos }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

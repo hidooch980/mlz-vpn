@@ -52,6 +52,11 @@ jobs:
   # built or published unless it passes.
   ci:
     uses: ./.github/workflows/ci-engine.yml
+    with:
+      # The macOS CI build must not gate publishing: queued macOS jobs were
+      # cancelled before a runner was assigned on all three v2.0.0 attempts,
+      # which skipped every platform build. build-macos below still tries.
+      skip_macos: true
 
   build-windows:
     needs: ci
@@ -447,6 +452,10 @@ jobs:
   # Gatekeeper will warn — labelled honestly in the release notes.
   build-macos:
     needs: ci
+    # Optional: a macOS runner shortage/cancellation must not block the
+    # Windows/Android/Linux release. publish-release includes the macOS
+    # bundle only when this job actually produced it.
+    continue-on-error: true
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -503,6 +512,9 @@ jobs:
 
   publish-release:
     needs: [ build-windows, build-android, build-linux, build-macos ]
+    # Run even when the optional macOS build was cancelled in the runner
+    # queue or failed; the three required platform builds must succeed.
+    if: ${{ always() && needs.build-windows.result == 'success' && needs.build-android.result == 'success' && needs.build-linux.result == 'success' }}
     runs-on: ubuntu-latest
     # Keyless signing: no environment, no long-lived release key or secret.
     # id-token: write lets cosign mint a short-lived Fulcio certificate for
@@ -530,7 +542,10 @@ jobs:
           name: linux-x64
           path: dist/linux-x64
 
+      # Optional artifact: absent when the macOS build did not run to
+      # completion; the steps below then publish without the macOS bundle.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
         with:
           name: macos-arm64
           path: dist/macos-arm64
@@ -553,73 +568,75 @@ jobs:
       # that runs as admin. Clients verify version.json.sigstore.json
       # against the pinned workflow identity before reading the manifest.
       - name: Generate and keyless-sign version.json
+        env:
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           # A digest exists even for a zero-byte file. Refuse to sign a
-          # manifest unless every expected release asset is present and non-empty.
-          for asset in \
-            dist/windows-x64/mlz-vpn-windows-x64.zip \
-            dist/windows-x64/mlz-vpn-windows-x64-setup.exe \
-            dist/android/mlz-vpn-android-arm64.apk \
-            dist/android/mlz-vpn-android-armv7.apk \
-            dist/android/mlz-vpn-android-x86_64.apk \
-            dist/linux-x64/mlz-vpn-linux-x64.tar.gz \
-            dist/macos-arm64/mlz-vpn-macos-arm64.zip; do
-            test -s "$asset" || { echo "::error::Missing or empty release asset: $asset"; exit 1; }
-          done
-          WIN_SHA=$(sha256sum dist/windows-x64/mlz-vpn-windows-x64.zip | awk '{print $1}')
-          SETUP_SHA=$(sha256sum dist/windows-x64/mlz-vpn-windows-x64-setup.exe | awk '{print $1}')
-          ARM64_SHA=$(sha256sum dist/android/mlz-vpn-android-arm64.apk | awk '{print $1}')
-          ARMV7_SHA=$(sha256sum dist/android/mlz-vpn-android-armv7.apk | awk '{print $1}')
-          X64_SHA=$(sha256sum dist/android/mlz-vpn-android-x86_64.apk | awk '{print $1}')
-          LINUX_SHA=$(sha256sum dist/linux-x64/mlz-vpn-linux-x64.tar.gz | awk '{print $1}')
-          MACOS_SHA=$(sha256sum dist/macos-arm64/mlz-vpn-macos-arm64.zip | awk '{print $1}')
-          cat > dist/version.json <<EOF
-          {
-            "version": "$VER",
-            "build_number": $BUILD,
-            "min_supported_version": "1.0.0",
-            "released_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-            "changelog_fa": [
-              "نسخهٔ لینوکس و macOS با همان موتور و رابط Aurora اضافه شد (macOS بدون امضای Apple و notarize است و Gatekeeper هشدار می‌دهد)",
-              "زیرساخت سرور اختصاصی MLZ آماده است: برچسب، اولویت رتبه‌بندی و گزارش سلامت در کلاینت و فید؛ تا وقتی سرور واقعی بالا نیاید هیچ سرور اختصاصی ادعا نمی‌شود",
-              "امضای نصاب ویندوز خودکار شد: اگر گواهی امضا پیکربندی شده باشد امضا و راستی‌آزمایی می‌شود، وگرنه صادقانه بدون امضا با SHA-256 منتشر می‌شود",
-              "ارتقای Go 1.26 و sing-box $SING_BOX_VERSION و tray_manager/window_manager تازه با تست کامل",
-              "وب‌سایت رسمی فارسی با دانلود مستقیم و راهنمای نصب",
-              "موتور ترکیبی sing-box $SING_BOX_VERSION و Xray-core $XRAY_VERSION"
-            ],
-            "assets": {
-              "windows_x64": {
-                "url": "https://github.com/${{ github.repository }}/releases/download/$TAG/mlz-vpn-windows-x64.zip",
-                "sha256": "$WIN_SHA"
-              },
-              "windows_x64_setup": {
-                "url": "https://github.com/${{ github.repository }}/releases/download/$TAG/mlz-vpn-windows-x64-setup.exe",
-                "sha256": "$SETUP_SHA"
-              },
-              "android_arm64": {
-                "url": "https://github.com/${{ github.repository }}/releases/download/$TAG/mlz-vpn-android-arm64.apk",
-                "sha256": "$ARM64_SHA"
-              },
-              "android_armv7": {
-                "url": "https://github.com/${{ github.repository }}/releases/download/$TAG/mlz-vpn-android-armv7.apk",
-                "sha256": "$ARMV7_SHA"
-              },
-              "android_x86_64": {
-                "url": "https://github.com/${{ github.repository }}/releases/download/$TAG/mlz-vpn-android-x86_64.apk",
-                "sha256": "$X64_SHA"
-              },
-              "linux_amd64": {
-                "url": "https://github.com/${{ github.repository }}/releases/download/$TAG/mlz-vpn-linux-x64.tar.gz",
-                "sha256": "$LINUX_SHA"
-              },
-              "darwin_arm64": {
-                "url": "https://github.com/${{ github.repository }}/releases/download/$TAG/mlz-vpn-macos-arm64.zip",
-                "sha256": "$MACOS_SHA"
-              }
-            }
+          # manifest unless every required release asset is present and
+          # non-empty. The macOS bundle is optional (runner availability):
+          # it is listed only when the build actually produced it, so the
+          # signed manifest never points at a missing file.
+          python3 - <<'PYEOF'
+          import hashlib, json, os, sys
+          from datetime import datetime, timezone
+
+          def sha256(path):
+              h = hashlib.sha256()
+              with open(path, 'rb') as f:
+                  for chunk in iter(lambda: f.read(1 << 20), b''):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          tag = os.environ['TAG']
+          repo = os.environ['REPOSITORY']
+          required = {
+              'windows_x64': 'dist/windows-x64/mlz-vpn-windows-x64.zip',
+              'windows_x64_setup': 'dist/windows-x64/mlz-vpn-windows-x64-setup.exe',
+              'android_arm64': 'dist/android/mlz-vpn-android-arm64.apk',
+              'android_armv7': 'dist/android/mlz-vpn-android-armv7.apk',
+              'android_x86_64': 'dist/android/mlz-vpn-android-x86_64.apk',
+              'linux_amd64': 'dist/linux-x64/mlz-vpn-linux-x64.tar.gz',
           }
-          EOF
+          assets = {}
+          for key, path in required.items():
+              if not (os.path.isfile(path) and os.path.getsize(path) > 0):
+                  print(f'::error::Missing or empty release asset: {path}')
+                  sys.exit(1)
+              assets[key] = {
+                  'url': f'https://github.com/{repo}/releases/download/{tag}/{os.path.basename(path)}',
+                  'sha256': sha256(path),
+              }
+          mac_path = 'dist/macos-arm64/mlz-vpn-macos-arm64.zip'
+          has_mac = os.path.isfile(mac_path) and os.path.getsize(mac_path) > 0
+          if has_mac:
+              assets['darwin_arm64'] = {
+                  'url': f'https://github.com/{repo}/releases/download/{tag}/{os.path.basename(mac_path)}',
+                  'sha256': sha256(mac_path),
+              }
+              first_line = 'نسخهٔ لینوکس و macOS با همان موتور و رابط Aurora اضافه شد (macOS بدون امضای Apple و notarize است و Gatekeeper هشدار می‌دهد)'
+          else:
+              print('::warning::macOS bundle not produced (runner unavailable); publishing without it.')
+              first_line = 'نسخهٔ لینوکس با همان موتور و رابط Aurora اضافه شد؛ بستهٔ macOS به‌علت در دسترس نبودن رانر در این انتشار گنجانده نشده است'
+          manifest = {
+              'version': os.environ['VER'],
+              'build_number': int(os.environ['BUILD']),
+              'min_supported_version': '1.0.0',
+              'released_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+              'changelog_fa': [
+                  first_line,
+                  'زیرساخت سرور اختصاصی MLZ آماده است: برچسب، اولویت رتبه‌بندی و گزارش سلامت در کلاینت و فید؛ تا وقتی سرور واقعی بالا نیاید هیچ سرور اختصاصی ادعا نمی‌شود',
+                  'امضای نصاب ویندوز خودکار شد: اگر گواهی امضا پیکربندی شده باشد امضا و راستی‌آزمایی می‌شود، وگرنه صادقانه بدون امضا با SHA-256 منتشر می‌شود',
+                  f"ارتقای Go 1.26 و sing-box {os.environ['SING_BOX_VERSION']} و tray_manager/window_manager تازه با تست کامل",
+                  'وب‌سایت رسمی فارسی با دانلود مستقیم و راهنمای نصب',
+                  f"موتور ترکیبی sing-box {os.environ['SING_BOX_VERSION']} و Xray-core {os.environ['XRAY_VERSION']}",
+              ],
+              'assets': assets,
+          }
+          with open('dist/version.json', 'w', encoding='utf-8') as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+              f.write('\n')
+          PYEOF
           python3 -m json.tool dist/version.json > /dev/null
           cosign sign-blob --yes --bundle dist/version.json.sigstore.json dist/version.json
           test -s dist/version.json.sigstore.json
@@ -628,15 +645,22 @@ jobs:
       - name: Write SHA256SUMS and release notes
         run: |
           set -euo pipefail
-          (cd dist && sha256sum \
-            windows-x64/mlz-vpn-windows-x64.zip \
-            windows-x64/mlz-vpn-windows-x64-setup.exe \
-            android/mlz-vpn-android-arm64.apk \
-            android/mlz-vpn-android-armv7.apk \
-            android/mlz-vpn-android-x86_64.apk \
-            linux-x64/mlz-vpn-linux-x64.tar.gz \
-            macos-arm64/mlz-vpn-macos-arm64.zip \
-            version.json > SHA256SUMS.txt)
+          SUM_FILES=(
+            windows-x64/mlz-vpn-windows-x64.zip
+            windows-x64/mlz-vpn-windows-x64-setup.exe
+            android/mlz-vpn-android-arm64.apk
+            android/mlz-vpn-android-armv7.apk
+            android/mlz-vpn-android-x86_64.apk
+            linux-x64/mlz-vpn-linux-x64.tar.gz
+          )
+          if [ -s dist/macos-arm64/mlz-vpn-macos-arm64.zip ]; then
+            SUM_FILES+=(macos-arm64/mlz-vpn-macos-arm64.zip)
+            MAC_NOTE='بدون امضای Developer ID و بدون notarize؛ Gatekeeper هنگام اولین اجرا هشدار می‌دهد (راست‌کلیک ← Open).'
+          else
+            MAC_NOTE='به‌علت در دسترس نبودن رانر macOS در این انتشار گنجانده نشده است؛ ساخت آن اختیاری است و انتشار ویندوز/اندروید/لینوکس به آن گره نخورده است.'
+          fi
+          SUM_FILES+=(version.json)
+          (cd dist && sha256sum "${SUM_FILES[@]}" > SHA256SUMS.txt)
           STATUS=$(cat dist/windows-x64/signing-status.txt 2>/dev/null || echo unsigned)
           if [ "$STATUS" = "signed" ]; then
             WIN_NOTE="نصاب ویندوز با گواهی Authenticode امضا و در CI راستی‌آزمایی شده است."
@@ -649,7 +673,7 @@ jobs:
           - ویندوز: $WIN_NOTE
           - اندروید: APKهای arm64/armv7/x86_64 با کلید انتشار پروژه امضا شده‌اند.
           - لینوکس: بستهٔ tar.gz (رابط Aurora + موتور + هسته‌های پین‌شده).
-          - macOS (Apple Silicon): بدون امضای Developer ID و بدون notarize؛ Gatekeeper هنگام اولین اجرا هشدار می‌دهد (راست‌کلیک ← Open).
+          - macOS (Apple Silicon): $MAC_NOTE
           - سرور اختصاصی MLZ هنوز زنده نیست؛ زیرساخت کلاینت/فید آماده است و هیچ سرور اختصاصی در این نسخه ادعا نمی‌شود.
           EOF
           test -s dist/SHA256SUMS.txt && test -s dist/release-notes-fa.md
@@ -660,6 +684,9 @@ jobs:
           tag_name: ${{ env.TAG }}
           body_path: dist/release-notes-fa.md
           generate_release_notes: true
+          # The macOS bundle is optional; its glob simply matches nothing
+          # when the macOS build did not produce it.
+          fail_on_unmatched_files: false
           files: |
             dist/windows-x64/mlz-vpn-windows-x64.zip
             dist/windows-x64/mlz-vpn-windows-x64-setup.exe
@@ -667,7 +694,7 @@ jobs:
             dist/android/mlz-vpn-android-armv7.apk
             dist/android/mlz-vpn-android-x86_64.apk
             dist/linux-x64/mlz-vpn-linux-x64.tar.gz
-            dist/macos-arm64/mlz-vpn-macos-arm64.zip
+            dist/macos-arm64/*.zip
             dist/version.json
             dist/version.json.sigstore.json
             dist/SHA256SUMS.txt
