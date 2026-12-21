@@ -1,11 +1,13 @@
 import 'package:flutter/services.dart';
 
+import '../models/user_features.dart';
 import '../models/vpn_models.dart';
 import 'engine_bridge.dart';
 import 'engine_errors.dart';
 
 /// Android bridge communicating with Kotlin MlzVpnService (which hosts mlz-core.aar).
-class AndroidEngineBridge implements EngineBridge {
+class AndroidEngineBridge
+    implements EngineBridge, AutoConnectBridge, UserFeaturesBridge {
   static const _channel = MethodChannel('com.mlzvpn.app/engine');
 
   /// Calls the Kotlin bridge and decodes its JSON reply. Kotlin errors
@@ -134,6 +136,87 @@ class AndroidEngineBridge implements EngineBridge {
     // The Go engine fetches and Ed25519-verifies the release manifest itself
     // and downloads this device's APK by the URL/SHA-256 listed there.
     await _invokeJson('downloadUpdate');
+  }
+
+  /// Wave 1.1.0: stored natively so the BootReceiver (which runs before
+  /// any Flutter code) and the VPN service can read them.
+  @override
+  Future<void> setAutoConnectOnBoot(bool enabled) async {
+    try {
+      await _channel.invokeMethod<void>('setAutoConnect', {'boot': enabled});
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setAutoReconnect(bool enabled) async {
+    try {
+      await _channel
+          .invokeMethod<void>('setAutoConnect', {'reconnect': enabled});
+    } catch (_) {}
+  }
+
+  // ── Wave 1.3.0 user features ──────────────────────────────────────
+  // Kotlin stores the split choice for VpnService.Builder and forwards
+  // personal/usage calls to the Go core (which works before the tunnel
+  // exists, via the on-disk stores).
+  @override
+  Future<void> setSplitTunnel(SplitTunnelSettings settings) async {
+    await _invokeJson('setSplitTunnel', {'split_tunnel': settings.toJson()});
+  }
+
+  @override
+  Future<List<PersonalServer>> listPersonalServers() async {
+    final res = await _invokeJson('listPersonalServers');
+    return PersonalServer.listFromJson(res['personal_servers']);
+  }
+
+  @override
+  Future<List<PersonalServer>> addPersonalServer({
+    required String name,
+    required String kind,
+    required String secret,
+  }) async {
+    final res = await _invokeJson(
+        'addPersonalServer',
+        {'name': name, 'kind': kind, 'secret': secret},
+        const Duration(seconds: 40));
+    return PersonalServer.listFromJson(res['personal_servers']);
+  }
+
+  @override
+  Future<List<PersonalServer>> updatePersonalServer({
+    required String id,
+    required String name,
+    required String kind,
+    required String secret,
+  }) async {
+    final res = await _invokeJson(
+        'updatePersonalServer',
+        {'id': id, 'name': name, 'kind': kind, 'secret': secret},
+        const Duration(seconds: 40));
+    return PersonalServer.listFromJson(res['personal_servers']);
+  }
+
+  @override
+  Future<List<PersonalServer>> deletePersonalServer(String id) async {
+    final res = await _invokeJson('deletePersonalServer', {'id': id});
+    return PersonalServer.listFromJson(res['personal_servers']);
+  }
+
+  @override
+  Future<List<PersonalTestResult>> testPersonalServers() async {
+    final res = await _invokeJson(
+        'testPersonalServers', null, const Duration(seconds: 90));
+    return ((res['results'] as List<dynamic>?) ?? const [])
+        .whereType<Map>()
+        .map((e) => PersonalTestResult.fromJson(e.cast<String, dynamic>()))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<UsageSummary?> usageSummary({int days = 7}) async {
+    final res = await _invokeJson('usageSummary', {'days': days});
+    return UsageSummary.fromSnapshot(res['usage']);
   }
 
   @override

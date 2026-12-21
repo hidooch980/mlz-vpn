@@ -33,8 +33,10 @@ enum TunnelModeOption {
 /// Groups shown as sections in the mode/core picker, in display order.
 enum EngineModeGroup {
   recommended('پیشنهادی', ''),
+  profiles('پروفایل‌های آماده',
+      'سرعت • بازی • استریم • بانکی • ضدفیلتر شدید • اضطراری'),
   singBox('هسته sing-box',
-      'VLESS-Reality • Hysteria2 • TUIC • Trojan • Shadowsocks'),
+      'Reality • ShadowTLS • AnyTLS • Naive • Hysteria2 • TUIC • Trojan'),
   xray('هسته Xray (فقط ویندوز)', 'XHTTP • TLS Fragment'),
   sidecars('تونل‌های جانبی (فقط ویندوز)', 'برای شبکه‌های خیلی محدود');
 
@@ -51,6 +53,37 @@ enum EngineModeOption {
       'اتوماتیک هوشمند',
       'بهترین سرور با پینگ واقعی، سابقهٔ پایداری و پروتکل مقاوم (پیشنهادی)',
       EngineModeGroup.recommended),
+  profileSpeed(
+      'profile_speed',
+      'پروفایل سرعت',
+      'دو سرور هم‌زمان (چندمسیره) و انتخاب با سرعت واقعی اندازه‌گیری‌شده',
+      EngineModeGroup.profiles),
+  profileGaming(
+      'profile_gaming',
+      'پروفایل بازی',
+      'کمترین پینگ و نوسان؛ دو مسیر هم‌زمان برای جابه‌جایی بی‌قطع',
+      EngineModeGroup.profiles),
+  profileAntiFilter(
+      'profile_antifilter',
+      'پروفایل ضدفیلتر شدید',
+      'ShadowTLS/AnyTLS/Reality، تکه‌تکه‌کردن TLS، چرخش اثر انگشت و DoQ',
+      EngineModeGroup.profiles),
+  profileEmergency(
+      'profile_emergency',
+      'پروفایل اضطراری',
+      'بقا مهم‌تر از سرعت: مسیرهای اضطراری، تونل DNS و پل‌های Tor',
+      EngineModeGroup.profiles),
+  // Wave 1.3.0 user profiles, layered on the 1.2.0 protocol profiles.
+  profileStreaming(
+      'profile_streaming',
+      'پروفایل استریم',
+      'کشور و پایداری در اولویت؛ سرعت واقعی و دو مسیر هم‌زمان برای ویدیو بدون مکث',
+      EngineModeGroup.profiles),
+  profileBanking(
+      'profile_banking',
+      'پروفایل بانکی',
+      'دامنه‌های بانکی و داخلی مستقیم، بقیه از تونل؛ خروجی پایدار برای نشست بانکی',
+      EngineModeGroup.profiles),
   singboxFast(
       'singbox_fast',
       'سرعت و گیمینگ',
@@ -63,17 +96,20 @@ enum EngineModeOption {
       'ضدفیلتر Xray',
       'XHTTP و Reality با TLS Fragment در برابر فیلتر SNI',
       EngineModeGroup.xray),
-  sidecarModern('sidecar_modern', 'تونل‌های مقاوم مدرن',
-      'AmneziaWG • usque MASQUE • Naive • Cloak', EngineModeGroup.sidecars),
+  sidecarModern(
+      'sidecar_modern',
+      'تونل‌های مقاوم مدرن',
+      'AmneziaWG • MASQUE • Naive • ShadowTLS (نیازمند سرور/باینری: امن مسدود می‌شود)',
+      EngineModeGroup.sidecars),
   dpiDesync(
       'dpi_desync',
       'شکن DPI و پورت بسته',
-      'ByeDPI • SpoofDPI • dnstt (تونل DNS) • Brook/Gost',
+      'ByeDPI • SpoofDPI • dnstt/Slipstream (تونل DNS)',
       EngineModeGroup.sidecars),
   sidecarEmergency(
       'sidecar_emergency',
       'شبکه‌های اضطراری',
-      'Lyrebird (Snowflake) • Tor/Arti • Psiphon • Lantern',
+      'Snowflake/WebTunnel • Tor • Psiphon • Conjure (نیازمند پل/سرور سالم)',
       EngineModeGroup.sidecars);
 
   final String wireValue;
@@ -86,7 +122,9 @@ enum EngineModeOption {
   /// Android ships only the sing-box/libbox dataplane; Xray and process
   /// sidecars are desktop-only and must not be offered as working modes.
   bool get supportedOnAndroid =>
-      group == EngineModeGroup.recommended || group == EngineModeGroup.singBox;
+      group == EngineModeGroup.recommended ||
+      group == EngineModeGroup.profiles ||
+      group == EngineModeGroup.singBox;
 
   /// Modes grouped in display order. Windows-only groups are kept on Android
   /// (shown disabled) so both platforms present the same list.
@@ -108,8 +146,21 @@ class CountryChoice {
   final int serverCount;
   final int healthyCount;
 
+  /// Wave 2.0.0 MLZ dedicated servers in this country (0 until a real
+  /// dedicated server joins the signed feed) and how many are healthy.
+  final int dedicatedCount;
+  final int dedicatedHealthyCount;
+
   /// Best Real Delay measured by the engine in its last probe round; 0 = not measured.
   final int bestPingMs;
+
+  /// Unix seconds when a server of this country was last tested; 0 = never.
+  final int lastTestedUnix;
+
+  /// Best measured throughput (Mbps) and steadiest jitter (ms) among this
+  /// country's sampled servers; 0 = not measured yet.
+  final double bestThroughputMbps;
+  final double bestJitterMs;
 
   const CountryChoice({
     required this.code,
@@ -117,7 +168,12 @@ class CountryChoice {
     required this.flag,
     this.serverCount = 0,
     this.healthyCount = 0,
+    this.dedicatedCount = 0,
+    this.dedicatedHealthyCount = 0,
     this.bestPingMs = 0,
+    this.lastTestedUnix = 0,
+    this.bestThroughputMbps = 0,
+    this.bestJitterMs = 0,
   });
 
   bool get isAuto => code == autoCode;
@@ -134,7 +190,40 @@ class CountryChoice {
     if (isAuto) return 'بر اساس پینگ واقعی، پایداری و پروتکل مقاوم';
     if (serverCount == 0) return 'هنوز سروری از فید دریافت نشده';
     final healthy = healthyCount > 0 ? ' • $healthyCount سالم' : '';
-    return '$serverCount سرور$healthy';
+    final dedicated =
+        dedicatedCount > 0 ? ' • $dedicatedCount اختصاصی MLZ' : '';
+    return '$serverCount سرور$healthy$dedicated';
+  }
+
+  /// "آخرین تست: ..." for the server-health report; never invents a time.
+  String lastTestedLabelFA({DateTime? now}) {
+    if (lastTestedUnix <= 0) return 'هنوز تست نشده';
+    final tested = DateTime.fromMillisecondsSinceEpoch(lastTestedUnix * 1000);
+    final diff = (now ?? DateTime.now()).difference(tested);
+    if (diff.inSeconds < 60) return 'آخرین تست: همین حالا';
+    if (diff.inMinutes < 60) return 'آخرین تست: ${diff.inMinutes} دقیقه پیش';
+    if (diff.inHours < 24) return 'آخرین تست: ${diff.inHours} ساعت پیش';
+    return 'آخرین تست: ${diff.inDays} روز پیش';
+  }
+
+  /// One-line health detail: healthy/total, best ping, measured speed and
+  /// stability when sampled, and when it was last tested.
+  String healthDetailFA({DateTime? now}) {
+    if (isAuto) return detailFA;
+    if (serverCount == 0) return 'هنوز سروری از فید دریافت نشده';
+    final parts = <String>['$healthyCount از $serverCount سالم'];
+    if (dedicatedCount > 0) {
+      parts.add('اختصاصی MLZ: $dedicatedHealthyCount از $dedicatedCount سالم');
+    }
+    if (bestPingMs > 0) parts.add('بهترین پینگ $bestPingMs ms');
+    if (bestThroughputMbps > 0) {
+      parts.add('سرعت ${bestThroughputMbps.toStringAsFixed(1)} Mbps');
+    }
+    if (bestJitterMs > 0) {
+      parts.add('نوسان ${bestJitterMs.toStringAsFixed(0)} ms');
+    }
+    parts.add(lastTestedLabelFA(now: now));
+    return parts.join(' • ');
   }
 
   static const auto = CountryChoice(
@@ -148,7 +237,13 @@ class CountryChoice {
       flag: (j['flag'] as String?) ?? '',
       serverCount: (j['server_count'] as num?)?.toInt() ?? 0,
       healthyCount: (j['healthy_count'] as num?)?.toInt() ?? 0,
+      dedicatedCount: (j['dedicated_count'] as num?)?.toInt() ?? 0,
+      dedicatedHealthyCount:
+          (j['dedicated_healthy_count'] as num?)?.toInt() ?? 0,
       bestPingMs: (j['best_ping_ms'] as num?)?.toInt() ?? 0,
+      lastTestedUnix: (j['last_tested_unix'] as num?)?.toInt() ?? 0,
+      bestThroughputMbps: (j['best_throughput_mbps'] as num?)?.toDouble() ?? 0,
+      bestJitterMs: (j['best_jitter_ms'] as num?)?.toDouble() ?? 0,
     );
   }
 

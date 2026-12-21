@@ -1,10 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+// Riverpod 3 moved StateNotifier to the legacy bridge (wave 2.0.0
+// dependency upgrade); behaviour is unchanged.
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/app_strings.dart';
+import '../models/user_features.dart';
 import '../models/vpn_models.dart';
+import '../services/auto_connect.dart';
 import '../services/engine_bridge.dart';
 import '../services/engine_errors.dart';
 
@@ -19,6 +26,17 @@ class MlzAppState {
   final List<CountryChoice> countries;
   final bool batterySaver;
   final bool killSwitch;
+
+  /// Wave 1.1.0: connect by itself after device boot / Windows sign-in.
+  /// Default OFF (safe): only the user's explicit opt-in enables it.
+  final bool autoConnectOnBoot;
+
+  /// Wave 1.1.0: reconnect automatically after a network change while
+  /// connected. Default ON; it never connects a disconnected app.
+  final bool autoReconnect;
+
+  /// Unix seconds when the engine last tested servers (health report).
+  final int lastProbeUnix;
   final bool appLockEnabled;
   final bool isUnlocked;
   final int realDelayMs;
@@ -44,6 +62,28 @@ class MlzAppState {
   /// active or being tried; null while connected through a feed server.
   final String? fallbackStatusFA;
 
+  /// Wave 1.2.0 honest protocol status (e.g. ByeDPI binary missing) and
+  /// multipath pair info from the engine snapshot.
+  final String? protocolStatusFA;
+  final bool multipath;
+  final String? secondaryNodeName;
+
+  /// Wave 1.3.0 user features.
+  final AppLanguage language;
+  final SplitTunnelSettings splitTunnel;
+  final List<PersonalServer> personalServers;
+  final List<PersonalTestResult> personalTestResults;
+  final bool personalBusy;
+  final bool activePersonal;
+
+  /// Wave 2.0.0 dedicated MLZ servers (adapter-ready: 0/false until a
+  /// real dedicated server is in the signed feed).
+  final int dedicatedCount;
+  final bool activeDedicated;
+  final UsageSummary? usage;
+
+  AppStrings get strings => AppStrings(language);
+
   const MlzAppState({
     this.connState = VpnConnectionState.disconnected,
     this.themeMode = ThemeMode.system,
@@ -53,6 +93,9 @@ class MlzAppState {
     this.countries = const [],
     this.batterySaver = true,
     this.killSwitch = true,
+    this.autoConnectOnBoot = false,
+    this.autoReconnect = true,
+    this.lastProbeUnix = 0,
     this.appLockEnabled = false,
     this.isUnlocked = true,
     this.realDelayMs = 0,
@@ -81,6 +124,18 @@ class MlzAppState {
     this.appVersion = '1.0.0',
     this.errorMessageFA,
     this.fallbackStatusFA,
+    this.protocolStatusFA,
+    this.multipath = false,
+    this.secondaryNodeName,
+    this.language = AppLanguage.fa,
+    this.splitTunnel = SplitTunnelSettings.off,
+    this.personalServers = const [],
+    this.personalTestResults = const [],
+    this.personalBusy = false,
+    this.activePersonal = false,
+    this.dedicatedCount = 0,
+    this.activeDedicated = false,
+    this.usage,
   });
 
   static const Object _unset = Object();
@@ -94,6 +149,9 @@ class MlzAppState {
     List<CountryChoice>? countries,
     bool? batterySaver,
     bool? killSwitch,
+    bool? autoConnectOnBoot,
+    bool? autoReconnect,
+    int? lastProbeUnix,
     bool? appLockEnabled,
     bool? isUnlocked,
     int? realDelayMs,
@@ -115,6 +173,18 @@ class MlzAppState {
     String? appVersion,
     Object? errorMessageFA = _unset,
     Object? fallbackStatusFA = _unset,
+    Object? protocolStatusFA = _unset,
+    bool? multipath,
+    Object? secondaryNodeName = _unset,
+    AppLanguage? language,
+    SplitTunnelSettings? splitTunnel,
+    List<PersonalServer>? personalServers,
+    List<PersonalTestResult>? personalTestResults,
+    bool? personalBusy,
+    bool? activePersonal,
+    int? dedicatedCount,
+    bool? activeDedicated,
+    Object? usage = _unset,
   }) {
     return MlzAppState(
       connState: connState ?? this.connState,
@@ -125,6 +195,9 @@ class MlzAppState {
       countries: countries ?? this.countries,
       batterySaver: batterySaver ?? this.batterySaver,
       killSwitch: killSwitch ?? this.killSwitch,
+      autoConnectOnBoot: autoConnectOnBoot ?? this.autoConnectOnBoot,
+      autoReconnect: autoReconnect ?? this.autoReconnect,
+      lastProbeUnix: lastProbeUnix ?? this.lastProbeUnix,
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
       isUnlocked: isUnlocked ?? this.isUnlocked,
       realDelayMs: realDelayMs ?? this.realDelayMs,
@@ -156,6 +229,22 @@ class MlzAppState {
       fallbackStatusFA: identical(fallbackStatusFA, _unset)
           ? this.fallbackStatusFA
           : fallbackStatusFA as String?,
+      protocolStatusFA: identical(protocolStatusFA, _unset)
+          ? this.protocolStatusFA
+          : protocolStatusFA as String?,
+      multipath: multipath ?? this.multipath,
+      secondaryNodeName: identical(secondaryNodeName, _unset)
+          ? this.secondaryNodeName
+          : secondaryNodeName as String?,
+      language: language ?? this.language,
+      splitTunnel: splitTunnel ?? this.splitTunnel,
+      personalServers: personalServers ?? this.personalServers,
+      personalTestResults: personalTestResults ?? this.personalTestResults,
+      personalBusy: personalBusy ?? this.personalBusy,
+      activePersonal: activePersonal ?? this.activePersonal,
+      dedicatedCount: dedicatedCount ?? this.dedicatedCount,
+      activeDedicated: activeDedicated ?? this.activeDedicated,
+      usage: identical(usage, _unset) ? this.usage : usage as UsageSummary?,
     );
   }
 }
@@ -187,7 +276,29 @@ class VpnController extends StateNotifier<MlzAppState> {
   static const int maxPollFailures = 3;
 
   VpnController(this._bridge) : super(const MlzAppState()) {
-    _loadPrefs();
+    _ready = _loadPrefs();
+  }
+
+  late final Future<void> _ready;
+
+  /// Completes when persisted settings are loaded (tests / autostart).
+  @visibleForTesting
+  Future<void> get ready => _ready;
+
+  /// Called by main() when the app was launched from the Windows startup
+  /// entry (--autostart). Connects only if the user opted in.
+  Future<void> handleAutostartLaunch() async {
+    await _ready;
+    final busy = state.connState == VpnConnectionState.connected ||
+        state.connState == VpnConnectionState.connecting ||
+        state.connState == VpnConnectionState.healing;
+    if (shouldAutoConnectOnLaunch(
+      settingEnabled: state.autoConnectOnBoot,
+      fromAutostart: true,
+      alreadyConnectedOrConnecting: busy,
+    )) {
+      await toggleConnection();
+    }
   }
 
   Future<void> _loadPrefs() async {
@@ -196,7 +307,20 @@ class VpnController extends StateNotifier<MlzAppState> {
     final appLock = prefs.getBool('app_lock') ?? false;
     final battery = prefs.getBool('battery_saver') ?? true;
     final killSwitch = prefs.getBool('kill_switch') ?? true;
+    final autoBoot = prefs.getBool('auto_connect_boot') ?? false;
+    final autoReconnect = prefs.getBool('auto_reconnect_network') ?? true;
     final tunnelIdx = prefs.getInt('tunnel_mode') ?? 0;
+    final language = AppLanguage.fromCode(prefs.getString('app_language'));
+    var splitTunnel = SplitTunnelSettings.off;
+    final splitRaw = prefs.getString('split_tunnel_json');
+    if (splitRaw != null) {
+      try {
+        splitTunnel = SplitTunnelSettings.fromJson(
+            (jsonDecode(splitRaw) as Map).cast<String, dynamic>());
+      } catch (_) {
+        splitTunnel = SplitTunnelSettings.off; // safe default
+      }
+    }
     String version = '1.0.0';
     try {
       final info = await PackageInfo.fromPlatform();
@@ -209,9 +333,26 @@ class VpnController extends StateNotifier<MlzAppState> {
       isUnlocked: !appLock,
       batterySaver: battery,
       killSwitch: killSwitch,
+      autoConnectOnBoot: autoBoot,
+      autoReconnect: autoReconnect,
       tunnelMode: TunnelModeOption.values[tunnelIdx.clamp(0, 1)],
       appVersion: version,
+      language: language,
+      splitTunnel: splitTunnel,
     );
+    // Keep the platform wiring in sync with the persisted settings (the
+    // Android BootReceiver and the engine read their own stores).
+    final bridge = _bridge;
+    if (bridge is AutoConnectBridge) {
+      unawaited((bridge as AutoConnectBridge).setAutoConnectOnBoot(autoBoot));
+      unawaited((bridge as AutoConnectBridge).setAutoReconnect(autoReconnect));
+    }
+    // Wave 1.3.0: on Android the core stores are readable while
+    // disconnected; on desktop (Windows/Linux/macOS) the settings screen
+    // refreshes on open so no engine process starts just to show home.
+    if (Platform.isAndroid) {
+      unawaited(refreshUserFeatures());
+    }
     unawaited(_checkUpdateOnStartup());
   }
 
@@ -233,6 +374,24 @@ class VpnController extends StateNotifier<MlzAppState> {
       return;
     }
 
+    // Wave 1.3.0: an active split choice must reach the engine before
+    // connecting; connecting with the wrong routing would leak the
+    // bypassed apps (or tunnel everything in only-mode), so fail closed.
+    final bridge = _bridge;
+    if (bridge is UserFeaturesBridge) {
+      try {
+        await (bridge as UserFeaturesBridge).setSplitTunnel(state.splitTunnel);
+      } catch (e) {
+        if (state.splitTunnel.active) {
+          state = state.copyWith(
+            connState: VpnConnectionState.error,
+            errorMessageFA:
+                'تنظیم تقسیم تونل به هسته نرسید؛ برای جلوگیری از نشت ترافیک اتصال انجام نشد: ${_cleanError(e)}',
+          );
+          return;
+        }
+      }
+    }
     _ipAutoTested = false;
     final generation = ++_connectGeneration;
     state = state.copyWith(
@@ -399,6 +558,8 @@ class VpnController extends StateNotifier<MlzAppState> {
 
     final countries = CountryChoice.listFromStatus(snap['countries']);
     state = state.copyWith(
+      lastProbeUnix:
+          (snap['last_probe_unix'] as num?)?.toInt() ?? state.lastProbeUnix,
       countries: countries,
       country: countries == null ? null : _refreshSelected(countries),
       connState: st,
@@ -421,6 +582,16 @@ class VpnController extends StateNotifier<MlzAppState> {
               st == VpnConnectionState.connecting
           ? fallbackStatusFromSnapshot(snap)
           : null,
+      protocolStatusFA: protocolStatusFromSnapshot(snap),
+      multipath: snap['multipath'] == true,
+      secondaryNodeName: (snap['secondary_node_name'] as String?)?.trim(),
+      personalServers: snap['personal_servers'] == null
+          ? null
+          : PersonalServer.listFromJson(snap['personal_servers']),
+      activePersonal: snap['active_personal'] == true,
+      dedicatedCount: (snap['dedicated_count'] as num?)?.toInt() ?? 0,
+      activeDedicated: snap['active_dedicated'] == true,
+      usage: UsageSummary.fromSnapshot(snap['usage']) ?? state.usage,
     );
     if (st == VpnConnectionState.connected &&
         !_ipAutoTested &&
@@ -529,6 +700,36 @@ class VpnController extends StateNotifier<MlzAppState> {
     state = state.copyWith(killSwitch: enabled);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('kill_switch', enabled);
+  }
+
+  /// Wave 1.1.0 auto-connect on boot/sign-in (default off). Persists the
+  /// setting and registers/removes the platform startup entry; a platform
+  /// failure surfaces in Persian and the setting stays as the user chose
+  /// only when registration succeeded.
+  Future<void> setAutoConnectOnBoot(bool enabled) async {
+    final bridge = _bridge;
+    if (bridge is AutoConnectBridge) {
+      try {
+        await (bridge as AutoConnectBridge).setAutoConnectOnBoot(enabled);
+      } catch (e) {
+        state = state.copyWith(errorMessageFA: _cleanError(e));
+        return;
+      }
+    }
+    state = state.copyWith(autoConnectOnBoot: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('auto_connect_boot', enabled);
+  }
+
+  /// Wave 1.1.0 auto-reconnect after a network change (default on).
+  Future<void> setAutoReconnect(bool enabled) async {
+    state = state.copyWith(autoReconnect: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('auto_reconnect_network', enabled);
+    final bridge = _bridge;
+    if (bridge is AutoConnectBridge) {
+      await (bridge as AutoConnectBridge).setAutoReconnect(enabled);
+    }
   }
 
   Future<void> setAppLock(bool enabled) async {
@@ -735,6 +936,140 @@ class VpnController extends StateNotifier<MlzAppState> {
     }
   }
 
+  // ── Wave 1.3.0 user features ──────────────────────────────────────
+
+  Future<void> setLanguage(AppLanguage language) async {
+    state = state.copyWith(language: language);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('app_language', language.code);
+  }
+
+  Future<void> _persistSplitTunnel() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        'split_tunnel_json', jsonEncode(state.splitTunnel.toJson()));
+    final bridge = _bridge;
+    if (bridge is UserFeaturesBridge) {
+      try {
+        await (bridge as UserFeaturesBridge).setSplitTunnel(state.splitTunnel);
+      } catch (e) {
+        state = state.copyWith(errorMessageFA: _cleanError(e));
+      }
+    }
+  }
+
+  Future<void> setSplitTunnelMode(SplitTunnelMode mode) async {
+    state = state.copyWith(splitTunnel: state.splitTunnel.copyWith(mode: mode));
+    await _persistSplitTunnel();
+  }
+
+  /// Returns a Persian error or null. Validation mirrors the engine.
+  Future<String?> addSplitApp(String app) async {
+    final (next, error) =
+        state.splitTunnel.addApp(app, android: Platform.isAndroid);
+    if (error != null) return error;
+    state = state.copyWith(splitTunnel: next);
+    await _persistSplitTunnel();
+    return null;
+  }
+
+  Future<void> removeSplitApp(String app) async {
+    state = state.copyWith(splitTunnel: state.splitTunnel.removeApp(app));
+    await _persistSplitTunnel();
+  }
+
+  /// Loads personal servers + usage from the engine (settings open /
+  /// Android startup). Failures keep the previous values and stay
+  /// silent here; explicit actions surface their own errors.
+  Future<void> refreshUserFeatures() async {
+    final bridge = _bridge;
+    if (bridge is! UserFeaturesBridge) return;
+    final uf = bridge as UserFeaturesBridge;
+    try {
+      final servers = await uf.listPersonalServers();
+      state = state.copyWith(personalServers: servers);
+    } catch (_) {}
+    try {
+      final usage = await uf.usageSummary();
+      if (usage != null) state = state.copyWith(usage: usage);
+    } catch (_) {}
+  }
+
+  Future<bool> addPersonalServer({
+    required String name,
+    required String kind,
+    required String secret,
+  }) async {
+    final bridge = _bridge;
+    if (bridge is! UserFeaturesBridge || state.personalBusy) return false;
+    state = state.copyWith(personalBusy: true, errorMessageFA: null);
+    try {
+      final servers = await (bridge as UserFeaturesBridge)
+          .addPersonalServer(name: name, kind: kind, secret: secret);
+      state = state.copyWith(personalBusy: false, personalServers: servers);
+      return true;
+    } catch (e) {
+      state =
+          state.copyWith(personalBusy: false, errorMessageFA: _cleanError(e));
+      return false;
+    }
+  }
+
+  Future<bool> updatePersonalServer({
+    required String id,
+    required String name,
+    required String kind,
+    required String secret,
+  }) async {
+    final bridge = _bridge;
+    if (bridge is! UserFeaturesBridge || state.personalBusy) return false;
+    state = state.copyWith(personalBusy: true, errorMessageFA: null);
+    try {
+      final servers = await (bridge as UserFeaturesBridge)
+          .updatePersonalServer(id: id, name: name, kind: kind, secret: secret);
+      state = state.copyWith(personalBusy: false, personalServers: servers);
+      return true;
+    } catch (e) {
+      state =
+          state.copyWith(personalBusy: false, errorMessageFA: _cleanError(e));
+      return false;
+    }
+  }
+
+  Future<void> deletePersonalServer(String id) async {
+    final bridge = _bridge;
+    if (bridge is! UserFeaturesBridge || state.personalBusy) return;
+    state = state.copyWith(personalBusy: true, errorMessageFA: null);
+    try {
+      final servers =
+          await (bridge as UserFeaturesBridge).deletePersonalServer(id);
+      state = state.copyWith(personalBusy: false, personalServers: servers);
+    } catch (e) {
+      state =
+          state.copyWith(personalBusy: false, errorMessageFA: _cleanError(e));
+    }
+  }
+
+  Future<void> testPersonalServers() async {
+    final bridge = _bridge;
+    if (bridge is! UserFeaturesBridge || state.personalBusy) return;
+    state = state.copyWith(personalBusy: true, errorMessageFA: null);
+    try {
+      final results =
+          await (bridge as UserFeaturesBridge).testPersonalServers();
+      state = state.copyWith(personalBusy: false, personalTestResults: results);
+    } catch (e) {
+      state =
+          state.copyWith(personalBusy: false, errorMessageFA: _cleanError(e));
+    }
+  }
+
+  /// One-tap user profile (gaming/streaming/banking/anti-filter):
+  /// selects the engine mode and reconnects when already connected,
+  /// exactly like the mode picker.
+  Future<void> selectUserProfile(EngineModeOption mode) =>
+      selectEngineMode(mode);
+
   @override
   void dispose() {
     _connectGeneration++;
@@ -748,4 +1083,18 @@ class VpnController extends StateNotifier<MlzAppState> {
 String? fallbackStatusFromSnapshot(Map<String, dynamic> snap) {
   final raw = (snap['fallback_status_fa'] as String?)?.trim();
   return (raw == null || raw.isEmpty) ? null : raw;
+}
+
+/// Extracts the engine's honest protocol status (`protocol_status_fa`),
+/// e.g. a missing ByeDPI binary or the multipath pair. Wave 1.2.0.
+String? protocolStatusFromSnapshot(Map<String, dynamic> snap) {
+  final raw = (snap['protocol_status_fa'] as String?)?.trim();
+  if (raw != null && raw.isNotEmpty) return raw;
+  if (snap['multipath'] == true) {
+    final secondary = (snap['secondary_node_name'] as String?)?.trim();
+    return secondary == null || secondary.isEmpty
+        ? 'اتصال چندمسیره با دو سرور هم‌زمان فعال است.'
+        : 'اتصال چندمسیره فعال است؛ مسیر دوم: $secondary';
+  }
+  return null;
 }

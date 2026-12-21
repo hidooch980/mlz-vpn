@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,15 +23,23 @@ func BuildSidecarCommand(kind model.CoreKind, listenAddr, user, pass string, tar
 
 	switch kind {
 	case model.CoreByeDPI:
-		// ByeDPI (ciadpi): rootless TCP/TLS DPI desync SOCKS5 proxy
-		return []string{"--ip", host, "--port", port, "--split", "1", "--disorder", "1+s", "--tlsrec", "1+s"}, nil
+		// ByeDPI (ciadpi): rootless TCP/TLS DPI desync SOCKS5 proxy. The
+		// strategy comes from the byedpi:// node or byedpi_* params.
+		return byeDPIArgs(host, port, target.Params), nil
 	case model.CoreSpoofDPI:
 		return []string{"--addr", host, "--port", port, "--enable-doh"}, nil
 	case model.CoreNaiveProxy:
 		if target.Address == "" {
 			return nil, fmt.Errorf("naiveproxy requires target node address")
 		}
-		upstream := fmt.Sprintf("https://%s:%s@%s:%d", user, pass, target.Address, target.Port)
+		// The upstream credentials are the node's, not the local SOCKS
+		// credentials (user/pass above authenticate sing-box -> sidecar).
+		scheme := "https"
+		if truthy(target.Params["quic"]) {
+			scheme = "quic"
+		}
+		upstream := fmt.Sprintf("%s://%s:%s@%s:%d", scheme,
+			target.Params["username"], target.Params["password"], target.Address, target.Port)
 		return []string{"--listen=socks://" + listenAddr, "--proxy=" + upstream}, nil
 	case model.CoreArti:
 		return []string{"proxy", "--socks-port", listenAddr}, nil
@@ -84,8 +94,26 @@ func BuildSidecarCommand(kind model.CoreKind, listenAddr, user, pass string, tar
 			return nil, fmt.Errorf("udp2raw requires target server")
 		}
 		return []string{"-c", "-l", listenAddr, "-r", net.JoinHostPort(target.Address, fmt.Sprint(target.Port)), "--raw-mode", "faketcp"}, nil
-	case model.CoreAmneziaWG, model.CoreUsque:
-		return []string{"--socks", listenAddr}, nil
+	case model.CoreAmneziaWG:
+		// AmneziaWG is a TUN interface protocol, not a SOCKS proxy: the
+		// generated .conf (BuildAmneziaWGConfig) needs the amneziawg-go /
+		// awg-quick adapter. Refuse rather than fake a SOCKS endpoint.
+		if _, err := BuildAmneziaWGConfig(target); err != nil {
+			return nil, err
+		}
+		return nil, adapterReadyErr("AmneziaWG نیازمند باینری amneziawg-go و آداپتر TUN است؛ مبهم‌سازی هندشیک بدون آن اجرا نمی‌شود")
+	case model.CoreUsque, model.CoreMASQUE:
+		cfgPath := strings.TrimSpace(target.Params["config_path"])
+		if cfgPath == "" {
+			return nil, adapterReadyErr("MASQUE نیازمند باینری usque و سرور MASQUE است")
+		}
+		return []string{"socks", "--config", cfgPath, "--bind", host, "--port", port}, nil
+	case model.CoreSlipstream:
+		return slipstreamArgs(host, port, target)
+	case model.CoreConjure:
+		return conjureArgs(listenAddr, target)
+	case model.CoreWebTunnel, model.CoreSnowflake:
+		return nil, adapterReadyErr("این پل از مسیر Tor/lyrebird اجرا می‌شود و به‌تنهایی SOCKS نمی‌سازد؛ نیازمند پل سالم و باینری lyrebird است")
 	default:
 		return nil, fmt.Errorf("no CLI adapter defined for sidecar %s", kind)
 	}
@@ -99,6 +127,31 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 	}
 	if binPath == "" {
 		return nil, fmt.Errorf("sidecar %s is embedded Go; use Go in-process adapter", kind)
+	}
+
+	if (kind == model.CoreMASQUE || kind == model.CoreUsque) && target.Params["config_path"] == "" {
+		cfg, err := BuildMASQUEConfig(target)
+		if err != nil {
+			return nil, err
+		}
+		dir := m.cacheDir
+		if dir == "" {
+			dir = os.TempDir()
+		}
+		cfgDir := filepath.Join(dir, "sidecar-config")
+		if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+			return nil, err
+		}
+		cfgPath := filepath.Join(cfgDir, "masque.json")
+		if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
+			return nil, err
+		}
+		params := make(map[string]string, len(target.Params)+1)
+		for k, v := range target.Params {
+			params[k] = v
+		}
+		params["config_path"] = cfgPath
+		target.Params = params
 	}
 
 	listenAddr, err := AllocateLoopbackPort()

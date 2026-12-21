@@ -4,8 +4,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 )
 
 // Psiphon network identity used by open-source Psiphon integrations
@@ -103,6 +107,10 @@ type TorOptions struct {
 	LyrebirdPath string
 	Snowflake    []string
 	Obfs4        []string
+	// WebTunnel bridge lines (wave 1.2.0), served by the same lyrebird
+	// binary. Nil means none configured; there is no built-in WebTunnel
+	// bridge to invent — bridges come from the signed feed.
+	WebTunnel []string
 }
 
 // BuildTorrc renders a client-only torrc that reaches Tor exclusively through
@@ -125,7 +133,7 @@ func BuildTorrc(o TorOptions) (string, error) {
 	if obfs4 == nil {
 		obfs4 = TorObfs4Bridges
 	}
-	if len(snowflake)+len(obfs4) == 0 {
+	if len(snowflake)+len(obfs4)+len(o.WebTunnel) == 0 {
 		return "", fmt.Errorf("tor needs at least one bridge")
 	}
 	var b strings.Builder
@@ -138,7 +146,11 @@ func BuildTorrc(o TorOptions) (string, error) {
 	line("Log", "notice stdout")
 	line("ClientTransportPlugin", "snowflake exec "+o.LyrebirdPath)
 	line("ClientTransportPlugin", "obfs4 exec "+o.LyrebirdPath)
-	for _, br := range append(append([]string{}, snowflake...), obfs4...) {
+	if len(o.WebTunnel) > 0 {
+		line("ClientTransportPlugin", "webtunnel exec "+o.LyrebirdPath)
+	}
+	bridges := append(append(append([]string{}, snowflake...), o.WebTunnel...), obfs4...)
+	for _, br := range bridges {
 		br = strings.TrimSpace(br)
 		if br == "" || strings.ContainsAny(br, "\r\n") {
 			return "", fmt.Errorf("invalid tor bridge line")
@@ -153,4 +165,126 @@ func BuildTorrc(o TorOptions) (string, error) {
 func torQuote(v string) string {
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 	return `"` + r.Replace(v) + `"`
+}
+
+// BuildWebTunnelBridgeLine renders a Tor bridge line from a webtunnel://
+// feed node: webtunnel <addr> <fingerprint> url=<https> ver=<version>.
+func BuildWebTunnelBridgeLine(n model.Node) (string, error) {
+	url := strings.TrimSpace(n.Params["url"])
+	if !strings.HasPrefix(strings.ToLower(url), "https://") || strings.ContainsAny(url, " \t\r\n") {
+		return "", fmt.Errorf("webtunnel bridge requires an https url without whitespace")
+	}
+	addr := n.Address
+	if addr == "" {
+		addr = "192.0.2.1"
+	}
+	port := n.Port
+	if port == 0 {
+		port = 443
+	}
+	line := fmt.Sprintf("webtunnel %s:%d", addr, port)
+	if fp := strings.TrimSpace(n.Params["fingerprint"]); fp != "" {
+		line += " " + fp
+	}
+	ver := strings.TrimSpace(n.Params["ver"])
+	if ver == "" {
+		ver = "0.0.3"
+	}
+	return line + " url=" + url + " ver=" + ver, nil
+}
+
+// BuildSnowflakeBridgeLine renders a Tor bridge line from a snowflake://
+// feed node.
+func BuildSnowflakeBridgeLine(n model.Node) (string, error) {
+	addr := n.Address
+	if addr == "" {
+		addr = "192.0.2.3"
+	}
+	port := n.Port
+	if port == 0 {
+		port = 80
+	}
+	line := fmt.Sprintf("snowflake %s:%d", addr, port)
+	if fp := strings.TrimSpace(n.Params["fingerprint"]); fp != "" {
+		line += " " + fp + " fingerprint=" + fp
+	}
+	parts := 0
+	for _, kv := range [][2]string{{"url", "url"}, {"fronts", "fronts"}, {"ice", "ice"}} {
+		if v := strings.TrimSpace(n.Params[kv[1]]); v != "" {
+			if strings.ContainsAny(v, " \t\r\n") {
+				return "", fmt.Errorf("snowflake %s contains whitespace", kv[0])
+			}
+			line += " " + kv[0] + "=" + v
+			parts++
+		}
+	}
+	if parts == 0 {
+		return "", fmt.Errorf("snowflake bridge requires url/fronts/ice")
+	}
+	if !strings.Contains(line, "utls-imitate=") {
+		line += " utls-imitate=hellorandomizedalpn"
+	}
+	return line, nil
+}
+
+// BridgeCandidate is one bridge line with its learned health on this
+// network (wave 1.2.0 advanced Snowflake/WebTunnel selection).
+type BridgeCandidate struct {
+	Line             string
+	SuccessEWMA      float64 // 0..1, 0.5 = unknown
+	Samples          int
+	ConsecutiveFails int
+	LastSuccess      time.Time
+}
+
+// OrderBridges ranks bridges healthiest first: proven bridges before
+// unknown ones, burned bridges (3+ consecutive failures, no recent
+// success) last. Deterministic for identical inputs.
+func OrderBridges(in []BridgeCandidate, now time.Time) []BridgeCandidate {
+	out := append([]BridgeCandidate(nil), in...)
+	score := func(c BridgeCandidate) float64 {
+		s := c.SuccessEWMA
+		if c.Samples == 0 {
+			s = 0.5
+		}
+		if c.ConsecutiveFails >= 3 {
+			s -= 0.6
+		} else {
+			s -= 0.1 * float64(c.ConsecutiveFails)
+		}
+		if !c.LastSuccess.IsZero() && now.Sub(c.LastSuccess) < 24*time.Hour {
+			s += 0.1
+		}
+		return s
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		si, sj := score(out[i]), score(out[j])
+		if si != sj {
+			return si > sj
+		}
+		return out[i].Line < out[j].Line
+	})
+	return out
+}
+
+// SelectHealthyBridges returns up to limit bridge lines, healthiest first,
+// dropping burned bridges when any healthier bridge exists.
+func SelectHealthyBridges(in []BridgeCandidate, limit int, now time.Time) []string {
+	ordered := OrderBridges(in, now)
+	var healthy, burned []string
+	for _, c := range ordered {
+		if c.ConsecutiveFails >= 3 && c.SuccessEWMA < 0.3 {
+			burned = append(burned, c.Line)
+		} else {
+			healthy = append(healthy, c.Line)
+		}
+	}
+	picked := healthy
+	if len(picked) == 0 {
+		picked = burned // never leave Tor without a bridge to try
+	}
+	if limit > 0 && len(picked) > limit {
+		picked = picked[:limit]
+	}
+	return picked
 }

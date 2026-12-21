@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
@@ -66,6 +67,17 @@ type canonicalFeed struct {
 
 // VerifyFeedSignature validates that payload was signed by the trusted Ed25519 private key.
 func VerifyFeedSignature(pubKeyBase64 string, payload *model.FeedPayload) error {
+	return VerifyFeedSignatureAny([]string{pubKeyBase64}, payload)
+}
+
+// VerifyFeedSignatureAny is the key-rotation form (wave 1.1.0): during the
+// transition window the client trusts the current feed key and the next one,
+// so a feed signed by either is accepted and the signer can switch without a
+// flag day. Empty entries are ignored (the next-key slot ships empty until
+// the owner fills it). It fails closed: with no usable key at all it returns
+// ErrInvalidPublicKey, and a signature matching none of the keys returns
+// ErrInvalidSignature.
+func VerifyFeedSignatureAny(pubKeysBase64 []string, payload *model.FeedPayload) error {
 	if payload == nil {
 		return errors.New("nil feed payload")
 	}
@@ -73,8 +85,24 @@ func VerifyFeedSignature(pubKeyBase64 string, payload *model.FeedPayload) error 
 		return fmt.Errorf("%w: %s", ErrInvalidSchema, payload.Schema)
 	}
 
-	pubBytes, err := base64.StdEncoding.DecodeString(pubKeyBase64)
-	if err != nil || len(pubBytes) != ed25519.PublicKeySize {
+	keys := make([]ed25519.PublicKey, 0, len(pubKeysBase64))
+	seen := map[string]struct{}{}
+	for _, raw := range pubKeysBase64 {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if _, dup := seen[raw]; dup {
+			continue
+		}
+		seen[raw] = struct{}{}
+		pubBytes, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil || len(pubBytes) != ed25519.PublicKeySize {
+			continue
+		}
+		keys = append(keys, ed25519.PublicKey(pubBytes))
+	}
+	if len(keys) == 0 {
 		return ErrInvalidPublicKey
 	}
 
@@ -96,10 +124,12 @@ func VerifyFeedSignature(pubKeyBase64 string, payload *model.FeedPayload) error 
 		return fmt.Errorf("marshal canonical feed: %w", err)
 	}
 
-	if !ed25519.Verify(ed25519.PublicKey(pubBytes), msg, sigBytes) {
-		return ErrInvalidSignature
+	for _, key := range keys {
+		if ed25519.Verify(key, msg, sigBytes) {
+			return nil
+		}
 	}
-	return nil
+	return ErrInvalidSignature
 }
 
 // RefreshInterval returns 5 minutes normally, or 15 minutes when mobile battery saver is active.

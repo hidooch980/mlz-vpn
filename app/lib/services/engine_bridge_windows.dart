@@ -6,7 +6,10 @@ import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../models/user_features.dart';
 import '../models/vpn_models.dart';
+import 'auto_connect.dart';
+import 'desktop_platform.dart';
 import 'engine_bridge.dart';
 import 'engine_errors.dart';
 import 'engine_http_client.dart';
@@ -28,13 +31,19 @@ typedef _ShellExecuteWDart = int Function(
   int nShowCmd,
 );
 
-/// Windows bridge implementing the user's choice:
-/// - Proxy mode runs unprivileged without UAC prompt.
-/// - TUN mode triggers Windows UAC ("runas") ONLY on Connect and shuts down cleanly on Disconnect.
-class WindowsEngineBridge implements EngineBridge {
+/// Desktop bridge (Windows / Linux / macOS, wave 2.0.0) implementing the
+/// user's choice:
+/// - Proxy mode runs unprivileged without an admin prompt.
+/// - TUN mode elevates ONLY on Connect (Windows UAC "runas", Linux pkexec,
+///   macOS administrator prompt) and shuts down cleanly on Disconnect.
+/// The file keeps its historical name; [WindowsEngineBridge] is an alias.
+class DesktopEngineBridge
+    implements EngineBridge, AutoConnectBridge, UserFeaturesBridge {
   Process? _unprivilegedProc;
   EngineHttpClient? _api;
   bool _isElevatedSession = false;
+  bool _autoReconnect = true;
+  SplitTunnelSettings? _splitTunnel;
   Future<void>? _starting;
 
   /// Single-flight wrapper: the status poll, a connect tap and the IP card can
@@ -71,10 +80,10 @@ class WindowsEngineBridge implements EngineBridge {
     final token = _generateToken();
     final exePath = _resolveEngineExecutable();
     if (!File(exePath).existsSync()) {
-      throw const EngineApiException(
+      throw EngineApiException(
         code: EngineApiException.codeUnreachable,
         messageFA:
-            'فایل هستهٔ برنامه (mlz-engine.exe) پیدا نشد؛ برنامه را دوباره نصب کنید.',
+            'فایل هستهٔ برنامه (${engineExecutableName(currentDesktopPlatform())}) پیدا نشد؛ برنامه را دوباره نصب کنید.',
       );
     }
     // The installed layout puts the rules next to the executable. Pass the
@@ -84,8 +93,15 @@ class WindowsEngineBridge implements EngineBridge {
     final args =
         '--mode=${wantsElevated ? 'tun' : 'proxy'} --ipc-port=$port --token=$token --ruleset-dir="$rulesDir"';
 
-    if (wantsElevated) {
+    if (wantsElevated && Platform.isWindows) {
       _launchElevatedRunAs(exePath, args);
+    } else if (wantsElevated) {
+      await _launchElevatedDesktop(exePath, [
+        '--mode=tun',
+        '--ipc-port=$port',
+        '--token=$token',
+        '--ruleset-dir=$rulesDir',
+      ]);
     } else {
       _unprivilegedProc = await Process.start(
         exePath,
@@ -154,10 +170,53 @@ class WindowsEngineBridge implements EngineBridge {
   }
 
   String _resolveEngineExecutable() {
+    final name = engineExecutableName(currentDesktopPlatform());
     final appDir = File(Platform.resolvedExecutable).parent.path;
-    final adjacent = p.join(appDir, 'mlz-engine.exe');
+    final adjacent = p.join(appDir, name);
     if (File(adjacent).existsSync()) return adjacent;
-    return p.join(Directory.current.path, 'engine', 'bin', 'mlz-engine.exe');
+    // macOS bundle layout: engine sits next to the app binary in
+    // Contents/MacOS (adjacent above); dev fallback is engine/bin.
+    return p.join(Directory.current.path, 'engine', 'bin', name);
+  }
+
+  /// Linux/macOS TUN elevation (wave 2.0.0). Fail-closed: without pkexec
+  /// on Linux the engine is NOT started unprivileged, because a TUN
+  /// config without root would silently capture nothing.
+  Future<void> _launchElevatedDesktop(
+      String exePath, List<String> engineArgs) async {
+    if (Platform.isLinux) {
+      final which = await Process.run('which', ['pkexec']);
+      final cmd = linuxTunCommand(
+        enginePath: exePath,
+        engineArgs: engineArgs,
+        pkexecAvailable: which.exitCode == 0,
+      );
+      if (cmd == null) {
+        throw const EngineApiException(
+          code: EngineApiException.codeUnreachable,
+          messageFA:
+              'حالت TUN در لینوکس به pkexec (polkit) نیاز دارد و روی این سیستم پیدا نشد؛ حالت پراکسی بدون ادمین کار می‌کند.',
+        );
+      }
+      _unprivilegedProc = await Process.start(
+        cmd.first,
+        cmd.sublist(1),
+        mode: ProcessStartMode.detachedWithStdio,
+      );
+      return;
+    }
+    if (Platform.isMacOS) {
+      _unprivilegedProc = await Process.start(
+        'osascript',
+        ['-e', macosTunScript(enginePath: exePath, engineArgs: engineArgs)],
+        mode: ProcessStartMode.detachedWithStdio,
+      );
+      return;
+    }
+    throw const EngineApiException(
+      code: EngineApiException.codeUnreachable,
+      messageFA: 'حالت TUN روی این سیستم‌عامل پشتیبانی نمی‌شود.',
+    );
   }
 
   Future<int> _allocateFreePort() async {
@@ -214,6 +273,7 @@ class WindowsEngineBridge implements EngineBridge {
     required bool killSwitch,
   }) async {
     await _ensureStarted(tunnelMode);
+    await setAutoReconnect(_autoReconnect);
     try {
       return await _request('POST', '/v1/connect', {
         'tunnel_mode': tunnelMode.wireValue,
@@ -224,6 +284,7 @@ class WindowsEngineBridge implements EngineBridge {
         },
         'battery_saver': batterySaver,
         'kill_switch': killSwitch,
+        if (_splitTunnel != null) 'split_tunnel': _splitTunnel!.toJson(),
       });
     } on EngineApiException catch (e) {
       // A connect cancelled by the user's disconnect is not a failure.
@@ -339,6 +400,155 @@ class WindowsEngineBridge implements EngineBridge {
     }
   }
 
+  /// Wave 1.1.0 auto-connect on sign-in: per-user Run registry entry that
+  /// launches the app with --autostart (no admin needed). Removing it is
+  /// idempotent.
+  @override
+  Future<void> setAutoConnectOnBoot(bool enabled) async {
+    if (Platform.isLinux || Platform.isMacOS) {
+      await _setDesktopAutostart(enabled);
+      return;
+    }
+    if (!Platform.isWindows) return;
+    if (enabled) {
+      final res = await Process.run('reg', [
+        'add',
+        kWindowsRunKey,
+        '/v',
+        kWindowsRunValueName,
+        '/t',
+        'REG_SZ',
+        '/d',
+        windowsRunCommand(Platform.resolvedExecutable),
+        '/f',
+      ]);
+      if (res.exitCode != 0) {
+        throw const EngineApiException(
+          code: 'startup_failed',
+          messageFA: 'ثبت اتصال خودکار هنگام روشن‌شدن ویندوز ناموفق بود.',
+        );
+      }
+    } else {
+      // Absent value is fine: the user may have removed it in Task Manager.
+      await Process.run(
+          'reg', ['delete', kWindowsRunKey, '/v', kWindowsRunValueName, '/f']);
+    }
+  }
+
+  /// Pushes the auto-reconnect preference to the engine when it is running;
+  /// the controller re-pushes it on every connect, so a stopped engine is
+  /// not an error here.
+  @override
+  Future<void> setAutoReconnect(bool enabled) async {
+    _autoReconnect = enabled;
+    if (_api == null) return;
+    try {
+      await _request('POST', '/v1/auto-reconnect', {'enabled': enabled});
+    } catch (_) {}
+  }
+
+  // ── Wave 1.3.0 user features ──────────────────────────────────────
+  Future<void> _ensureApiForUserFeatures() async {
+    if (_api == null) {
+      await _ensureStarted(TunnelModeOption.proxy);
+    }
+  }
+
+  @override
+  Future<void> setSplitTunnel(SplitTunnelSettings settings) async {
+    _splitTunnel = settings;
+    // Applied immediately when the engine runs; otherwise it rides the
+    // next connect body (and the engine persists it), so no extra
+    // engine process or UAC prompt is needed just to save the choice.
+    if (_api != null) {
+      await _request(
+          'POST', '/v1/split-tunnel', {'split_tunnel': settings.toJson()});
+    }
+  }
+
+  @override
+  Future<List<PersonalServer>> listPersonalServers() async {
+    await _ensureApiForUserFeatures();
+    final res = await _request('GET', '/v1/personal-servers');
+    return PersonalServer.listFromJson(res['personal_servers']);
+  }
+
+  @override
+  Future<List<PersonalServer>> addPersonalServer({
+    required String name,
+    required String kind,
+    required String secret,
+  }) async {
+    await _ensureApiForUserFeatures();
+    final res = await _request('POST', '/v1/personal-servers',
+        {'name': name, 'kind': kind, 'secret': secret});
+    return PersonalServer.listFromJson(res['personal_servers']);
+  }
+
+  @override
+  Future<List<PersonalServer>> updatePersonalServer({
+    required String id,
+    required String name,
+    required String kind,
+    required String secret,
+  }) async {
+    await _ensureApiForUserFeatures();
+    final res = await _request('POST', '/v1/personal-servers/update',
+        {'id': id, 'name': name, 'kind': kind, 'secret': secret});
+    return PersonalServer.listFromJson(res['personal_servers']);
+  }
+
+  @override
+  Future<List<PersonalServer>> deletePersonalServer(String id) async {
+    await _ensureApiForUserFeatures();
+    final res =
+        await _request('POST', '/v1/personal-servers/delete', {'id': id});
+    return PersonalServer.listFromJson(res['personal_servers']);
+  }
+
+  @override
+  Future<List<PersonalTestResult>> testPersonalServers() async {
+    await _ensureApiForUserFeatures();
+    final res = await _request('POST', '/v1/personal-servers/test');
+    return ((res['results'] as List<dynamic>?) ?? const [])
+        .whereType<Map>()
+        .map((e) => PersonalTestResult.fromJson(e.cast<String, dynamic>()))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<UsageSummary?> usageSummary({int days = 7}) async {
+    await _ensureApiForUserFeatures();
+    final res = await _request('GET', '/v1/usage?days=$days');
+    return UsageSummary.fromSnapshot(res['usage']);
+  }
+
   @override
   Future<void> dispose() => _shutdownCurrent();
+
+  /// Linux XDG autostart / macOS LaunchAgent (wave 2.0.0). Per-user, no
+  /// admin; removal is idempotent.
+  Future<void> _setDesktopAutostart(bool enabled) async {
+    final home = Platform.environment['HOME'];
+    if (home == null || home.isEmpty) return;
+    final File file;
+    final String content;
+    if (Platform.isLinux) {
+      file = File(p.join(home, '.config', 'autostart', 'mlz-vpn.desktop'));
+      content = linuxAutostartDesktopEntry(Platform.resolvedExecutable);
+    } else {
+      file = File(p.join(
+          home, 'Library', 'LaunchAgents', 'com.mlzvpn.app.autostart.plist'));
+      content = macosAutostartPlist(Platform.resolvedExecutable);
+    }
+    if (enabled) {
+      await file.parent.create(recursive: true);
+      await file.writeAsString(content, flush: true);
+    } else if (await file.exists()) {
+      await file.delete();
+    }
+  }
 }
+
+/// Historical name kept for existing callers/tests.
+typedef WindowsEngineBridge = DesktopEngineBridge;

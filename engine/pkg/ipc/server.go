@@ -15,6 +15,7 @@ import (
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/orchestrator"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/routing"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/updater"
 )
 
@@ -47,8 +48,10 @@ func NewServer(orch *orchestrator.Orchestrator, bearerToken string, onShutdown f
 	mux.HandleFunc("/v1/updates", s.auth(s.handleCheckUpdate))
 	mux.HandleFunc("/v1/download-update", s.auth(s.handleDownloadUpdate))
 	mux.HandleFunc("/v1/shutdown", s.auth(s.handleShutdown))
-	s.registerResilience(mux) // resilience hook: /v1/filtering* (resilience_handlers.go)
-	s.registerAPIExtras(mux)  // /v1/health and the hardened API (api.go)
+	s.registerResilience(mux)    // resilience hook: /v1/filtering* (resilience_handlers.go)
+	s.registerAutoReconnect(mux) // wave 1.1.0: /v1/auto-reconnect, /v1/network-changed
+	s.registerAPIExtras(mux)     // /v1/health and the hardened API (api.go)
+	s.registerUserFeatures(mux)  // wave 1.3.0: split tunnel, personal servers, usage
 
 	s.httpServer = &http.Server{
 		Handler:           s.withMiddleware(mux),
@@ -116,6 +119,9 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		BatterySaver bool                    `json:"battery_saver"`
 		// KillSwitch defaults to true when omitted (desktop TUN only).
 		KillSwitch *bool `json:"kill_switch"`
+		// SplitTunnel (wave 1.3.0) optionally replaces the persisted
+		// per-app routing choice.
+		SplitTunnel *routing.SplitTunnelConfig `json:"split_tunnel"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -135,6 +141,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		Country:      req.Country,
 		BatterySaver: req.BatterySaver,
 		KillSwitch:   killSwitch,
+		SplitTunnel:  req.SplitTunnel,
 	}); err != nil {
 		writeConnectError(w, err, s.orch.Snapshot())
 		return

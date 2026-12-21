@@ -25,11 +25,13 @@ func BuildSingBoxMultiInboundConfig(nodes []model.Node, ports []int) ([]byte, []
 	rules := make([]map[string]any, 0, len(nodes))
 	for i, node := range nodes {
 		outTag := fmt.Sprintf("out-%d", i)
-		ob, err := buildSingBoxNodeOutbound(outTag, node)
+		obs, err := buildSingBoxNodeOutbounds(outTag, node)
 		if err != nil {
 			continue
 		}
-		delete(ob, "domain_resolver")
+		for _, ob := range obs {
+			delete(ob, "domain_resolver")
+		}
 		inTag := fmt.Sprintf("in-%d", i)
 		inbounds = append(inbounds, map[string]any{
 			"type":        "mixed",
@@ -37,7 +39,7 @@ func BuildSingBoxMultiInboundConfig(nodes []model.Node, ports []int) ([]byte, []
 			"listen":      "127.0.0.1",
 			"listen_port": ports[i],
 		})
-		outbounds = append(outbounds, ob)
+		outbounds = append(outbounds, obs...)
 		rules = append(rules, map[string]any{"inbound": []string{inTag}, "outbound": outTag})
 		ok[i] = true
 	}

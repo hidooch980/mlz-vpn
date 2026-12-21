@@ -13,6 +13,7 @@ type TransportClass string
 
 const (
 	ClassReality   TransportClass = "reality"    // VLESS+Reality (direct, borrowed SNI)
+	ClassStealth   TransportClass = "stealth"    // ShadowTLS/AnyTLS/Naive: real-TLS cover (wave 1.2.0)
 	ClassCDNClean  TransportClass = "cdn_clean"  // CDN-fronted with a scanned clean Cloudflare IP
 	ClassCDN       TransportClass = "cdn"        // CDN-fronted (WS/gRPC/XHTTP/HTTPUpgrade over TLS)
 	ClassTLS       TransportClass = "tls"        // plain TLS over TCP (Trojan/VLESS/VMess TLS)
@@ -88,20 +89,29 @@ func IsCDNFronted(n model.Node) bool {
 // ClassOf returns the transport class for a node.
 func ClassOf(n model.Node) TransportClass {
 	switch n.Engine {
-	case model.CoreDNSTT:
+	case model.CoreDNSTT, model.CoreSlipstream:
 		return ClassDNSTunnel
-	case model.CoreLyrebird, model.CoreArti:
+	case model.CoreLyrebird, model.CoreArti, model.CoreWebTunnel, model.CoreSnowflake:
 		return ClassTor
-	case model.CorePsiphon, model.CoreUsque, model.CoreLantern:
+	case model.CorePsiphon, model.CoreLantern:
 		return ClassFallback
+	case model.CoreAmneziaWG, model.CoreMASQUE, model.CoreUsque, model.CoreConjure:
+		return ClassUDP
 	}
 	if hasTag(n, TagDNSTunnel) {
 		return ClassDNSTunnel
 	}
 	proto := strings.ToLower(n.Protocol)
 	switch proto {
-	case "hysteria2", "hy2", "tuic", "hysteria", "wireguard", "juicity":
+	case "hysteria2", "hy2", "tuic", "hysteria", "wireguard", "juicity",
+		"amneziawg", "masque", "conjure":
 		return ClassUDP
+	case "shadowtls", "anytls", "naive":
+		return ClassStealth
+	case "dnstt", "slipstream":
+		return ClassDNSTunnel
+	case "webtunnel", "snowflake":
+		return ClassTor
 	case "warp":
 		return ClassFallback
 	}
@@ -129,17 +139,17 @@ func classRank(c TransportClass, r Result) (int, bool) {
 	var order []TransportClass
 	switch r.Mode {
 	case ModeOpen:
-		order = []TransportClass{ClassReality, ClassUDP, ClassCDNClean, ClassCDN, ClassTLS, ClassPlain, ClassFallback, ClassTor, ClassDNSTunnel}
+		order = []TransportClass{ClassReality, ClassStealth, ClassUDP, ClassCDNClean, ClassCDN, ClassTLS, ClassPlain, ClassFallback, ClassTor, ClassDNSTunnel}
 	case ModeUDPBlocked:
-		order = []TransportClass{ClassReality, ClassCDNClean, ClassCDN, ClassTLS, ClassPlain, ClassFallback, ClassTor, ClassUDP, ClassDNSTunnel}
+		order = []TransportClass{ClassReality, ClassStealth, ClassCDNClean, ClassCDN, ClassTLS, ClassPlain, ClassFallback, ClassTor, ClassUDP, ClassDNSTunnel}
 	case ModeWhitelist:
-		order = []TransportClass{ClassCDNClean, ClassCDN, ClassTor, ClassFallback, ClassDNSTunnel}
+		order = []TransportClass{ClassCDNClean, ClassCDN, ClassStealth, ClassTor, ClassFallback, ClassDNSTunnel}
 	case ModeIntranet:
 		order = []TransportClass{ClassDNSTunnel}
 	default: // heavy DPI and unknown
-		order = []TransportClass{ClassReality, ClassCDNClean, ClassCDN, ClassTLS, ClassFallback, ClassUDP, ClassPlain, ClassTor, ClassDNSTunnel}
+		order = []TransportClass{ClassReality, ClassStealth, ClassCDNClean, ClassCDN, ClassTLS, ClassFallback, ClassUDP, ClassPlain, ClassTor, ClassDNSTunnel}
 		if r.UDPBlocked {
-			order = []TransportClass{ClassReality, ClassCDNClean, ClassCDN, ClassTLS, ClassFallback, ClassPlain, ClassTor, ClassUDP, ClassDNSTunnel}
+			order = []TransportClass{ClassReality, ClassStealth, ClassCDNClean, ClassCDN, ClassTLS, ClassFallback, ClassPlain, ClassTor, ClassUDP, ClassDNSTunnel}
 		}
 	}
 	for i, oc := range order {

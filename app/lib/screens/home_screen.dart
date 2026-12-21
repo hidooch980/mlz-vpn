@@ -22,26 +22,29 @@ class HomeScreen extends ConsumerWidget {
     final ctrl = ref.read(vpnControllerProvider.notifier);
     final c = context.mlz;
 
+    final strings = state.strings;
     final (headline, subline) = switch (state.connState) {
       VpnConnectionState.connected => (
-          'اتصال شما امن است',
+          strings.connectedHeadline,
           '${state.country.flag} ${state.country.nameFA} • ${state.engineMode.titleFA}'
+              '${state.activePersonal ? ' • ${strings.personalLabel}' : ''}'
+              '${state.activeDedicated ? ' • ${strings.dedicatedLabel}' : ''}'
         ),
       VpnConnectionState.connecting => (
-          'در حال یافتن بهترین مسیر',
-          'سرورها آزموده می‌شوند تا سریع‌ترین مسیر امن انتخاب شود'
+          strings.connectingHeadline,
+          strings.connectingSubline
         ),
       VpnConnectionState.healing => (
-          'در حال ترمیم خودکار',
+          strings.healingHeadline,
           'مسیر جایگزین بدون نیاز به دخالت شما آماده می‌شود'
         ),
       VpnConnectionState.error => (
-          'اتصال برقرار نشد',
+          strings.errorHeadline,
           'می‌توانید دوباره تلاش کنید یا عیب‌یابی هوشمند را اجرا کنید'
         ),
       VpnConnectionState.disconnected => (
-          'آمادهٔ اتصال امن',
-          'بدون هیچ تنظیم دستی؛ بهترین سرور خودکار انتخاب می‌شود'
+          strings.disconnectedHeadline,
+          strings.disconnectedSubline
         ),
     };
 
@@ -90,6 +93,10 @@ class HomeScreen extends ConsumerWidget {
             const SizedBox(height: 14),
             FallbackStatusBanner(message: state.fallbackStatusFA!),
           ],
+          if (state.protocolStatusFA != null) ...[
+            const SizedBox(height: 14),
+            FallbackStatusBanner(message: state.protocolStatusFA!),
+          ],
           if (state.errorMessageFA != null) ...[
             const SizedBox(height: 14),
             ErrorBanner(
@@ -128,6 +135,9 @@ class HomeScreen extends ConsumerWidget {
             onModeChanged: ctrl.selectEngineMode,
             onCountryPickerOpened: ctrl.refreshCountries,
           ),
+          const SizedBox(height: 12),
+          // Wave 1.3.0 one-tap user profiles.
+          _UserProfileChips(state: state, ctrl: ctrl),
           const SizedBox(height: 12),
           TelemetryBar(
             connState: state.connState,
@@ -279,6 +289,100 @@ class FallbackStatusBanner extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One-tap ready profiles (wave 1.3.0): gaming, streaming, banking and
+/// anti-filter, layered on the 1.2.0 protocol profiles.
+class _UserProfileChips extends StatelessWidget {
+  final MlzAppState state;
+  final VpnController ctrl;
+  const _UserProfileChips({required this.state, required this.ctrl});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mlz;
+    final strings = state.strings;
+    final profiles = <(EngineModeOption, String, IconData)>[
+      (
+        EngineModeOption.profileGaming,
+        strings.profileGaming,
+        Icons.sports_esports_rounded
+      ),
+      (
+        EngineModeOption.profileStreaming,
+        strings.profileStreaming,
+        Icons.play_circle_rounded
+      ),
+      (
+        EngineModeOption.profileBanking,
+        strings.profileBanking,
+        Icons.account_balance_rounded
+      ),
+      (
+        EngineModeOption.profileAntiFilter,
+        strings.profileAntiFilter,
+        Icons.shield_rounded
+      ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(strings.profiles,
+            style: TextStyle(
+                color: c.textMuted, fontSize: 12, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            for (final (mode, label, icon) in profiles) ...[
+              Expanded(
+                child: _chip(c, mode, label, icon),
+              ),
+              if (mode != profiles.last.$1) const SizedBox(width: 8),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _chip(
+      MlzColors c, EngineModeOption mode, String label, IconData icon) {
+    final selected = state.engineMode == mode;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(MlzRadii.chip),
+      child: InkWell(
+        key: ValueKey('user-profile-${mode.wireValue}'),
+        onTap: () => ctrl.selectUserProfile(mode),
+        borderRadius: BorderRadius.circular(MlzRadii.chip),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(MlzRadii.chip),
+            gradient: selected
+                ? LinearGradient(colors: [c.brandPrimary, c.brandSecondary])
+                : null,
+            color: selected ? null : c.elevatedSurface.withValues(alpha: 0.55),
+            border: Border.all(color: c.borderHairline),
+          ),
+          child: Column(
+            children: [
+              Icon(icon,
+                  size: 19, color: selected ? Colors.white : c.textMuted),
+              const SizedBox(height: 4),
+              Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: selected ? Colors.white : c.textMuted,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800)),
+            ],
+          ),
+        ),
       ),
     );
   }

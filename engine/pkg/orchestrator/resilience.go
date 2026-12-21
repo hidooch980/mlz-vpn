@@ -172,8 +172,11 @@ func networkFingerprint(mobile bool, counter int) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// NotifyNetworkChanged is called by Android's ConnectivityManager callback.
-func (o *Orchestrator) NotifyNetworkChanged() {
+// NotifyNetworkChanged is called by Android's ConnectivityManager callback,
+// the desktop interface watcher, or the IPC endpoint. It re-detects the
+// filtering mode (resilience) and, wave 1.1.0, re-checks the live tunnel
+// for auto-reconnect. It returns true when a reconnect check was scheduled.
+func (o *Orchestrator) NotifyNetworkChanged() bool {
 	o.res.mu.Lock()
 	o.res.netCounter++
 	sup := o.res.supervisor
@@ -181,6 +184,7 @@ func (o *Orchestrator) NotifyNetworkChanged() {
 	if sup != nil {
 		sup.NotifyNetworkChanged()
 	}
+	return o.maybeAutoReconnect()
 }
 
 // RunCleanIPScan scans Cloudflare edges for the current network and caches the

@@ -65,3 +65,56 @@ func applyXHTTPExtra(xhttp map[string]any, p map[string]string) {
 		xhttp["extra"] = extra
 	}
 }
+
+// applyECH enables Encrypted Client Hello (wave 1.2.0) when the node asks
+// for it (ech=1). With an explicit ech_config (base64 ECHConfigList from the
+// feed) it is pinned; without one sing-box resolves the HTTPS record of
+// ech_query_server_name (default: the SNI) over the configured DNS. ECH with
+// Reality or insecure TLS is a contradiction and is rejected, not ignored:
+// silently dropping ECH would expose the SNI the user asked to hide.
+func applyECH(tls map[string]any, p map[string]string, security string) error {
+	if !truthy(p["ech"]) && strings.TrimSpace(p["ech_config"]) == "" {
+		return nil
+	}
+	if security == "reality" {
+		return errECHConflict("reality")
+	}
+	if truthy(p["insecure"]) || truthy(p["allowinsecure"]) || truthy(p["skip-cert-verify"]) {
+		return errECHConflict("insecure TLS")
+	}
+	ech := map[string]any{"enabled": true}
+	if cfg := strings.TrimSpace(p["ech_config"]); cfg != "" {
+		ech["config"] = []string{cfg}
+	} else {
+		q := firstNonEmpty(p["ech_query_server_name"], p["sni"], p["server_name"], p["host"])
+		if q == "" {
+			return errECHConflict("missing query server name")
+		}
+		ech["query_server_name"] = q
+	}
+	tls["ech"] = ech
+	return nil
+}
+
+type echError string
+
+func (e echError) Error() string       { return "ech cannot be combined with " + string(e) }
+func errECHConflict(what string) error { return echError(what) }
+
+// UTLSFingerprints are the uTLS ClientHello fingerprints sing-box accepts
+// (option.OutboundUTLSOptions enum), in rotation order.
+var UTLSFingerprints = []string{
+	"chrome", "firefox", "edge", "safari", "ios", "android", "randomized",
+}
+
+// RotateUTLSFingerprint picks the fingerprint for connection number seed,
+// never repeating the previous one, so consecutive connections do not share
+// one TLS fingerprint a DPI can pin. Deterministic in seed for tests; the
+// orchestrator feeds it a per-connect counter mixed with randomness.
+func RotateUTLSFingerprint(seed uint64, previous string) string {
+	fp := UTLSFingerprints[seed%uint64(len(UTLSFingerprints))]
+	if fp == previous {
+		fp = UTLSFingerprints[(seed+1)%uint64(len(UTLSFingerprints))]
+	}
+	return fp
+}

@@ -21,7 +21,8 @@ work and is covered by the same license.
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| sing-box | v1.14.4 | GPL-3.0-or-later, with an additional clause on names and implied association | https://github.com/SagerNet/sing-box |
+| sing-box | v1.14.10 | GPL-3.0-or-later, with an additional clause on names and implied association | https://github.com/SagerNet/sing-box |
+| sigstore-go (keyless update-manifest verification) | v1.0.0 | Apache-2.0 | https://github.com/sigstore/sigstore-go |
 
 ### sing-box additional clause
 
@@ -42,7 +43,7 @@ whose SHA-256 does not match.
 
 | Binary | Version | License | Source |
 |---|---|---|---|
-| `sing-box.exe` | v1.14.4 | GPL-3.0-or-later (+ clause above) | https://github.com/SagerNet/sing-box |
+| `sing-box.exe` | v1.14.10 | GPL-3.0-or-later (+ clause above) | https://github.com/SagerNet/sing-box |
 | `xray.exe` | v26.11.9 | MPL-2.0 | https://github.com/XTLS/Xray-core |
 | `psiphon-tunnel-core.exe` | pinned commit `ef9ab04` of psiphon-tunnel-core-binaries | GPL-3.0 | https://github.com/Psiphon-Labs/psiphon-tunnel-core |
 | `tor.exe` | Tor Expert Bundle 16.0.3 | BSD-3-Clause | https://gitlab.torproject.org/tpo/core/tor |

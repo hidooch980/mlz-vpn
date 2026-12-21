@@ -95,6 +95,80 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                 }
                 "downloadUpdate" -> handleDownloadUpdate(call, result)
+                "setAutoConnect" -> {
+                    // Wave 1.1.0: native store read by BootReceiver/service.
+                    call.argument<Boolean>("boot")?.let {
+                        MlzAutoConnect.setBootEnabled(this, it)
+                    }
+                    call.argument<Boolean>("reconnect")?.let {
+                        MlzAutoConnect.setReconnectEnabled(this, it)
+                        MlzCoreBridge.setAutoReconnect(it)
+                    }
+                    result.success(true)
+                }
+                // ── Wave 1.3.0 user features ──────────────────────────
+                "setSplitTunnel" -> {
+                    val split = call.argument<Map<String, Any?>>("split_tunnel")
+                        ?: emptyMap()
+                    val json = JSONObject()
+                    json.put("mode", (split["mode"] as? String) ?: "off")
+                    val apps = org.json.JSONArray()
+                    (split["apps"] as? List<*>)?.forEach { apps.put(it.toString()) }
+                    json.put("apps", apps)
+                    // Stored natively for VpnService.Builder; the Go core
+                    // validates and persists the same choice.
+                    MlzSplitTunnel.store(this, json.toString())
+                    jsonCall(result) {
+                        if (MlzCoreBridge.available()) {
+                            MlzCoreBridge.setSplitTunnel(
+                                cacheDir.absolutePath, json.toString()
+                            )
+                        } else {
+                            "{\"ok\":true}"
+                        }
+                    }
+                }
+                "listPersonalServers" -> jsonCall(result) {
+                    MlzCoreBridge.personalServers(cacheDir.absolutePath)
+                }
+                "addPersonalServer" -> {
+                    val req = JSONObject()
+                    req.put("name", call.argument<String>("name") ?: "")
+                    req.put("kind", call.argument<String>("kind") ?: "config")
+                    req.put("secret", call.argument<String>("secret") ?: "")
+                    jsonCall(result) {
+                        MlzCoreBridge.addPersonalServer(
+                            cacheDir.absolutePath, req.toString()
+                        )
+                    }
+                }
+                "updatePersonalServer" -> {
+                    val req = JSONObject()
+                    req.put("id", call.argument<String>("id") ?: "")
+                    req.put("name", call.argument<String>("name") ?: "")
+                    req.put("kind", call.argument<String>("kind") ?: "config")
+                    req.put("secret", call.argument<String>("secret") ?: "")
+                    jsonCall(result) {
+                        MlzCoreBridge.updatePersonalServer(
+                            cacheDir.absolutePath, req.toString()
+                        )
+                    }
+                }
+                "deletePersonalServer" -> {
+                    val id = call.argument<String>("id") ?: ""
+                    jsonCall(result) {
+                        MlzCoreBridge.deletePersonalServer(cacheDir.absolutePath, id)
+                    }
+                }
+                "testPersonalServers" -> jsonCall(result) {
+                    MlzCoreBridge.testPersonalServers(cacheDir.absolutePath)
+                }
+                "usageSummary" -> {
+                    val days = call.argument<Int>("days") ?: 7
+                    jsonCall(result) {
+                        MlzCoreBridge.usage(cacheDir.absolutePath, days)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -147,6 +221,12 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun launchVpnService(args: Map<String, Any?>) {
+        MlzAutoConnect.rememberConnect(
+            this,
+            (args["engine_mode"] as? String) ?: "auto",
+            (args["country_code"] as? String) ?: "auto",
+            (args["battery_saver"] as? Boolean) ?: true
+        )
         val intent = Intent(this, MlzVpnService::class.java).apply {
             action = MlzVpnService.ACTION_START
             putExtra("engine_mode", (args["engine_mode"] as? String) ?: "auto")

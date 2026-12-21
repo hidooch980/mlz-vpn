@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/diagnostics"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/mirrors"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/orchestrator"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/probe"
@@ -48,27 +49,25 @@ func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, p
 	runner := newAndroidRunner(cacheDir, tunFD, protector, networkJSON)
 	activeRunner = runner
 	orch = orchestrator.New(orchestrator.Config{
-		CurrentBuild:    112,
-		CurrentVersion:  "1.0.12",
-		UpdatePublicKey: releasePublicKey,
-		CacheDir:        cacheDir,
-		RuleSetDir:      ruleSetDir,
-		AndroidLibDir:   nativeLibDir,
-		LocalMixedPort:  10809,
-		LANSharePort:    10808,
+		CurrentBuild:   200,
+		CurrentVersion: "2.0.0",
+		CacheDir:       cacheDir,
+		RuleSetDir:     ruleSetDir,
+		AndroidLibDir:  nativeLibDir,
+		LocalMixedPort: 10809,
+		LANSharePort:   10808,
 		FeedSource: subscription.FeedSourceConfig{
-			PublicKeyBase64: feedPublicKey,
-			EmbeddedSeeds:   subscription.EmbeddedSeeds(),
-			FeedURLs: []string{
-				"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
-				"https://cdn.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
-			},
+			PublicKeyBase64:     feedPublicKey,
+			NextPublicKeyBase64: feedPublicKeyNext,
+			EmbeddedSeeds:       subscription.EmbeddedSeeds(),
+			FeedURLs:            allFeedURLs(),
 		},
-		ManifestURLs: releaseManifestURLs,
+		ManifestURLs: allManifestURLs(),
 	}, runner)
 	if bgCancel != nil {
 		bgCancel()
 	}
+	orch.SetOperatorHint(operatorFromNetworkJSON(networkJSON)) // wave 1.2.0
 	bgCtx, cancel := context.WithCancel(context.Background())
 	bgCancel = cancel
 	o := orch
@@ -94,7 +93,28 @@ func UpdatePlatformNetwork(networkJSON string) (out string) {
 		return `{"ok":false,"error":"network update is not supported on this platform"}`
 	}
 	updater.updateNetworkJSON(networkJSON)
-	notifyResilienceNetworkChanged() // resilience hook: re-detect filtering mode
+	if o := currentOrch(); o != nil {
+		o.SetOperatorHint(operatorFromNetworkJSON(networkJSON)) // wave 1.2.0
+	}
+	// Re-detects the filtering mode and (wave 1.1.0) re-checks the live
+	// tunnel for auto-reconnect on the new network.
+	notifyResilienceNetworkChanged()
+	return `{"ok":true}`
+}
+
+func currentOrch() *orchestrator.Orchestrator {
+	mu.Lock()
+	defer mu.Unlock()
+	return orch
+}
+
+// SetAutoReconnect stores the user's wave 1.1.0 auto-reconnect preference
+// (reconnect after a network change while connected; default on).
+func SetAutoReconnect(enabled bool) (out string) {
+	defer recoverJSON("SetAutoReconnect", &out)
+	if o := currentOrch(); o != nil {
+		o.SetAutoReconnect(enabled)
+	}
 	return `{"ok":true}`
 }
 
@@ -263,7 +283,7 @@ func CheckAppUpdateStandalone(currentBuild int32, currentVersion string) (out st
 	defer recoverJSON("CheckAppUpdateStandalone", &out)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	res, err := updater.CheckForUpdateVersionSigned(ctx, int(currentBuild), currentVersion, releaseManifestURLs, 0, releasePublicKey)
+	res, err := updater.CheckForUpdateVersion(ctx, int(currentBuild), currentVersion, allManifestURLs(), 0)
 	if err != nil {
 		b, _ := json.Marshal(map[string]string{"error": err.Error()})
 		return string(b)
@@ -272,24 +292,54 @@ func CheckAppUpdateStandalone(currentBuild int32, currentVersion string) (out st
 	return string(b)
 }
 
-// releaseManifestURLs lists where the signed version.json is published (the
-// GitHub release asset; version.json is not committed to main).
+// releaseManifestURLs lists where version.json is published (the GitHub
+// release asset; version.json is not committed to main). Its keyless
+// Sigstore bundle is fetched from the same mirror
+// (version.json.sigstore.json) and verified before the manifest is read.
 var releaseManifestURLs = []string{
 	"https://github.com/hidooch980/mlz-vpn/releases/latest/download/version.json",
 }
 
-// Feed and release signatures use separate identities. Replace the release
-// placeholder once with the public half generated for MLZ_RELEASE_PRIVKEY
-// before creating a release build.
+// feedURLs are the built-in signed-feed mirrors, tried in order.
+var feedURLs = []string{
+	"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
+	"https://cdn.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
+}
+
+// independentFeedMirrorURLs / independentManifestMirrorURLs are the
+// owner-operated mirror slots (wave 1.1.0, adapter-ready): empty until the
+// owner deploys the VPS mirror (docs/MIRROR-DEPLOY-FA.md), then they hold
+// its HTTPS URLs. Every response is verified whichever mirror served it
+// (feed signature; keyless bundle for the manifest), so a mirror can
+// withhold data but never forge it.
+var (
+	independentFeedMirrorURLs     []string
+	independentManifestMirrorURLs []string
+)
+
+// allFeedURLs / allManifestURLs are the full failover orders: built-ins
+// first, then the sanitized independent mirrors.
+func allFeedURLs() []string { return mirrors.Merge(feedURLs, independentFeedMirrorURLs) }
+func allManifestURLs() []string {
+	return mirrors.Merge(releaseManifestURLs, independentManifestMirrorURLs)
+}
+
+// The feed has its own Ed25519 identity. Update manifests are signed
+// keylessly (Sigstore) by the GitHub Actions release workflow, so there is
+// no long-lived release key in this binary at all.
 const (
-	feedPublicKey    = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
-	releasePublicKey = "REPLACE_WITH_MLZ_RELEASE_PUBKEY"
+	feedPublicKey = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
+	// feedPublicKeyNext is the rotation slot (wave 1.1.0): empty until the
+	// owner starts a feed-key rotation, then it holds the next public key
+	// while both keys are trusted. See docs/FEED-KEY-ROTATION-FA.md.
+	feedPublicKeyNext = ""
 )
 
 // DownloadVerifiedAppUpdate fetches the release manifest itself, verifies its
-// Ed25519 signature, and downloads this device's APK into cacheDir/updates
-// using only the URL and SHA-256 from the signed manifest (host allowlist and
-// SHA-256 enforced). cacheDir must be the directory exposed by the
+// keyless Sigstore bundle, and downloads this device's APK into
+// cacheDir/updates using only the URL and SHA-256 from the verified manifest
+// (host allowlist and SHA-256 enforced). cacheDir must be the directory
+// exposed by the
 // FileProvider (cache/updates).
 func DownloadVerifiedAppUpdate(cacheDir string, currentBuild int32, currentVersion string) (out string) {
 	defer recoverJSON("DownloadVerifiedAppUpdate", &out)
@@ -299,11 +349,10 @@ func DownloadVerifiedAppUpdate(cacheDir string, currentBuild int32, currentVersi
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	res, err := updater.DownloadVerifiedUpdate(ctx, updater.VerifiedDownloadOptions{
-		CurrentBuild:    int(currentBuild),
-		CurrentVersion:  currentVersion,
-		ManifestURLs:    releaseManifestURLs,
-		PublicKeyBase64: releasePublicKey,
-		DestDir:         filepath.Join(cacheDir, "updates"),
+		CurrentBuild:   int(currentBuild),
+		CurrentVersion: currentVersion,
+		ManifestURLs:   allManifestURLs(),
+		DestDir:        filepath.Join(cacheDir, "updates"),
 	})
 	if err != nil {
 		return updateErrorJSON(fmt.Sprintf("دریافت به‌روزرسانی ناموفق بود: %v", err))
@@ -355,4 +404,16 @@ func Health() (out string) {
 	}
 	b, _ := json.Marshal(res)
 	return string(b)
+}
+
+// operatorFromNetworkJSON extracts the carrier/operator name Kotlin put in
+// the network snapshot (wave 1.2.0 smart selector). Absent = "".
+func operatorFromNetworkJSON(raw string) string {
+	var snap struct {
+		Operator string `json:"operator"`
+	}
+	if raw == "" || json.Unmarshal([]byte(raw), &snap) != nil {
+		return ""
+	}
+	return strings.TrimSpace(snap.Operator)
 }

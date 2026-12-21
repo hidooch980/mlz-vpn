@@ -19,12 +19,14 @@ func BuildSingBoxProbeConfig(nodes []model.Node, mixedPort, clashPort int, secre
 	outbounds := make([]map[string]any, 0, len(nodes)+1)
 	for i, node := range nodes {
 		tag := fmt.Sprintf("probe-%d", i)
-		ob, err := buildSingBoxNodeOutbound(tag, node)
+		obs, err := buildSingBoxNodeOutbounds(tag, node)
 		if err != nil {
 			continue
 		}
-		delete(ob, "domain_resolver")
-		outbounds = append(outbounds, ob)
+		for _, ob := range obs {
+			delete(ob, "domain_resolver")
+		}
+		outbounds = append(outbounds, obs...)
 		tags[i] = tag
 	}
 	if len(outbounds) == 0 {

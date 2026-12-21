@@ -19,9 +19,13 @@ import (
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/fallback"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/lan"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/personal"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/probe"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/resilience"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/routing"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/subscription"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/updater"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/usage"
 )
 
 // CoreRunner abstracts starting/stopping sing-box & Xray runtime instances
@@ -39,15 +43,24 @@ type nodeDelayProber interface {
 	ProbeNodeDelays(ctx context.Context, nodes []model.Node) (map[string]int, error)
 }
 
+// nodeQualityProber is implemented by runners that can measure real
+// throughput/stability through a temporary local core (wave 1.1.0).
+type nodeQualityProber interface {
+	ProbeNodeQuality(ctx context.Context, nodes []model.Node) (map[string]probe.QualitySample, error)
+}
+
 // Config configures the orchestrator instance.
 type Config struct {
-	CurrentBuild    int
-	CurrentVersion  string
-	UpdatePublicKey string
-	CacheDir        string
-	RuleSetDir      string
-	AndroidLibDir   string
-	IsElevated      bool
+	CurrentBuild   int
+	CurrentVersion string
+	// UpdateManifestVerifier overrides keyless Sigstore bundle verification
+	// in tests only; nil selects the production verifier. There is no
+	// long-lived release key to configure.
+	UpdateManifestVerifier updater.ManifestVerifier
+	CacheDir               string
+	RuleSetDir             string
+	AndroidLibDir          string
+	IsElevated             bool
 	// UpdateDir overrides where verified update installers are saved
 	// (default CacheDir/updates). The elevated Windows engine points it at
 	// the admin-only install dir so the file it verified cannot be swapped
@@ -80,6 +93,9 @@ type ConnectRequest struct {
 	// KillSwitch (desktop TUN only): if sing-box exits unexpectedly, keep a
 	// block-all TUN up until the user reconnects or disconnects.
 	KillSwitch bool
+	// SplitTunnel (wave 1.3.0), when non-nil, replaces the persisted
+	// per-app routing choice for this and future connects.
+	SplitTunnel *routing.SplitTunnelConfig
 }
 
 // StatusSnapshot is emitted to Flutter UI / Android Kotlin over IPC/EventChannel.
@@ -106,7 +122,26 @@ type StatusSnapshot struct {
 	FallbackStatusFA string         `json:"fallback_status_fa,omitempty"`
 	// Countries is the ordered country picker: measured countries by best
 	// ping, then by server count, with flag-less servers grouped last.
-	Countries []probe.CountrySummary `json:"countries,omitempty"`
+	// Wave 1.2.0 protocol status: honest label (e.g. ByeDPI binary missing,
+	// multipath pair) — never claims a transport that is not running.
+	ProtocolStatusFA  string                 `json:"protocol_status_fa,omitempty"`
+	Multipath         bool                   `json:"multipath,omitempty"`
+	SecondaryNodeName string                 `json:"secondary_node_name,omitempty"`
+	Countries         []probe.CountrySummary `json:"countries,omitempty"`
+	// Wave 1.3.0 user features: split-tunnel choice, personal server
+	// count / active flag, and measured usage for the daily chart.
+	SplitTunnel    routing.SplitTunnelConfig `json:"split_tunnel"`
+	PersonalCount  int                       `json:"personal_count"`
+	ActivePersonal bool                      `json:"active_personal,omitempty"`
+	// Wave 2.0.0 dedicated MLZ servers (adapter-ready: zero/false until
+	// a real dedicated server is in the signed feed).
+	DedicatedCount  int                    `json:"dedicated_count"`
+	ActiveDedicated bool                   `json:"active_dedicated,omitempty"`
+	PersonalServers []personal.PublicEntry `json:"personal_servers,omitempty"`
+	Usage           usage.Summary          `json:"usage"`
+	// LastProbeUnix is when servers were last tested (0 = never); the
+	// in-app server-health report shows it next to per-country rows.
+	LastProbeUnix int64 `json:"last_probe_unix,omitempty"`
 }
 
 // Orchestrator owns the complete VPN runtime state machine.
@@ -151,8 +186,21 @@ type Orchestrator struct {
 	// for the country picker.
 	history    *probe.History
 	lastDelays map[string]int
+	// lastHealth holds the last measured delay/quality/tested-at per node
+	// (NodeKey) for the server-health report; lastProbeUnix is the most
+	// recent probe round overall.
+	lastHealth    map[string]probe.NodeHealth
+	lastProbeUnix int64
+	// autoReconnect (wave 1.1.0, default on) re-checks/fails over after a
+	// network change while connected; lastConnectReq is what a failover
+	// reconnects with.
+	autoReconnect     bool
+	lastNetworkChange time.Time
+	lastConnectReq    ConnectRequest
 
 	res   resilienceState // resilience hook: shutdown-mode state (resilience.go)
+	wave  waveState       // wave 1.2.0: selector learning, profiles, multipath
+	user  userState       // wave 1.3.0: split tunnel, personal servers, usage
 	guard connectGuard
 	live  *liveness
 }
@@ -174,19 +222,20 @@ func New(cfg Config, runner CoreRunner) *Orchestrator {
 		historyPath = filepath.Join(cfg.CacheDir, "node-history.json")
 	}
 	o := &Orchestrator{
-		history:    probe.NewHistory(historyPath),
-		cfg:        cfg,
-		fetcher:    subscription.NewFetcher(withFeedState(cfg)),
-		sidecars:   cores.NewManager(cfg.CacheDir, cfg.AndroidLibDir, cfg.IsElevated),
-		runner:     runner,
-		dialer:     probe.DirectDialer{},
-		prober:     diagnostics.NewLiveProber(),
-		state:      model.StateDisconnected,
-		tunnelMode: model.TunnelModeTUN,
-		engineMode: model.EngineModeAuto,
-		country:    model.CountryPreference{Auto: true},
-		activeCore: model.CoreSingBox,
-		live:       newLiveness(),
+		history:       probe.NewHistory(historyPath),
+		cfg:           cfg,
+		fetcher:       subscription.NewFetcher(withFeedState(cfg)),
+		sidecars:      cores.NewManager(cfg.CacheDir, cfg.AndroidLibDir, cfg.IsElevated),
+		runner:        runner,
+		dialer:        probe.DirectDialer{},
+		prober:        diagnostics.NewLiveProber(),
+		state:         model.StateDisconnected,
+		autoReconnect: true,
+		tunnelMode:    model.TunnelModeTUN,
+		engineMode:    model.EngineModeAuto,
+		country:       model.CountryPreference{Auto: true},
+		activeCore:    model.CoreSingBox,
+		live:          newLiveness(),
 		lanInfo: lan.ShareInfo{
 			Enabled:      false,
 			PrimaryIP:    ip,
@@ -194,6 +243,8 @@ func New(cfg Config, runner CoreRunner) *Orchestrator {
 			Port:         cfg.LANSharePort,
 		},
 	}
+	o.waveInit() // wave 1.2.0
+	o.userInit() // wave 1.3.0
 	if !cfg.DisableFallback {
 		bins := cores.DefaultFallbackBinaries()
 		if cfg.FallbackBinaries != nil {
@@ -239,6 +290,16 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 		nodeName = o.activeNode.Name
 		region = o.activeNode.Region
 	}
+	health := make(map[string]probe.NodeHealth, len(o.lastDelays)+len(o.lastHealth))
+	for k, ms := range o.lastDelays {
+		health[k] = probe.NodeHealth{DelayMS: ms}
+	}
+	for k, h := range o.lastHealth {
+		if h.DelayMS == 0 {
+			h.DelayMS = o.lastDelays[k]
+		}
+		health[k] = h
+	}
 	return StatusSnapshot{
 		State:          o.state,
 		TunnelMode:     o.tunnelMode,
@@ -257,8 +318,36 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 		KillSwitchActive: o.lockdownActive,
 		Fallback:         o.fallbackKind,
 		FallbackStatusFA: o.fallbackStatusFA,
-		Countries:        probe.SummarizeCountries(platformNodes(cached), o.lastDelays),
+		ProtocolStatusFA: func() string { st, _, _ := o.waveStatusFA(); return st }(),
+		Multipath:        func() bool { _, _, mp := o.waveStatusFA(); return mp && o.state == model.StateConnected }(),
+		SecondaryNodeName: func() string {
+			_, sec, mp := o.waveStatusFA()
+			if mp && o.state == model.StateConnected {
+				return sec
+			}
+			return ""
+		}(),
+		Countries: probe.SummarizeCountriesWithHealth(
+			platformNodes(append(cached, o.user.personal.Nodes()...)), health),
+		LastProbeUnix:   o.lastProbeUnix,
+		SplitTunnel:     o.SplitTunnel(),
+		PersonalCount:   o.user.personal.Count(),
+		ActivePersonal:  o.activeNode != nil && o.activeNode.Personal,
+		DedicatedCount:  countDedicated(cached),
+		ActiveDedicated: o.activeNode != nil && o.activeNode.Dedicated,
+		PersonalServers: o.user.personal.Public(),
+		Usage:           o.UsageSummary(7),
 	}
+}
+
+func countDedicated(nodes []model.Node) int {
+	n := 0
+	for _, node := range nodes {
+		if node.Dedicated {
+			n++
+		}
+	}
+	return n
 }
 
 // platformNodes drops nodes the current platform cannot run (Android ships
@@ -288,6 +377,7 @@ func (o *Orchestrator) rankForConnect(ctx context.Context, nodes []model.Node, m
 	all := probe.ProbeNodes(ctx, nodes, mode, country, dialer)
 	udpOK := <-udpCh
 
+	now := time.Now()
 	delays := make(map[string]int, len(all))
 	for _, r := range all {
 		ok := r.Err == nil && r.RealDelayMS > 0
@@ -298,22 +388,107 @@ func (o *Orchestrator) rankForConnect(ctx context.Context, nodes []model.Node, m
 			delays[probe.NodeKey(r.Node)] = 0
 		}
 	}
+	o.recordHealth(all, delays, now)
+
+	conditions := probe.InferNetworkConditions(all, &udpOK)
+	familyBonus, burned := o.waveLearningInputs() // wave 1.2.0 smart selector
+	rank := func(results []probe.ProbeResult) []probe.ProbeResult {
+		return probe.Prioritize(results, probe.PriorityInput{
+			Mode:           mode,
+			History:        o.history,
+			Conditions:     conditions,
+			AutoCountry:    country.Auto || country.Code == "",
+			Now:            time.Now(),
+			FamilyBonus:    familyBonus,
+			BurnedFamilies: burned,
+		})
+	}
+	ranked := rank(all)
+
+	// Wave 1.1.0: measure real throughput/stability for the shortlist the
+	// user would actually get, then re-rank with the quality term. Skipped
+	// in battery-saver mode and when the runner cannot sample through a
+	// local core (Android); unmeasured nodes score neutrally.
+	if mode != model.EngineModeBatterySaver && len(ranked) > 1 {
+		if qp, ok := o.runner.(nodeQualityProber); ok {
+			shortlist := ranked
+			if len(shortlist) > probe.QualityShortlist {
+				shortlist = shortlist[:probe.QualityShortlist]
+			}
+			nodes := make([]model.Node, len(shortlist))
+			for i, r := range shortlist {
+				nodes[i] = r.Node
+			}
+			qCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			samples, err := qp.ProbeNodeQuality(qCtx, nodes)
+			cancel()
+			if err == nil && len(samples) > 0 {
+				for i := range all {
+					if sample, ok := samples[all[i].Node.ID]; ok {
+						all[i].Quality = sample
+					}
+				}
+				o.recordQuality(samples, all)
+				ranked = rank(all)
+			}
+		}
+	}
+	return probe.PreferVerifiedTLS(ranked)
+}
+
+// recordHealth stores one probe round for the server-health report.
+func (o *Orchestrator) recordHealth(all []probe.ProbeResult, delays map[string]int, now time.Time) {
 	o.mu.Lock()
+	defer o.mu.Unlock()
 	if o.lastDelays == nil {
 		o.lastDelays = make(map[string]int, len(delays))
+	}
+	if o.lastHealth == nil {
+		o.lastHealth = make(map[string]probe.NodeHealth, len(all))
 	}
 	for k, v := range delays {
 		o.lastDelays[k] = v
 	}
-	o.mu.Unlock()
+	for _, r := range all {
+		key := probe.NodeKey(r.Node)
+		h := o.lastHealth[key]
+		h.DelayMS = delays[key]
+		testedAt := r.TestedAt
+		if testedAt.IsZero() {
+			testedAt = now
+		}
+		h.TestedAt = testedAt
+		o.lastHealth[key] = h
+	}
+	if len(all) > 0 {
+		o.lastProbeUnix = now.Unix()
+	}
+}
 
-	return probe.PreferVerifiedTLS(probe.Prioritize(all, probe.PriorityInput{
-		Mode:        mode,
-		History:     o.history,
-		Conditions:  probe.InferNetworkConditions(all, &udpOK),
-		AutoCountry: country.Auto || country.Code == "",
-		Now:         time.Now(),
-	}))
+// recordQuality merges quality samples (keyed by node ID) into the health
+// report state.
+func (o *Orchestrator) recordQuality(samples map[string]probe.QualitySample, all []probe.ProbeResult) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.lastHealth == nil {
+		o.lastHealth = map[string]probe.NodeHealth{}
+	}
+	for _, r := range all {
+		sample, ok := samples[r.Node.ID]
+		if !ok {
+			continue
+		}
+		key := probe.NodeKey(r.Node)
+		h := o.lastHealth[key]
+		h.Quality = sample
+		if !sample.TestedAt.IsZero() {
+			h.TestedAt = sample.TestedAt
+			if sample.TestedAt.Unix() > o.lastProbeUnix {
+				o.lastProbeUnix = sample.TestedAt.Unix()
+			}
+		}
+		o.lastHealth[key] = h
+	}
 }
 
 // StartBackgroundSync runs the 5-minute feed refresh loop (backing off to 15m in battery saver).
@@ -325,6 +500,7 @@ func (o *Orchestrator) StartBackgroundSync(ctx context.Context) {
 	// first signed feed and a zero Unix timestamp never reaches the UI.
 	_, _ = o.SyncFeed(ctx, false)
 	go o.runResilienceSupervisor(ctx) // resilience hook: automatic detection/failover
+	go o.watchNetworkChanges(ctx)     // wave 1.1.0: auto-reconnect on network change
 	for {
 		select {
 		case <-ctx.Done():
@@ -369,8 +545,15 @@ func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
 	o.releaseLockdownLocked()
 	o.ksMu.Unlock()
 
+	if req.SplitTunnel != nil { // wave 1.3.0
+		if _, err := o.SetSplitTunnel(*req.SplitTunnel); err != nil {
+			o.failWith(err.Error())
+			return err
+		}
+	}
 	o.mu.Lock()
 	o.killSwitch = req.KillSwitch
+	o.lastConnectReq = req
 	o.state = model.StateConnecting
 	o.tunnelMode = req.TunnelMode
 	o.engineMode = req.EngineMode
@@ -385,7 +568,10 @@ func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
 
 	if runtime.GOOS == "android" {
 		switch req.EngineMode {
-		case model.EngineModeAuto, model.EngineModeSingBoxFast, model.EngineModeBatterySaver:
+		case model.EngineModeAuto, model.EngineModeSingBoxFast, model.EngineModeBatterySaver,
+			model.EngineModeProfileSpeed, model.EngineModeProfileGaming,
+			model.EngineModeProfileAntiFilter, model.EngineModeProfileEmergency,
+			model.EngineModeProfileStreaming, model.EngineModeProfileBanking:
 		default:
 			o.failWith("این حالت هسته فقط در ویندوز پشتیبانی می‌شود؛ در اندروید حالت «اتوماتیک هوشمند» یا «سرعت و گیمینگ» را انتخاب کنید.")
 			return errors.New("engine mode is not available on android")
@@ -411,11 +597,16 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	// Refresh cached feed opportunistically if stale, falling back to seeds cleanly.
 	_, _ = o.fetcher.SyncIfDue(ctx, false, req.BatterySaver, 0)
 	nodes, _ := o.fetcher.CachedNodes()
+	// Wave 1.3.0: the user's own servers join the same candidate pool,
+	// probing and ranking as the public feed (labelled personal, never
+	// published back). They also keep connect working with an empty feed.
+	nodes = append(nodes, o.personalNodesForConnect(ctx)...)
 	nodes = o.live.filterDead(nodes)
 	if len(nodes) == 0 {
 		return nil, "هیچ سروری در مخزن آفلاین و فید پیدا نشد؛ اتصال اینترنت را بررسی کنید.", errors.New("no candidate nodes")
 	}
 	nodes = o.resiliencePrepareNodes(ctx, req, nodes) // resilience hook: detect mode, clean-IP clones
+	nodes = o.prepareWaveNodes(req, nodes)            // wave 1.2.0: bridges/ByeDPI extraction, profile hints
 
 	// Protocol-aware local core probing gives true end-to-end Real Delay.
 	if coreProber, ok := o.runner.(nodeDelayProber); ok {
@@ -474,12 +665,15 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	// difference between "no server worked" and a usable connection on hostile
 	// networks.
 	attempts := shortlistConnectionAttempts(ranked, 8)
+	attempts = append(attempts, untestedWaveCandidates(nodes, ranked)...) // wave 1.2.0 sidecars, health-check gated
 	var lastErr error
 	for i := range attempts {
 		candidate := attempts[i]
+		o.waveAttemptSetup(req, ranked, candidate.Node) // wave 1.2.0 multipath pair
 		if err := o.startCoresForNode(ctx, candidate.Node, req); err != nil {
 			lastErr = err
 			o.history.RecordConnect(candidate.Node, false, 0)
+			o.recordWaveLearning(candidate.Node, false)
 			o.stopCores()
 			continue
 		}
@@ -487,6 +681,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		if err != nil {
 			lastErr = err
 			o.history.RecordConnect(candidate.Node, false, 0)
+			o.recordWaveLearning(candidate.Node, false)
 			o.stopCores()
 			continue
 		}
@@ -494,6 +689,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 			attempts[i].RealDelayMS = delay
 		}
 		o.history.RecordConnect(candidate.Node, true, attempts[i].RealDelayMS)
+		o.recordWaveLearning(candidate.Node, true) // wave 1.2.0
 		_ = o.history.Save()
 		return &attempts[i], "", nil
 	}
@@ -540,7 +736,7 @@ func (o *Orchestrator) verifyTunnel(ctx context.Context, perProbe time.Duration)
 // connected state and starts telemetry. fb is non-nil for emergency routes.
 func (o *Orchestrator) finishConnect(ctx context.Context, req ConnectRequest, node *model.Node, core model.CoreKind, delayMS int, fb fallback.Transport) error {
 	if req.TunnelMode == model.TunnelModeProxy {
-		if err := ApplySystemProxy(o.cfg.LocalMixedPort); err != nil {
+		if err := applySystemProxyFn(o.cfg.LocalMixedPort); err != nil {
 			o.stopCores()
 			if fb != nil {
 				fb.Stop()
@@ -576,6 +772,7 @@ func (o *Orchestrator) finishConnect(ctx context.Context, req ConnectRequest, no
 	}
 	o.stats.RealDelayMS = delayMS
 	o.connectedAt = time.Now()
+	o.startUsageSession(node) // wave 1.3.0
 	if o.telemetryCancel != nil {
 		o.telemetryCancel()
 	}
@@ -607,6 +804,9 @@ func (o *Orchestrator) connectFallbackChain(ctx context.Context, req ConnectRequ
 	}
 	chainCtx, cancel := context.WithTimeout(ctx, fallbackChainBudget)
 	defer cancel()
+	o.wave.mu.Lock()
+	fallback.SetTorBridges(o.fallbacks, o.wave.snowflake, o.wave.webtunnel) // wave 1.2.0
+	o.wave.mu.Unlock()
 
 	var failures []string
 	for _, t := range o.fallbacks {
@@ -736,6 +936,7 @@ func (o *Orchestrator) streamClashTelemetry(ctx context.Context, port int, secre
 			o.stats.UploadTotal += upBPS
 			o.stats.DownloadTotal += downBPS
 			o.mu.Unlock()
+			o.recordUsageBytes(upBPS, downBPS) // wave 1.3.0
 		})
 		select {
 		case <-ctx.Done():
@@ -757,17 +958,21 @@ func (o *Orchestrator) startCoresForNode(ctx context.Context, node model.Node, r
 	upstreamUser := ""
 	upstreamPass := ""
 
-	useSidecar := req.EngineMode == model.EngineModeSidecarModern ||
-		req.EngineMode == model.EngineModeSidecarEmergency ||
-		req.EngineMode == model.EngineModeDPIDesync ||
-		(node.Engine != "" && node.Engine != model.CoreSingBox && node.Engine != model.CoreXray)
-
-	if useSidecar && node.Engine != "" && node.Engine != model.CoreSingBox && node.Engine != model.CoreXray {
-		if inst, err := o.sidecars.StartProcessSidecar(ctx, node.Engine, node); err == nil {
-			upstreamSocks = inst.SocksAddress()
-			upstreamUser = inst.Username()
-			upstreamPass = inst.Password()
+	isSidecarNode := node.Engine != "" && node.Engine != model.CoreSingBox && node.Engine != model.CoreXray
+	if isSidecarNode {
+		// Wave 1.2.0 fail-closed: a sidecar protocol whose binary/server is
+		// absent fails this candidate with a labelled error. It must never
+		// silently fall through to a direct sing-box outbound pretending
+		// the protocol ran.
+		inst, err := o.sidecars.StartProcessSidecar(ctx, node.Engine, node)
+		if err != nil {
+			return fmt.Errorf("%s: %w", node.Protocol, err)
 		}
+		upstreamSocks = inst.SocksAddress()
+		upstreamUser = inst.Username()
+		upstreamPass = inst.Password()
+	} else if err := o.maybeByeDPIChain(ctx, node, req); err != nil {
+		return err
 	}
 
 	useXray := upstreamSocks == "" && (req.EngineMode == model.EngineModeXrayAntiDPI || node.Engine == model.CoreXray)
@@ -848,6 +1053,26 @@ func (o *Orchestrator) launchSingBox(ctx context.Context, req ConnectRequest, op
 	opts.ClashSecret = clashSecret
 	opts.RuleSetDir = o.cfg.RuleSetDir
 	opts.AutoInterface = true
+	// Wave 1.2.0: multipath pair, ByeDPI dialer chain, DoQ preference.
+	o.wave.mu.Lock()
+	if o.wave.multipath && o.wave.secondary != nil && opts.UpstreamSocks == "" && opts.WARP == nil {
+		opts.Multipath = true
+		opts.SecondaryNode = o.wave.secondary
+	}
+	if o.wave.dialerSocks != "" && opts.WARP == nil {
+		opts.DialerSocks = o.wave.dialerSocks
+		opts.DialerUser = o.wave.dialerUser
+		opts.DialerPassword = o.wave.dialerPass
+	}
+	o.wave.mu.Unlock()
+	if profile, ok := resilience.ProfileForMode(req.EngineMode); ok && profile.PreferDoQ {
+		opts.PreferDoQ = true
+	}
+	// Wave 1.3.0: per-app split tunneling + banking direct domains.
+	opts.SplitTunnel = o.SplitTunnel()
+	if profile, ok := resilience.ProfileForMode(req.EngineMode); ok && profile.BankingDirect {
+		opts.BankingDirect = true
+	}
 	sbJSON, err := cores.BuildSingBoxConfig(opts)
 	if err != nil {
 		return err
@@ -863,6 +1088,7 @@ func (o *Orchestrator) launchSingBox(ctx context.Context, req ConnectRequest, op
 
 // Disconnect cleanly tears down cores, temporary Windows firewall rules, and system proxy.
 func (o *Orchestrator) Disconnect() error {
+	o.finishUsageSession() // wave 1.3.0
 	o.stopHealthMonitor()
 	o.resilienceOnUserDisconnect() // resilience hook: stop automatic reconnects
 	o.ksMu.Lock()
@@ -882,7 +1108,7 @@ func (o *Orchestrator) Disconnect() error {
 	o.stopCores()
 	o.stopFallback()
 	if proxyWasApplied {
-		_ = ClearSystemProxy()
+		_ = clearSystemProxyFn()
 	}
 	_ = lan.CloseFirewallPort()
 
@@ -1278,11 +1504,11 @@ func (o *Orchestrator) CheckAppUpdate(ctx context.Context) (updater.CheckResult,
 		port = o.cfg.LocalMixedPort
 	}
 	o.mu.RUnlock()
-	return updater.CheckForUpdateVersionSigned(ctx, o.cfg.CurrentBuild, o.cfg.CurrentVersion, o.cfg.ManifestURLs, port, o.cfg.UpdatePublicKey)
+	return updater.CheckForUpdateVersionWithVerifier(ctx, o.cfg.CurrentBuild, o.cfg.CurrentVersion, o.cfg.ManifestURLs, port, o.cfg.UpdateManifestVerifier)
 }
 
-// DownloadAppUpdate re-fetches the release manifest, verifies its Ed25519
-// signature with the pinned release key, and downloads the selected platform
+// DownloadAppUpdate re-fetches the release manifest, verifies its keyless
+// Sigstore bundle, and downloads the selected platform
 // asset into CacheDir/updates using only the URL and SHA-256 from that signed
 // manifest. assetKey may be empty (platform default).
 func (o *Orchestrator) DownloadAppUpdate(ctx context.Context, assetKey string) (updater.VerifiedDownload, error) {
@@ -1302,13 +1528,13 @@ func (o *Orchestrator) DownloadAppUpdate(ctx context.Context, assetKey string) (
 		updateDir = filepath.Join(cacheDir, "updates")
 	}
 	return updater.DownloadVerifiedUpdate(ctx, updater.VerifiedDownloadOptions{
-		CurrentBuild:    o.cfg.CurrentBuild,
-		CurrentVersion:  o.cfg.CurrentVersion,
-		ManifestURLs:    o.cfg.ManifestURLs,
-		PublicKeyBase64: o.cfg.UpdatePublicKey,
-		AssetKey:        assetKey,
-		DestDir:         updateDir,
-		LocalProxyPort:  port,
+		CurrentBuild:     o.cfg.CurrentBuild,
+		CurrentVersion:   o.cfg.CurrentVersion,
+		ManifestURLs:     o.cfg.ManifestURLs,
+		ManifestVerifier: o.cfg.UpdateManifestVerifier,
+		AssetKey:         assetKey,
+		DestDir:          updateDir,
+		LocalProxyPort:   port,
 	})
 }
 

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>راهنمای نصب MLZ VPN</title>
+<meta name="description" content="راهنمای نصب MLZ VPN روی ویندوز، اندروید، لینوکس و macOS.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"></div>
+<div class="wrap">
+  <header class="site">
+    <div class="brand"><span class="shield" aria-hidden="true">🛡</span> MLZ VPN</div>
+    <nav class="main" aria-label="ناوبری اصلی">
+      <a href="index.html">خانه</a>
+      <a href="install.html" aria-current="page">راهنمای نصب</a>
+      <a href="index.html#feed-status">وضعیت فید</a>
+      <a href="privacy.html">حریم خصوصی و مجوز</a>
+      <a href="https://github.com/hidooch980/mlz-vpn">گیت‌هاب</a>
+    </nav>
+  </header>
+
+  <section class="block">
+    <h2>🪟 نصب روی ویندوز</h2>
+    <ol class="steps">
+      <li><a href="https://github.com/hidooch980/mlz-vpn/releases/latest/download/mlz-vpn-windows-x64-setup.exe">نصاب ویندوز</a> را از آخرین انتشار رسمی دانلود کنید.</li>
+      <li>فایل <span class="ltr">mlz-vpn-windows-x64-setup.exe</span> را اجرا کنید. اگر SmartScreen هشدار داد، یعنی این نسخه بدون امضای Authenticode منتشر شده است (وضعیت امضا در یادداشت همان انتشار نوشته شده)؛ روی <span class="ltr">More info</span> و سپس <span class="ltr">Run anyway</span> بزنید — فقط وقتی فایل را از همین صفحه یا گیت‌هاب رسمی گرفته‌اید.</li>
+      <li>برنامه را باز کنید و دکمهٔ اتصال را بزنید؛ سرور سالم خودکار انتخاب می‌شود. حالت <span class="ltr">TUN</span> همهٔ ترافیک را می‌گیرد و هنگام اتصال مجوز ادمین (UAC) می‌خواهد؛ حالت <span class="ltr">Proxy</span> بدون ادمین کار می‌کند.</li>
+    </ol>
+  </section>
+
+  <section class="block">
+    <h2>🤖 نصب روی اندروید</h2>
+    <ol class="steps">
+      <li><a href="https://github.com/hidooch980/mlz-vpn/releases/latest/download/mlz-vpn-android-arm64.apk">APK اندروید (arm64)</a> را دانلود کنید؛ برای گوشی‌های قدیمی‌تر نسخهٔ armv7 در <a href="https://github.com/hidooch980/mlz-vpn/releases/latest">صفحهٔ انتشار</a> هست.</li>
+      <li>هنگام نصب، اجازهٔ نصب از این منبع را تأیید کنید (نصب خارج از فروشگاه).</li>
+      <li>برنامه را باز کنید، دکمهٔ اتصال را بزنید و درخواست مجوز VPN اندروید را تأیید کنید.</li>
+    </ol>
+  </section>
+
+  <section class="block">
+    <h2>🐧 نصب روی لینوکس</h2>
+    <ol class="steps">
+      <li><a href="https://github.com/hidooch980/mlz-vpn/releases/latest/download/mlz-vpn-linux-x64.tar.gz">بستهٔ لینوکس</a> را دانلود و باز کنید: <code>tar -xzf mlz-vpn-linux-x64.tar.gz</code></li>
+      <li>برنامه را اجرا کنید: <code>./bundle/mlz_vpn</code></li>
+      <li>حالت Proxy پراکسی سیستم GNOME را تنظیم می‌کند؛ حالت TUN با <span class="ltr">pkexec</span> مجوز ادمین می‌گیرد و به polkit نیاز دارد. آیکون سینی سیستم به پنلی نیاز دارد که StatusNotifier را پشتیبانی کند (KDE یا AppIndicator در اوبونتو).</li>
+    </ol>
+  </section>
+
+  <section class="block">
+    <h2>🍎 نصب روی macOS</h2>
+    <ol class="steps">
+      <li><a href="https://github.com/hidooch980/mlz-vpn/releases/latest/download/mlz-vpn-macos-arm64.zip">نسخهٔ macOS (Apple Silicon)</a> را دانلود و باز کنید و برنامه را به پوشهٔ <span class="ltr">Applications</span> ببرید.</li>
+      <li>این نسخه بدون امضای Apple و notarize است؛ اولین اجرا با راست‌کلیک روی برنامه و انتخاب <span class="ltr">Open</span> انجام می‌شود.</li>
+      <li>حالت TUN هنگام اتصال رمز ادمین می‌خواهد. رفتار نسخهٔ macOS روی سخت‌افزار واقعی هنوز به‌طور کامل اثبات نشده و صادقانه همین‌جا گفته می‌شود.</li>
+    </ol>
+  </section>
+
+  <section class="block">
+    <h2>راستی‌آزمایی دانلود</h2>
+    <p>هش SHA-256 همهٔ فایل‌ها در <span class="ltr">SHA256SUMS.txt</span> کنار همان انتشار است.
+    به‌روزرسانی داخل برنامه فقط مانیفستی را می‌پذیرد که امضای بدون کلید Sigstore آن با
+    هویت دقیق workflow انتشار و تگ نسخه جور باشد؛ فایل دست‌کاری‌شده رد می‌شود.</p>
+  </section>
+
+  <footer class="site">
+    <span>MLZ VPN — نرم‌افزار آزاد تحت مجوز GPL-3.0</span>
+    <span>
+      <a href="index.html">خانه</a> ·
+      <a href="privacy.html">حریم خصوصی و مجوز</a> ·
+      <a href="https://github.com/hidooch980/mlz-vpn">کد منبع</a>
+    </span>
+  </footer>
+</div>
+</body>
+</html>

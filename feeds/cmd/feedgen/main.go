@@ -49,6 +49,7 @@ func BuildAndSignFeed(nodes []model.Node, privKey ed25519.PrivateKey, now time.T
 			Tags:      n.Tags,
 			Weight:    weight,
 			ConfigURI: n.RawURI,
+			Dedicated: n.Dedicated,
 		})
 	}
 
@@ -166,6 +167,7 @@ func main() {
 	outPath := flag.String("out", "feed.v1.json", "output signed feed path")
 	signSelected := flag.String("sign-selected", "", "sign the nodes written by a previous -report-only -selected-out run; nothing is fetched or executed")
 	signMin := flag.Int("sign-min-nodes", 3, "with -sign-selected: refuse to sign fewer nodes than this")
+	dedicatedFile := flag.String("dedicated-file", "", "wave 2.0.0: owner-supplied file of MLZ dedicated server URIs (one per line, or a JSON array of URI strings); merged and marked dedicated at sign time only. Contains credentials: never commit it")
 	var tc testedConfig
 	registerTestedFlags(&tc)
 	flag.Parse()
@@ -178,6 +180,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "sign-selected: %v\n", err)
 			os.Exit(1)
 		}
+		nodes = mergeDedicated(nodes, *dedicatedFile)
 		writeFeed(nodes, loadFeedPrivateKey(), *outPath)
 		return
 	}
@@ -229,6 +232,7 @@ func main() {
 		}
 	}
 
+	allNodes = mergeDedicated(allNodes, *dedicatedFile)
 	if len(allNodes) < 3 {
 		// Keep the previously published signed feed instead of replacing a
 		// working feed with an empty one when upstream sources are unreachable.
@@ -237,6 +241,79 @@ func main() {
 	}
 
 	writeFeed(allNodes, privKey, *outPath)
+}
+
+// maxDedicatedNodes caps MLZ-operated entries so a bad file cannot flood
+// the feed or crowd out the public pool.
+const maxDedicatedNodes = 20
+
+// loadDedicatedNodes parses the owner-supplied dedicated-server file:
+// either one config URI per line (# comments allowed) or a JSON array of
+// URI strings. Every entry must pass the same publish policy as public
+// nodes (TLS, no .ir ingress, supported protocol); a violating entry is
+// an error, never silently published or silently dropped. The file holds
+// live credentials and must never be committed (docs/DEDICATED-SERVER-FA.md).
+func loadDedicatedNodes(path string) ([]model.Node, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var uris []string
+	trimmed := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(trimmed, "[") {
+		if err := json.Unmarshal(raw, &uris); err != nil {
+			return nil, fmt.Errorf("parse dedicated file as JSON array: %w", err)
+		}
+	} else {
+		for _, line := range strings.Split(string(raw), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			uris = append(uris, line)
+		}
+	}
+	if len(uris) > maxDedicatedNodes {
+		return nil, fmt.Errorf("dedicated file has %d entries, cap is %d", len(uris), maxDedicatedNodes)
+	}
+	nodes := make([]model.Node, 0, len(uris))
+	for _, uri := range uris {
+		n, err := parser.ParseURI(strings.TrimSpace(uri))
+		if err != nil {
+			return nil, fmt.Errorf("dedicated entry has an unparsable URI: %w", err)
+		}
+		n.Dedicated = true
+		if n.Weight <= 0 || n.Weight > 1 {
+			n.Weight = 0.95
+		}
+		nodes = append(nodes, n)
+	}
+	prepared, st := subtest.Prepare(nodes, 0)
+	if len(prepared) != len(nodes) {
+		return nil, fmt.Errorf("dedicated entries violate publish policy (insecure=%d, ir_domain=%d, no_tls=%d, same_identity=%d, unsupported=%d, duplicates=%d)",
+			st.Insecure, st.IRDomain, st.NoTLS, st.SameIdent, st.Unsupported, st.Duplicates)
+	}
+	// Prepare may rebuild nodes; re-assert the dedicated mark.
+	for i := range prepared {
+		prepared[i].Dedicated = true
+	}
+	return prepared, nil
+}
+
+// mergeDedicated prepends dedicated nodes (they sort first in the feed and
+// get the client-side ranking bonus). Empty path = no dedicated servers,
+// which is today's honest state. A bad file fails the sign run loudly.
+func mergeDedicated(nodes []model.Node, path string) []model.Node {
+	if strings.TrimSpace(path) == "" {
+		return nodes
+	}
+	dedicated, err := loadDedicatedNodes(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dedicated-file: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Fprintf(os.Stderr, "merged %d dedicated MLZ server(s) into the feed\n", len(dedicated))
+	return append(dedicated, nodes...)
 }
 
 func writeFeed(allNodes []model.Node, privKey ed25519.PrivateKey, outPath string) {

@@ -30,13 +30,16 @@ class _MainShellState extends ConsumerState<MainShell> {
         VpnConnectionState.disconnected => c.brandPrimary,
       };
 
-  String _stateLabel(VpnConnectionState s) => switch (s) {
-        VpnConnectionState.connected => 'محافظت فعال',
-        VpnConnectionState.connecting => 'در حال جستجوی مسیر',
-        VpnConnectionState.healing => 'در حال ترمیم اتصال',
-        VpnConnectionState.error => 'اتصال ناموفق',
-        VpnConnectionState.disconnected => 'آماده اتصال',
-      };
+  String _stateLabel(VpnConnectionState s, MlzAppState state) {
+    final strings = state.strings;
+    return switch (s) {
+      VpnConnectionState.connected => strings.protectedLabel,
+      VpnConnectionState.connecting => 'در حال جستجوی مسیر',
+      VpnConnectionState.healing => 'در حال ترمیم اتصال',
+      VpnConnectionState.error => 'اتصال ناموفق',
+      VpnConnectionState.disconnected => strings.readyLabel,
+    };
+  }
 
   void _toggleTheme(BuildContext context, VpnController ctrl) {
     final next = Theme.of(context).brightness == Brightness.dark
@@ -101,7 +104,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                                       ),
                                     ),
                                     Text(
-                                      'اتصال امن و خودکار',
+                                      state.strings.secureAuto,
                                       style: TextStyle(
                                         color: c.textMuted,
                                         fontSize: 11,
@@ -113,9 +116,11 @@ class _MainShellState extends ConsumerState<MainShell> {
                             ],
                           ),
                           const SizedBox(height: 26),
-                          _navItem(c, 0, Icons.shield_rounded, 'خانه'),
+                          _navItem(
+                              c, 0, Icons.shield_rounded, state.strings.home),
                           const SizedBox(height: 8),
-                          _navItem(c, 1, Icons.tune_rounded, 'تنظیمات'),
+                          _navItem(
+                              c, 1, Icons.tune_rounded, state.strings.settings),
                           const Spacer(),
                           Container(
                             padding: const EdgeInsets.all(13),
@@ -130,7 +135,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 StatusPill(
-                                  label: _stateLabel(state.connState),
+                                  label: _stateLabel(state.connState, state),
                                   color: accent,
                                   pulsing: busy,
                                 ),
@@ -218,7 +223,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                             ),
                           ),
                           Text(
-                            'اتصال امن و خودکار',
+                            state.strings.secureAuto,
                             style:
                                 TextStyle(color: c.textMuted, fontSize: 10.5),
                           ),
@@ -226,7 +231,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                       ),
                     ),
                     StatusPill(
-                      label: _stateLabel(state.connState),
+                      label: _stateLabel(state.connState, state),
                       color: accent,
                       pulsing: busy,
                     ),
@@ -257,10 +262,13 @@ class _MainShellState extends ConsumerState<MainShell> {
               padding: const EdgeInsets.all(5),
               child: Row(
                 children: [
-                  Expanded(child: _navItem(c, 0, Icons.shield_rounded, 'خانه')),
+                  Expanded(
+                      child: _navItem(
+                          c, 0, Icons.shield_rounded, state.strings.home)),
                   const SizedBox(width: 6),
                   Expanded(
-                      child: _navItem(c, 1, Icons.tune_rounded, 'تنظیمات')),
+                      child: _navItem(
+                          c, 1, Icons.tune_rounded, state.strings.settings)),
                 ],
               ),
             ),

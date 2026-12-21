@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/ipc"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/mirrors"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/orchestrator"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/subscription"
@@ -24,20 +25,49 @@ import (
 
 // version and buildNumber are overridden at build time with -ldflags -X.
 var (
-	version     = "1.0.12"
-	buildNumber = "112"
+	version     = "2.0.0"
+	buildNumber = "200"
 
-	// Public keys are separate identities so compromise of the frequently used
-	// feed signer cannot authorize an application update.
-	feedPublicKey   = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
-	updatePublicKey = "REPLACE_WITH_MLZ_RELEASE_PUBKEY"
+	// The feed has its own Ed25519 identity. Update manifests are signed
+	// keylessly (Sigstore) by the GitHub Actions release workflow, so there
+	// is no long-lived release key in this binary at all; compromise of the
+	// frequently used feed signer cannot authorize an application update.
+	feedPublicKey = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
+	// feedPublicKeyNext is the rotation slot (wave 1.1.0): empty until the
+	// owner starts a feed-key rotation, then it holds the next public key
+	// while both keys are trusted. See docs/FEED-KEY-ROTATION-FA.md.
+	feedPublicKeyNext = ""
 
-	// manifestURLs lists where the signed version.json is published. Only the
-	// GitHub release asset exists; version.json is not committed to main.
+	// manifestURLs lists where version.json is published. Only the GitHub
+	// release asset exists; version.json is not committed to main. Its
+	// keyless Sigstore bundle is fetched from the same mirror
+	// (version.json.sigstore.json) and verified before the manifest is read.
 	manifestURLs = []string{
 		"https://github.com/hidooch980/mlz-vpn/releases/latest/download/version.json",
 	}
+
+	// feedURLs are the built-in signed-feed mirrors, tried in order.
+	feedURLs = []string{
+		"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
+		"https://cdn.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
+	}
+
+	// independentFeedMirrorURLs / independentManifestMirrorURLs are the
+	// owner-operated mirror slots (wave 1.1.0, adapter-ready): empty until
+	// the owner deploys the VPS mirror (docs/MIRROR-DEPLOY-FA.md), then they
+	// hold its HTTPS URLs. Every response is verified whichever mirror
+	// served it (feed signature; keyless bundle for the manifest), so a
+	// mirror can withhold data but never forge it.
+	independentFeedMirrorURLs     []string
+	independentManifestMirrorURLs []string
 )
+
+// allFeedURLs / allManifestURLs are the full failover orders: built-ins
+// first, then the sanitized independent mirrors.
+func allFeedURLs() []string { return mirrors.Merge(feedURLs, independentFeedMirrorURLs) }
+func allManifestURLs() []string {
+	return mirrors.Merge(manifestURLs, independentManifestMirrorURLs)
+}
 
 func main() {
 	modeFlag := flag.String("mode", "proxy", "tunnel mode: proxy | tun")
@@ -57,25 +87,22 @@ func main() {
 	}
 
 	orch := orchestrator.New(orchestrator.Config{
-		CurrentBuild:    build,
-		CurrentVersion:  version,
-		UpdatePublicKey: updatePublicKey,
-		CacheDir:        *cacheDir,
-		RuleSetDir:      *ruleDir,
-		IsElevated:      elevated,
-		UpdateDir:       updateDir,
-		LocalMixedPort:  10809,
-		LANSharePort:    10808,
-		ClashAPIPort:    9090,
+		CurrentBuild:   build,
+		CurrentVersion: version,
+		CacheDir:       *cacheDir,
+		RuleSetDir:     *ruleDir,
+		IsElevated:     elevated,
+		UpdateDir:      updateDir,
+		LocalMixedPort: 10809,
+		LANSharePort:   10808,
+		ClashAPIPort:   9090,
 		FeedSource: subscription.FeedSourceConfig{
-			PublicKeyBase64: feedPublicKey,
-			EmbeddedSeeds:   subscription.EmbeddedSeeds(),
-			FeedURLs: []string{
-				"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
-				"https://cdn.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
-			},
+			PublicKeyBase64:     feedPublicKey,
+			NextPublicKeyBase64: feedPublicKeyNext,
+			EmbeddedSeeds:       subscription.EmbeddedSeeds(),
+			FeedURLs:            allFeedURLs(),
 		},
-		ManifestURLs: manifestURLs,
+		ManifestURLs: allManifestURLs(),
 	}, runner)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

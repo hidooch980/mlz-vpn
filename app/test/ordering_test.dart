@@ -176,13 +176,20 @@ void main() {
     expect(rows.firstWhere((c) => c.code == 'DE').detailFA, '9 سرور • 6 سالم');
   });
 
-  test('modes are grouped Auto, sing-box, Xray, sidecars', () {
+  test('modes are grouped Auto, profiles, sing-box, Xray, sidecars', () {
     final groups = EngineModeOption.grouped();
     expect(groups.map((g) => g.key).toList(), EngineModeGroup.values);
     expect(groups.first.value, [EngineModeOption.auto]);
-    expect(groups[1].value.every((m) => m.supportedOnAndroid), isTrue);
+    // Wave 1.2.0 profiles and sing-box modes run on Android; Xray and
+    // process sidecars stay Windows-only.
     expect(
-        groups.skip(2).expand((g) => g.value).any((m) => m.supportedOnAndroid),
+        groups
+            .take(3)
+            .expand((g) => g.value)
+            .every((m) => m.supportedOnAndroid),
+        isTrue);
+    expect(
+        groups.skip(3).expand((g) => g.value).any((m) => m.supportedOnAndroid),
         isFalse);
   });
 
@@ -205,13 +212,23 @@ void main() {
     await _pump(tester, const Size(390, 844), android: true);
     await tester.tap(find.text('حالت / هسته'));
     await tester.pumpAndSettle();
+    // Wave 1.2.0 profiles lengthened the picker; Windows-only groups are
+    // below the fold and built lazily, so scroll like a user would.
+    await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('mode-singbox_fast')), 200,
+        scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
+    final fast = tester.widget<SpatialGlassCard>(
+        find.byKey(const ValueKey('mode-singbox_fast')));
+    expect(fast.onTap, isNotNull);
+    await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('mode-xray_antidpi')), 200,
+        scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
     expect(find.text('فقط ویندوز'), findsWidgets);
     final xray = tester.widget<SpatialGlassCard>(
         find.byKey(const ValueKey('mode-xray_antidpi')));
     expect(xray.onTap, isNull);
-    final fast = tester.widget<SpatialGlassCard>(
-        find.byKey(const ValueKey('mode-singbox_fast')));
-    expect(fast.onTap, isNotNull);
   });
 
   group('ordering UI capture', () {

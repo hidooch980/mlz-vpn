@@ -1,5 +1,9 @@
-// Command keygen creates one Ed25519 key pair for either feed or release
-// signing. Store private keys only in CI secrets, never in the repository.
+// Command keygen creates one Ed25519 key pair for feed signing. Store the
+// private key only in CI secrets, never in the repository.
+//
+// There is deliberately no release purpose anymore: version.json is signed
+// keylessly (Sigstore) by the GitHub Actions release workflow, so no
+// long-lived release key exists to generate. See docs/BUILD_AND_RELEASE.md.
 package main
 
 import (
@@ -13,12 +17,11 @@ import (
 )
 
 func main() {
-	purpose := flag.String("purpose", "feed", "key purpose: feed or release")
+	purpose := flag.String("purpose", "feed", "key purpose: feed (release manifests are signed keylessly, no key needed)")
 	flag.Parse()
 
-	prefix := "MLZ_" + strings.ToUpper(strings.TrimSpace(*purpose))
-	if prefix != "MLZ_FEED" && prefix != "MLZ_RELEASE" {
-		fmt.Fprintln(os.Stderr, "-purpose must be feed or release")
+	if strings.TrimSpace(*purpose) != "feed" {
+		fmt.Fprintln(os.Stderr, "-purpose must be feed; release signing is keyless (Sigstore) and needs no key")
 		os.Exit(2)
 	}
 
@@ -27,6 +30,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, "key generation failed:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("%s_PRIVKEY=%s\n", prefix, base64.StdEncoding.EncodeToString(priv))
-	fmt.Printf("%s_PUBKEY=%s\n", prefix, base64.StdEncoding.EncodeToString(pub))
+	fmt.Printf("MLZ_FEED_PRIVKEY=%s\n", base64.StdEncoding.EncodeToString(priv))
+	fmt.Printf("MLZ_FEED_PUBKEY=%s\n", base64.StdEncoding.EncodeToString(pub))
 }
