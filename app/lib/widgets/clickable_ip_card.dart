@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../models/vpn_models.dart';
 import '../theme/mlz_theme.dart';
 
-/// IP display rectangle supporting tap-to-test for live IP, real delay, DNS leak, and .ir bypass checks.
+/// Exit-IP card: tap anywhere to run the live IP / DNS / .ir / delay test.
+/// The result replaces the placeholder line in place.
 class ClickableIpCard extends StatelessWidget {
   final VpnConnectionState connState;
   final bool isTesting;
@@ -19,8 +21,9 @@ class ClickableIpCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = Theme.of(context).extension<MlzColors>()!;
+    final c = context.mlz;
     final isConnected = connState == VpnConnectionState.connected;
+    final accent = isConnected ? c.connectedGlow : c.brandPrimary;
 
     final ipLine = lastResult != null
         ? '${lastResult!.publicIp}  •  ${lastResult!.countryNameFA}'
@@ -30,29 +33,35 @@ class ClickableIpCard extends StatelessWidget {
 
     return SpatialGlassCard(
       onTap: onTapTest,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      borderColorOverride:
-          isConnected ? c.connectedGlow.withValues(alpha: 0.35) : null,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
+      accent: isConnected ? c.connectedGlow : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
+              IconBadge(icon: Icons.public_rounded, color: accent, size: 38),
+              const SizedBox(width: 11),
               Expanded(
                 child: Text(
                   'آی‌پی فعلی شما (لمس برای تست)',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: c.textMuted, fontSize: 12),
+                  style: TextStyle(
+                    color: c.textMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: c.elevatedSurface,
-                  borderRadius: BorderRadius.circular(20),
+                  color: accent.withValues(alpha: 0.13),
+                  borderRadius: BorderRadius.circular(MlzRadii.chip),
+                  border: Border.all(color: accent.withValues(alpha: 0.38)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -62,20 +71,17 @@ class ClickableIpCard extends StatelessWidget {
                         width: 12,
                         height: 12,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: c.brandPrimary),
+                            strokeWidth: 2, color: accent),
                       )
                     else
-                      Icon(Icons.verified_user_outlined,
-                          size: 14,
-                          color:
-                              isConnected ? c.connectedGlow : c.brandPrimary),
+                      Icon(Icons.radar_rounded, size: 14, color: accent),
                     const SizedBox(width: 6),
                     Text(
                       isTesting ? 'در حال تست...' : 'تست آی‌پی',
                       style: TextStyle(
                         fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: isConnected ? c.connectedGlow : c.brandPrimary,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
                       ),
                     ),
                   ],
@@ -83,33 +89,68 @@ class ClickableIpCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Directionality(
             textDirection: TextDirection.ltr,
             child: Align(
               alignment: Alignment.centerRight,
-              child: Text(
-                ipLine,
-                style: TextStyle(
-                  color: c.textPrimary,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                child: Text(
+                  ipLine,
+                  key: ValueKey(ipLine),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: lastResult != null ? 19 : 13.5,
+                    fontWeight: FontWeight.w900,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ),
           ),
           if (lastResult != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              // The left-to-right marks (U+200E) keep "142 ms" and ".ir" in
-              // reading order inside the RTL line (they showed as "ms 142");
-              // ✓ was dropped because Vazirmatn has no glyph for it.
-              '${lastResult!.dnsProtected ? 'DNS امن' : 'بدون تونل'}  •  ${lastResult!.iranDirectOk ? 'سایت‌های \u200E.ir\u200E مستقیم' : 'بررسی مسیر داخلی'}  •  \u200E${lastResult!.realDelayMs} ms\u200E',
-              style: TextStyle(
-                color: lastResult!.dnsProtected ? c.connectedGlow : c.warning,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: (lastResult!.dnsProtected ? c.connectedGlow : c.warning)
+                    .withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(MlzRadii.small),
+                border: Border.all(
+                  color:
+                      (lastResult!.dnsProtected ? c.connectedGlow : c.warning)
+                          .withValues(alpha: 0.30),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    lastResult!.dnsProtected
+                        ? Icons.verified_user_outlined
+                        : Icons.warning_amber_rounded,
+                    size: 15,
+                    color:
+                        lastResult!.dnsProtected ? c.connectedGlow : c.warning,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      // The left-to-right marks (U+200E) keep "142 ms" and
+                      // ".ir" in reading order inside the RTL line.
+                      '${lastResult!.dnsProtected ? 'DNS امن' : 'بدون تونل'}  •  ${lastResult!.iranDirectOk ? 'سایت‌های \u200E.ir\u200E مستقیم' : 'بررسی مسیر داخلی'}  •  \u200E${lastResult!.realDelayMs} ms\u200E',
+                      style: TextStyle(
+                        color: lastResult!.dnsProtected
+                            ? c.connectedGlow
+                            : c.warning,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

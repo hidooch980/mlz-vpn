@@ -24,8 +24,8 @@ import (
 
 // version and buildNumber are overridden at build time with -ldflags -X.
 var (
-	version     = "1.0.11"
-	buildNumber = "111"
+	version     = "1.0.12"
+	buildNumber = "112"
 
 	// Public keys are separate identities so compromise of the frequently used
 	// feed signer cannot authorize an application update.

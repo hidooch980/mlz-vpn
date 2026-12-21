@@ -450,7 +450,8 @@ class VpnController extends StateNotifier<MlzAppState> {
       final snap = await _bridge.getStatus();
       final rows = CountryChoice.listFromStatus(snap['countries']);
       if (rows != null) {
-        state = state.copyWith(countries: rows, country: _refreshSelected(rows));
+        state =
+            state.copyWith(countries: rows, country: _refreshSelected(rows));
       }
     } catch (_) {}
   }

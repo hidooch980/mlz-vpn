@@ -5,7 +5,9 @@ import 'package:mlz_vpn/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('MLZ VPN renders cleanly on desktop and mobile with 2 tabs and drawers', (WidgetTester tester) async {
+  testWidgets(
+      'MLZ VPN renders cleanly on desktop and mobile with 2 tabs and drawers',
+      (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     // No Kotlin side in widget tests: answer engine calls at once so the
     // startup update check does not leave its 60 s bridge timeout pending.
@@ -42,7 +44,8 @@ void main() {
     // Core/Auto Mode sliding drawer
     await tester.tap(find.text('حالت / هسته'));
     await tester.pumpAndSettle();
-    expect(find.text('حالت اتصال (اتوماتیک یا بر اساس هسته‌ها)'), findsOneWidget);
+    expect(
+        find.text('حالت اتصال (اتوماتیک یا بر اساس هسته‌ها)'), findsOneWidget);
     await tester.tap(find.text('ضدفیلتر Xray'));
     await tester.pumpAndSettle();
     expect(find.text('ضدفیلتر Xray'), findsOneWidget);

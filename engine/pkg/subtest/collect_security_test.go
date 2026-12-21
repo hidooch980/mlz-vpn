@@ -31,15 +31,15 @@ func TestIREntryDomainFilter(t *testing.T) {
 // must not be caught by this rule.
 func TestNoTLSFilter(t *testing.T) {
 	cases := map[string]bool{
-		"vless://" + uuid + "@a.example.com:80?type=ws&host=cdn.example":           true,
-		"vless://" + uuid + "@a.example.com:80?security=none&type=ws":              true,
-		"vless://" + uuid + "@a.example.com:80?type=grpc&serviceName=s":            true,
-		"vless://" + uuid + "@a.example.com:443?security=tls&type=ws&host=cdn.ex":  false,
-		"vless://" + uuid + "@a.example.com:443?security=reality&pbk=k&type=tcp":   false,
-		"hysteria2://pw@a.example.com:443?sni=a":                                   false,
-		"ss://YWVzLTI1Ni1nY206cHc@1.2.3.4:8388":                                    false,
-		"tuic://" + uuid + ":pw@a.example.com:443?congestion_control=bbr&sni=a":    false,
-		"vless://" + uuid + "@a.example.com:443?security=tls&type=xhttp&path=/x":   false,
+		"vless://" + uuid + "@a.example.com:80?type=ws&host=cdn.example":          true,
+		"vless://" + uuid + "@a.example.com:80?security=none&type=ws":             true,
+		"vless://" + uuid + "@a.example.com:80?type=grpc&serviceName=s":           true,
+		"vless://" + uuid + "@a.example.com:443?security=tls&type=ws&host=cdn.ex": false,
+		"vless://" + uuid + "@a.example.com:443?security=reality&pbk=k&type=tcp":  false,
+		"hysteria2://pw@a.example.com:443?sni=a":                                  false,
+		"ss://YWVzLTI1Ni1nY206cHc@1.2.3.4:8388":                                   false,
+		"tuic://" + uuid + ":pw@a.example.com:443?congestion_control=bbr&sni=a":   false,
+		"vless://" + uuid + "@a.example.com:443?security=tls&type=xhttp&path=/x":  false,
 	}
 	for raw, want := range cases {
 		if got := HasNoTLS(mustParse(t, raw)); got != want {

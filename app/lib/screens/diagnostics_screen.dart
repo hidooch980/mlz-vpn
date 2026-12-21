@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,8 +7,9 @@ import '../models/vpn_models.dart';
 import '../state/vpn_controller.dart';
 import '../theme/mlz_theme.dart';
 
-/// Full-screen smart diagnostics workspace. It runs the 9-step pipeline
-/// automatically on open, shows every detail, and offers one-tap auto-healing.
+/// Full-screen smart diagnostics workspace. Runs the 9-step pipeline
+/// automatically on open, shows a health score, a step timeline and one-tap
+/// auto-healing — all on the Aurora canvas.
 class DiagnosticsScreen extends ConsumerStatefulWidget {
   const DiagnosticsScreen({super.key});
 
@@ -74,67 +76,96 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(vpnControllerProvider);
     final ctrl = ref.read(vpnControllerProvider.notifier);
-    final c = Theme.of(context).extension<MlzColors>()!;
+    final c = context.mlz;
     final report = state.diagnosticsReport;
     final busy = state.diagnosticsRunning || state.diagnosticsHealing;
+    final accent =
+        report == null ? c.brandPrimary : _scoreColor(report.healthScore, c);
 
     return Scaffold(
       backgroundColor: c.canvas,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('عیب‌یاب هوشمند و خودترمیمی',
-                style: TextStyle(
-                    color: c.textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800)),
-            Text('تشخیص خودکار علت قطعی و ترمیم بی‌خطر',
-                style: TextStyle(color: c.textMuted, fontSize: 11)),
-          ],
-        ),
-      ),
-      body: SafeArea(
-        top: false,
-        child: Directionality(
-          textDirection: TextDirection.rtl,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                children: [
-                  if (state.errorMessageFA != null && !busy) ...[
-                    _ErrorBanner(
-                        message: 'آخرین خطای اتصال: ${state.errorMessageFA!}',
-                        c: c),
-                    const SizedBox(height: 10),
-                  ],
-                  if (report == null && busy)
-                    _ScanningPanel(stage: _stages[_stage], c: c)
-                  else if (report == null)
-                    _EmptyPanel(c: c, ctrl: ctrl, error: state.errorMessageFA)
-                  else
-                    _ReportBody(
-                      report: report,
-                      c: c,
-                      busy: busy,
-                      healing: state.diagnosticsHealing,
-                      stage: _stages[_stage],
-                      onRerun: busy ? null : ctrl.runDiagnostics,
-                      onHeal: busy ? null : ctrl.autoHealDiagnostics,
-                      onRetryConnect: (busy ||
-                              state.connState == VpnConnectionState.connecting)
-                          ? null
-                          : ctrl.retryConnectionAndDiagnose,
-                      connected:
-                          state.connState == VpnConnectionState.connected,
-                      autoWatch: _autoWatch,
-                      onAutoWatch: _toggleAutoWatch,
+      body: AuroraBackground(
+        accent: accent,
+        child: SafeArea(
+          child: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 660),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 34),
+                  children: [
+                    Row(
+                      children: [
+                        GlassIconButton(
+                          tooltip: 'بازگشت',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: Icons.arrow_forward_rounded,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'عیب‌یاب هوشمند و خودترمیمی',
+                                style: TextStyle(
+                                  color: c.textPrimary,
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w900,
+                                  height: 1.35,
+                                ),
+                              ),
+                              Text(
+                                'تشخیص خودکار علت قطعی و ترمیم بی‌خطر',
+                                style: TextStyle(
+                                    color: c.textMuted, fontSize: 11.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (busy)
+                          StatusPill(
+                            label: state.diagnosticsHealing
+                                ? 'در حال ترمیم'
+                                : 'در حال بررسی',
+                            color: c.warning,
+                            pulsing: true,
+                          ),
+                      ],
                     ),
-                ],
+                    const SizedBox(height: 18),
+                    if (state.errorMessageFA != null && !busy) ...[
+                      _ErrorBanner(
+                          message: 'آخرین خطای اتصال: ${state.errorMessageFA!}',
+                          c: c),
+                      const SizedBox(height: 12),
+                    ],
+                    if (report == null && busy)
+                      _ScanningPanel(stages: _stages, stageIndex: _stage, c: c)
+                    else if (report == null)
+                      _EmptyPanel(c: c, ctrl: ctrl, error: state.errorMessageFA)
+                    else
+                      _ReportBody(
+                        report: report,
+                        c: c,
+                        busy: busy,
+                        healing: state.diagnosticsHealing,
+                        stage: _stages[_stage],
+                        onRerun: busy ? null : ctrl.runDiagnostics,
+                        onHeal: busy ? null : ctrl.autoHealDiagnostics,
+                        onRetryConnect: (busy ||
+                                state.connState ==
+                                    VpnConnectionState.connecting)
+                            ? null
+                            : ctrl.retryConnectionAndDiagnose,
+                        connected:
+                            state.connState == VpnConnectionState.connected,
+                        autoWatch: _autoWatch,
+                        onAutoWatch: _toggleAutoWatch,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -142,6 +173,13 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
       ),
     );
   }
+}
+
+Color _scoreColor(int score, MlzColors c) {
+  if (score >= 90) return c.connectedGlow;
+  if (score >= 75) return c.brandPrimary;
+  if (score >= 55) return c.warning;
+  return c.error;
 }
 
 class _ReportBody extends StatelessWidget {
@@ -178,84 +216,130 @@ class _ReportBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SpatialGlassCard(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(20),
+          accent: scoreColor,
+          borderRadius: 30,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  _ScoreRing(
-                      score: report.healthScore,
-                      label: report.healthLabelFA,
-                      color: scoreColor,
-                      c: c),
-                  const SizedBox(width: 16),
-                  Expanded(
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final ring = AuroraRing(
+                    value: report.healthScore / 100,
+                    color: scoreColor,
+                    size: 132,
+                    stroke: 11,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(report.headlineFA,
-                            style: TextStyle(
-                                color: c.textPrimary,
-                                fontSize: 17,
-                                height: 1.4,
-                                fontWeight: FontWeight.w900)),
-                        const SizedBox(height: 6),
                         Text(
-                          report.summaryFA,
+                          '${report.healthScore}',
                           style: TextStyle(
-                              color: c.textMuted, fontSize: 12, height: 1.7),
+                            color: c.textPrimary,
+                            fontSize: 36,
+                            fontWeight: FontWeight.w900,
+                            height: 1.1,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            _Chip(
-                              icon: Icons.verified_outlined,
-                              label: 'سلامت ${report.healthScore} از ۱۰۰',
-                              color: scoreColor,
-                            ),
-                            if (report.autoFixCount > 0)
-                              _Chip(
-                                icon: Icons.auto_fix_high_rounded,
-                                label:
-                                    '${report.autoFixCount} مورد خودکار اصلاح شد',
-                                color: c.connectedGlow,
-                              ),
-                            if (report.needsAction)
-                              _Chip(
-                                icon: Icons.priority_high_rounded,
-                                label: 'نیاز به اقدام',
-                                color: c.warning,
-                              ),
-                          ],
+                        Text(
+                          report.healthLabelFA,
+                          style: TextStyle(
+                            color: scoreColor,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                ],
+                  );
+                  final text = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        report.headlineFA,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 18,
+                          height: 1.45,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        report.summaryFA,
+                        style: TextStyle(
+                            color: c.textMuted, fontSize: 12, height: 1.75),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          StatusPill(
+                            label: 'سلامت ${report.healthScore} از ۱۰۰',
+                            color: scoreColor,
+                            icon: Icons.verified_outlined,
+                          ),
+                          if (report.autoFixCount > 0)
+                            StatusPill(
+                              label:
+                                  '${report.autoFixCount} مورد خودکار اصلاح شد',
+                              color: c.connectedGlow,
+                              icon: Icons.auto_fix_high_rounded,
+                            ),
+                          if (report.needsAction)
+                            StatusPill(
+                              label: 'نیاز به اقدام',
+                              color: c.warning,
+                              icon: Icons.priority_high_rounded,
+                            ),
+                        ],
+                      ),
+                    ],
+                  );
+                  if (constraints.maxWidth < 430) {
+                    return Column(
+                      children: [
+                        ring,
+                        const SizedBox(height: 16),
+                        text,
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      ring,
+                      const SizedBox(width: 18),
+                      Expanded(child: text),
+                    ],
+                  );
+                },
               ),
               if (busy) ...[
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(MlzRadii.chip),
                   child: LinearProgressIndicator(
                     minHeight: 5,
                     color: c.brandPrimary,
                     backgroundColor: c.borderHairline,
                   ),
                 ),
-                const SizedBox(height: 7),
+                const SizedBox(height: 8),
                 Text(
                   healing ? 'در حال ترمیم و آزمون دوباره...' : stage,
-                  style: TextStyle(color: c.brandPrimary, fontSize: 11),
+                  style: TextStyle(
+                      color: c.brandPrimary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700),
                 ),
               ],
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 9,
+                runSpacing: 9,
                 children: [
                   if (report.hasAutoFixable && connected)
                     FilledButton.icon(
@@ -287,48 +371,55 @@ class _ReportBody extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              Text(
-                _formatTimestamp(report.timestamp),
-                style: TextStyle(color: c.textMuted, fontSize: 11),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Icon(Icons.schedule_rounded, size: 14, color: c.textMuted),
+                  const SizedBox(width: 6),
+                  Text(
+                    _formatTimestamp(report.timestamp),
+                    style: TextStyle(color: c.textMuted, fontSize: 11),
+                  ),
+                ],
               ),
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Icon(Icons.fact_check_outlined, size: 17, color: c.textMuted),
-            const SizedBox(width: 6),
-            Text('نتیجهٔ هر بررسی',
-                style: TextStyle(
-                    color: c.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800)),
-            const Spacer(),
-            Text('${report.steps.length} بررسی',
-                style: TextStyle(color: c.textMuted, fontSize: 11)),
-          ],
+        const SizedBox(height: 20),
+        SectionHeader(
+          title: 'نتیجهٔ هر بررسی',
+          subtitle: 'مراحل به ترتیب اجرا، با وضعیت هر کدام',
+          trailing: StatusPill(
+            label: '${report.steps.length} بررسی',
+            color: c.brandPrimary,
+            icon: Icons.fact_check_outlined,
+          ),
         ),
-        const SizedBox(height: 10),
-        ...report.steps.map((step) => Padding(
-              padding: const EdgeInsets.only(bottom: 9),
-              child: _StepCard(step: step, c: c),
-            )),
-        const SizedBox(height: 4),
+        const SizedBox(height: 14),
+        for (var i = 0; i < report.steps.length; i++)
+          _TimelineStep(
+            step: report.steps[i],
+            c: c,
+            isFirst: i == 0,
+            isLast: i == report.steps.length - 1,
+          ),
+        const SizedBox(height: 6),
         SpatialGlassCard(
-          padding: const EdgeInsets.all(13),
+          padding: const EdgeInsets.all(15),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.privacy_tip_outlined,
-                  size: 18, color: c.connectedGlow),
-              const SizedBox(width: 9),
+              IconBadge(
+                  icon: Icons.privacy_tip_outlined,
+                  color: c.connectedGlow,
+                  size: 38),
+              const SizedBox(width: 11),
               Expanded(
                 child: Text(
                   'همهٔ بررسی‌ها روی همین دستگاه انجام می‌شود و گزارش به هیچ سروری فرستاده نمی‌شود. '
                   'خودترمیمی هرگز پراکسی یا تنظیمات شبکهٔ سیستم را بدون اجازه تغییر نمی‌دهد.',
-                  style:
-                      TextStyle(color: c.textMuted, fontSize: 11, height: 1.7),
+                  style: TextStyle(
+                      color: c.textMuted, fontSize: 11.5, height: 1.75),
                 ),
               ),
             ],
@@ -336,28 +427,42 @@ class _ReportBody extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         SpatialGlassCard(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 4),
-          child: SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            value: autoWatch,
-            onChanged: onAutoWatch,
-            title: Text('پایش خودکار هر ۶۰ ثانیه',
-                style: TextStyle(color: c.textPrimary, fontSize: 13)),
-            subtitle: Text(
-              'تا وقتی این صفحه باز است، بررسی‌ها تکرار می‌شوند و مشکلات جدید گزارش می‌شوند.',
-              style: TextStyle(color: c.textMuted, fontSize: 11),
-            ),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+          child: Row(
+            children: [
+              IconBadge(
+                  icon: Icons.monitor_heart_outlined,
+                  color: c.auroraViolet,
+                  size: 38),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'پایش خودکار هر ۶۰ ثانیه',
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'تا وقتی این صفحه باز است، بررسی‌ها تکرار می‌شوند و مشکلات جدید گزارش می‌شوند.',
+                      style: TextStyle(
+                          color: c.textMuted, fontSize: 11.5, height: 1.6),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Switch.adaptive(value: autoWatch, onChanged: onAutoWatch),
+            ],
           ),
         ),
       ],
     );
-  }
-
-  Color _scoreColor(int score, MlzColors c) {
-    if (score >= 90) return c.connectedGlow;
-    if (score >= 75) return c.brandPrimary;
-    if (score >= 55) return c.warning;
-    return c.error;
   }
 
   String _formatTimestamp(int timestamp) {
@@ -369,184 +474,139 @@ class _ReportBody extends StatelessWidget {
   }
 }
 
-class _ScoreRing extends StatelessWidget {
-  final int score;
-  final String label;
-  final Color color;
-  final MlzColors c;
-
-  const _ScoreRing(
-      {required this.score,
-      required this.label,
-      required this.color,
-      required this.c});
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: score / 100),
-      duration: const Duration(milliseconds: 900),
-      curve: Curves.easeOutCubic,
-      builder: (_, value, __) => SizedBox(
-        width: 96,
-        height: 96,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            SizedBox(
-              width: 90,
-              height: 90,
-              child: CircularProgressIndicator(
-                value: value,
-                strokeWidth: 8,
-                strokeCap: StrokeCap.round,
-                color: color,
-                backgroundColor: c.borderHairline,
-              ),
-            ),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('${score}',
-                    style: TextStyle(
-                        color: c.textPrimary,
-                        fontSize: 25,
-                        fontWeight: FontWeight.w900)),
-                Text(label,
-                    style: TextStyle(
-                        color: color,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700)),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StepCard extends StatelessWidget {
+/// One node on the diagnostics timeline: status orb, connecting rail, card.
+class _TimelineStep extends StatelessWidget {
   final DiagnosticStepModel step;
   final MlzColors c;
+  final bool isFirst;
+  final bool isLast;
 
-  const _StepCard({required this.step, required this.c});
+  const _TimelineStep({
+    required this.step,
+    required this.c,
+    required this.isFirst,
+    required this.isLast,
+  });
+
+  (Color, IconData, String) get _visual => switch (step.status) {
+        'ok' => (c.connectedGlow, Icons.check_rounded, 'سالم'),
+        'fixed' => (c.brandPrimary, Icons.build_circle_outlined, 'اصلاح شد'),
+        'info' => (c.brandPrimary, Icons.info_outline_rounded, 'اطلاع'),
+        _ => (c.error, Icons.priority_high_rounded, 'نیاز به بررسی'),
+      };
 
   @override
   Widget build(BuildContext context) {
-    final visual = _visual();
-    return SpatialGlassCard(
-      padding: const EdgeInsets.all(13),
-      child: Column(
+    final (color, icon, label) = _visual;
+    return IntrinsicHeight(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: visual.$1.withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
+          SizedBox(
+            width: 34,
+            child: Column(
+              children: [
+                Container(
+                  width: 2,
+                  height: 14,
+                  color: isFirst ? Colors.transparent : c.borderHairline,
                 ),
-                child: Icon(visual.$2, size: 17, color: visual.$1),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(step.titleFA,
-                    style: TextStyle(
-                        color: c.textPrimary,
-                        fontSize: 13,
-                        height: 1.5,
-                        fontWeight: FontWeight.w700)),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: visual.$1.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(visual.$3,
-                    style: TextStyle(
-                        color: visual.$1,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 9),
-          Padding(
-            padding: const EdgeInsets.only(right: 37),
-            child: Text(step.detailFA,
-                style:
-                    TextStyle(color: c.textMuted, fontSize: 11, height: 1.75)),
-          ),
-          if (step.isFailed &&
-              step.canAutoFix &&
-              step.fixLabelFA.isNotEmpty) ...[
-            const SizedBox(height: 9),
-            Padding(
-              padding: const EdgeInsets.only(right: 37),
-              child: Row(
-                children: [
-                  Icon(Icons.auto_fix_high_rounded,
-                      size: 14, color: c.brandPrimary),
-                  const SizedBox(width: 5),
-                  Expanded(
-                    child: Text('قابل رفع خودکار: ${step.fixLabelFA}',
-                        style: TextStyle(
-                            color: c.brandPrimary,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600)),
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: color.withValues(alpha: 0.14),
+                    border: Border.all(color: color.withValues(alpha: 0.45)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withValues(alpha: 0.30),
+                        blurRadius: 10,
+                      ),
+                    ],
                   ),
-                ],
+                  child: Icon(icon, size: 16, color: color),
+                ),
+                Expanded(
+                  child: Container(
+                    width: 2,
+                    color: isLast ? Colors.transparent : c.borderHairline,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SpatialGlassCard(
+                padding: const EdgeInsets.all(14),
+                borderRadius: MlzRadii.medium,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            step.titleFA,
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontSize: 13.5,
+                              height: 1.55,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        StatusPill(label: label, color: color),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      step.detailFA,
+                      style: TextStyle(
+                          color: c.textMuted, fontSize: 11.5, height: 1.75),
+                    ),
+                    if (step.isFailed &&
+                        step.canAutoFix &&
+                        step.fixLabelFA.isNotEmpty) ...[
+                      const SizedBox(height: 9),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: c.brandPrimary.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(MlzRadii.small),
+                          border: Border.all(
+                              color: c.brandPrimary.withValues(alpha: 0.30)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.auto_fix_high_rounded,
+                                size: 14, color: c.brandPrimary),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'قابل رفع خودکار: ${step.fixLabelFA}',
+                                style: TextStyle(
+                                  color: c.brandPrimary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  (Color, IconData, String) _visual() {
-    switch (step.status) {
-      case 'ok':
-        return (c.connectedGlow, Icons.check_circle_outline_rounded, 'سالم');
-      case 'fixed':
-        return (c.brandPrimary, Icons.build_circle_outlined, 'اصلاح شد');
-      case 'info':
-        return (c.brandPrimary, Icons.info_outline_rounded, 'اطلاع');
-      default:
-        return (c.error, Icons.error_outline_rounded, 'نیاز به بررسی');
-    }
-  }
-}
-
-class _Chip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-
-  const _Chip({required this.icon, required this.label, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 4),
-          Text(label,
-              style: TextStyle(
-                  color: color, fontSize: 10, fontWeight: FontWeight.w700)),
+          ),
         ],
       ),
     );
@@ -554,34 +614,91 @@ class _Chip extends StatelessWidget {
 }
 
 class _ScanningPanel extends StatelessWidget {
-  final String stage;
+  final List<String> stages;
+  final int stageIndex;
   final MlzColors c;
 
-  const _ScanningPanel({required this.stage, required this.c});
+  const _ScanningPanel({
+    required this.stages,
+    required this.stageIndex,
+    required this.c,
+  });
 
   @override
   Widget build(BuildContext context) {
     return SpatialGlassCard(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(22),
+      borderRadius: 30,
       child: Column(
         children: [
-          SizedBox(
-            width: 62,
-            height: 62,
-            child: CircularProgressIndicator(
-                strokeWidth: 6, color: c.brandPrimary),
+          AuroraRing(
+            value: (stageIndex + 1) / stages.length,
+            color: c.brandPrimary,
+            size: 104,
+            stroke: 8,
+            child: Icon(Icons.radar_rounded, size: 34, color: c.brandPrimary),
           ),
-          const SizedBox(height: 16),
-          Text('در حال اجرای ۹ بررسی هوشمند',
-              style: TextStyle(
-                  color: c.textPrimary,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          Text(stage,
+          const SizedBox(height: 18),
+          Text(
+            'در حال اجرای ۹ بررسی هوشمند',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 6),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            child: Text(
+              stages[stageIndex],
+              key: ValueKey(stageIndex),
               textAlign: TextAlign.center,
-              style: TextStyle(color: c.brandPrimary, fontSize: 12)),
-          const SizedBox(height: 12),
+              style: TextStyle(
+                color: c.brandPrimary,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          for (var i = 0; i < stages.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 7),
+              child: Row(
+                children: [
+                  Icon(
+                    i < stageIndex
+                        ? Icons.check_circle_rounded
+                        : i == stageIndex
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                    size: 16,
+                    color: i < stageIndex
+                        ? c.connectedGlow
+                        : i == stageIndex
+                            ? c.brandPrimary
+                            : c.textMuted.withValues(alpha: 0.55),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      stages[i],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: i == stageIndex ? c.textPrimary : c.textMuted,
+                        fontSize: 12,
+                        fontWeight:
+                            i == stageIndex ? FontWeight.w800 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 8),
           Text(
             'DNS، محدودیت UDP/DPI، ساعت، تداخل پراکسی، فید امضاشده و خروج تونل بررسی می‌شوند.',
             textAlign: TextAlign.center,
@@ -603,15 +720,21 @@ class _EmptyPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SpatialGlassCard(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
+      borderRadius: 30,
       child: Column(
         children: [
-          Icon(Icons.health_and_safety_outlined, size: 40, color: c.textMuted),
-          const SizedBox(height: 10),
-          Text(error ?? 'هنوز گزارشی در دسترس نیست.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: c.textMuted, fontSize: 12)),
-          const SizedBox(height: 12),
+          IconBadge(
+              icon: Icons.health_and_safety_outlined,
+              color: c.brandPrimary,
+              size: 56),
+          const SizedBox(height: 16),
+          Text(
+            error ?? 'هنوز گزارشی در دسترس نیست.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: c.textMuted, fontSize: 12.5, height: 1.7),
+          ),
+          const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: ctrl.runDiagnostics,
             icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -631,20 +754,21 @@ class _ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: c.error.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: c.error.withValues(alpha: 0.3)),
-      ),
+    return SpatialGlassCard(
+      padding: const EdgeInsets.all(13),
+      borderRadius: MlzRadii.medium,
+      accent: c.error,
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline_rounded, color: c.error, size: 18),
-          const SizedBox(width: 8),
+          Icon(Icons.error_outline_rounded, color: c.error, size: 19),
+          const SizedBox(width: 9),
           Expanded(
-              child: Text(message,
-                  style: TextStyle(color: c.error, fontSize: 11.5))),
+            child: Text(
+              message,
+              style: TextStyle(color: c.error, fontSize: 12, height: 1.65),
+            ),
+          ),
         ],
       ),
     );

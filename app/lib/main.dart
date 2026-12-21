@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
@@ -28,7 +29,8 @@ Future<void> main() async {
     });
 
     final tray = WindowsTrayService(
-      onToggleConnect: () => container.read(vpnControllerProvider.notifier).toggleConnection(),
+      onToggleConnect: () =>
+          container.read(vpnControllerProvider.notifier).toggleConnection(),
       onAppExitCleanup: () async {
         container.dispose();
       },
@@ -49,7 +51,8 @@ class MlzVpnApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final themeMode = ref.watch(vpnControllerProvider.select((s) => s.themeMode));
+    final themeMode =
+        ref.watch(vpnControllerProvider.select((s) => s.themeMode));
 
     return MaterialApp(
       title: 'MLZ VPN',
