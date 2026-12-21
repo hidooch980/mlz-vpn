@@ -113,8 +113,14 @@ func MeasureThroughput(ctx context.Context, client *http.Client, downloadURL str
 	defer resp.Body.Close()
 	start := time.Now()
 	n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, MaxThroughputBytes))
+	// A fully buffered local/fast transfer can finish inside one timer
+	// tick (seen on Windows CI as elapsed == 0); clamp instead of
+	// reporting a spurious unexpected-EOF for bytes that did arrive.
 	secs := time.Since(start).Seconds()
-	if n == 0 || secs <= 0 {
+	if secs < 0.001 {
+		secs = 0.001
+	}
+	if n == 0 {
 		if err != nil {
 			return 0, err
 		}

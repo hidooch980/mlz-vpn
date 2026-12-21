@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -30,13 +31,17 @@ func TestAddConfigAndPublicViewHidesSecret(t *testing.T) {
 	if len(nodes) != 1 || !nodes[0].Personal {
 		t.Fatalf("nodes not marked personal: %+v", nodes)
 	}
-	// Persisted owner-only.
-	info, err := os.Stat(filepath.Join(filepath.Dir(store.path), "personal.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("store file mode = %o, want 600", info.Mode().Perm())
+	// Persisted owner-only. Windows has no POSIX mode bits (the file
+	// reports 0666 regardless); owner-only there is ACL-based, so the
+	// mode assertion only applies on POSIX systems.
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(filepath.Join(filepath.Dir(store.path), "personal.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("store file mode = %o, want 600", info.Mode().Perm())
+		}
 	}
 	// Reload keeps it.
 	if got := NewStore(store.path).Count(); got != 1 {
