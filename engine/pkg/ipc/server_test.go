@@ -46,7 +46,7 @@ func TestIPCAuthAndEndpoints(t *testing.T) {
 	}
 
 	// Test LAN toggle endpoint
-	lanBody := bytes.NewBufferString(`{"enabled":true,"use_pin":true}`)
+	lanBody := bytes.NewBufferString(`{"enabled":true,"use_pin":false}`)
 	reqLAN := httptest.NewRequest(http.MethodPost, "/v1/lan", lanBody)
 	reqLAN.Header.Set("Authorization", "Bearer secret-token-123")
 	recLAN := httptest.NewRecorder()
@@ -58,7 +58,7 @@ func TestIPCAuthAndEndpoints(t *testing.T) {
 		Enabled bool   `json:"enabled"`
 		PIN     string `json:"pin"`
 	}
-	if err := json.Unmarshal(recLAN.Body.Bytes(), &lanResp); err != nil || !lanResp.Enabled || len(lanResp.PIN) != 4 {
+	if err := json.Unmarshal(recLAN.Body.Bytes(), &lanResp); err != nil || !lanResp.Enabled || len(lanResp.PIN) != 12 {
 		t.Fatalf("unexpected /v1/lan response: %s", recLAN.Body.String())
 	}
 

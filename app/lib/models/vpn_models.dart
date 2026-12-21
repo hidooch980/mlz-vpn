@@ -46,22 +46,33 @@ enum EngineModeGroup {
 /// Connection modes in picker order: Auto first, then sing-box protocols,
 /// then Windows-only Xray and sidecar strategies.
 enum EngineModeOption {
-  auto('auto', 'اتوماتیک هوشمند',
+  auto(
+      'auto',
+      'اتوماتیک هوشمند',
       'بهترین سرور با پینگ واقعی، سابقهٔ پایداری و پروتکل مقاوم (پیشنهادی)',
       EngineModeGroup.recommended),
-  singboxFast('singbox_fast', 'سرعت و گیمینگ',
+  singboxFast(
+      'singbox_fast',
+      'سرعت و گیمینگ',
       'کمترین پینگ؛ Hysteria2 و TUIC فقط وقتی UDP باز است',
       EngineModeGroup.singBox),
   batterySaver('battery_saver', 'صرفه‌جویی باتری',
       'تک‌هسته کم‌مصرف و تست پس‌زمینهٔ کمتر', EngineModeGroup.singBox),
-  xrayAntiDpi('xray_antidpi', 'ضدفیلتر Xray',
-      'XHTTP و Reality با TLS Fragment در برابر فیلتر SNI', EngineModeGroup.xray),
+  xrayAntiDpi(
+      'xray_antidpi',
+      'ضدفیلتر Xray',
+      'XHTTP و Reality با TLS Fragment در برابر فیلتر SNI',
+      EngineModeGroup.xray),
   sidecarModern('sidecar_modern', 'تونل‌های مقاوم مدرن',
       'AmneziaWG • usque MASQUE • Naive • Cloak', EngineModeGroup.sidecars),
-  dpiDesync('dpi_desync', 'شکن DPI و پورت بسته',
+  dpiDesync(
+      'dpi_desync',
+      'شکن DPI و پورت بسته',
       'ByeDPI • SpoofDPI • dnstt (تونل DNS) • Brook/Gost',
       EngineModeGroup.sidecars),
-  sidecarEmergency('sidecar_emergency', 'شبکه‌های اضطراری',
+  sidecarEmergency(
+      'sidecar_emergency',
+      'شبکه‌های اضطراری',
       'Lyrebird (Snowflake) • Tor/Arti • Psiphon • Lantern',
       EngineModeGroup.sidecars);
 

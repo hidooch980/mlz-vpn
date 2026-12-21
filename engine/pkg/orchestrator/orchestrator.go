@@ -1189,16 +1189,28 @@ func (o *Orchestrator) SetLANSharing(ctx context.Context, enabled, usePIN bool) 
 	ip, ips := lan.DetectLANAddresses()
 	pin := ""
 	user := ""
-	if usePIN {
+	// LAN sharing must never expose an unauthenticated proxy. Keep the
+	// legacy usePIN argument for API compatibility, but credentials are
+	// mandatory whenever sharing is enabled.
+	if enabled {
+		var err error
+		pin, err = lan.GeneratePIN()
+		if err != nil {
+			return lan.ShareInfo{}, err
+		}
 		user = "mlz"
-		pin = lan.GeneratePIN()
 	}
 
 	fwManaged := false
 	if enabled {
-		if err := lan.OpenFirewallPort(o.cfg.LANSharePort); err == nil {
-			fwManaged = true
+		if err := lan.OpenFirewallPort(o.cfg.LANSharePort); err != nil {
+			// Do not report sharing as enabled if the platform firewall could
+			// not install its protection rule.
+			return lan.ShareInfo{}, fmt.Errorf("secure LAN sharing firewall setup failed: %w", err)
 		}
+		// Non-Windows implementations are intentional no-ops; do not
+		// claim that an OS firewall rule is managed on those platforms.
+		fwManaged = runtime.GOOS == "windows"
 	} else {
 		_ = lan.CloseFirewallPort()
 	}

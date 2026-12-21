@@ -1,17 +1,24 @@
 # GitHub runs scheduled workflows best-effort; observed gaps between runs are
-# often longer than the cron interval. Iran rule-sets are pinned in release.yml.
+# often far longer than the cron interval (2-3 runs/day were observed for a
+# 5-minute cron). Treat the schedule as a hint, not a guarantee, and prefer a
+# real cron on a small VPS if the feed must be fresh.
+#
+# Iran rule-sets are pinned in release.yml.
 name: Sync Signed Feed (tested strong subscriptions)
 
-# Two schedules share one job:
-#   - every 5 minutes  (quick): re-test the servers already in the feed with the
-#     10 s per-server budget, drop dead ones, re-sign (the feed TTL is 5 min).
+# Two schedules share one pipeline:
+#   - every 30 minutes (quick): re-test the servers already in the feed with
+#     the 10 s per-server budget, drop dead ones, re-sign.
 #   - every 3 hours    (full):  collect the public GitHub subscriptions, test
 #     every candidate end to end, keep the best per exit country, re-sign.
-# Both use the existing MLZ_FEED_PRIVKEY secret exactly as before; nothing
-# else is read from secrets.
+#
+# SECURITY: the signing key is never present while untrusted data is handled.
+# Job 1 downloads anonymous configs and runs sing-box/Xray with them, and has
+# no secrets in its environment. Job 2 does no network testing and executes
+# no proxy core; it re-checks the selected-node artifact, signs and pushes.
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '*/30 * * * *'
     - cron: '17 */3 * * *'
   workflow_dispatch:
     inputs:
@@ -23,7 +30,7 @@ on:
         options: [ full, quick ]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: signed-feed-sync
@@ -36,12 +43,17 @@ env:
   XRAY_LINUX_SHA256: 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82'
 
 jobs:
-  update-feed:
+  test-feed:
+    name: Test servers (no secrets)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.5.0
         with:
           go-version: '1.25.x'
           cache-dependency-path: |
@@ -62,7 +74,7 @@ jobs:
 
       - name: Cache pinned test cores
         id: cores-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.mlz-cores
           key: cores-${{ env.SING_BOX_VERSION }}-${{ env.XRAY_VERSION }}-${{ env.SING_BOX_LINUX_SHA256 }}-${{ env.XRAY_LINUX_SHA256 }}
@@ -81,37 +93,75 @@ jobs:
           unzip -q -o /tmp/xray.zip xray -d /tmp/xray
           install -m 0755 /tmp/xray/xray ~/.mlz-cores/xray
 
-      - name: Test servers and generate signed feed.v1.json
+      - name: Test servers and select publishable nodes
+        working-directory: feeds
+        run: |
+          set -euo pipefail
+          ulimit -n 65536 || true
+          export SINGBOX_BIN="$HOME/.mlz-cores/sing-box" XRAY_BIN="$HOME/.mlz-cores/xray"
+          mkdir -p "$RUNNER_TEMP/feed"
+          common="-test -report-only -seed-feed ./feed.v1.json -per-country 8 -budget 10s -min-nodes 10 -allow-degraded -min-degraded 3 -report $RUNNER_TEMP/feed/report.json -selected-out $RUNNER_TEMP/feed/selected.json"
+          if [ "${{ steps.mode.outputs.mode }}" = "full" ]; then
+            go run ./cmd/feedgen $common -default-sources -max-candidates 6000 | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            go run ./cmd/feedgen $common | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload tested nodes
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: feed-selected
+          path: ${{ runner.temp }}/feed/selected.json
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload run report
+        if: always() && steps.mode.outputs.mode == 'full'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: feed-report
+          path: ${{ runner.temp }}/feed/report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  sign-and-publish:
+    name: Sign and publish (key only here)
+    needs: test-feed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.5.0
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: |
+            engine/go.sum
+            feeds/go.mod
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: feed-selected
+          path: ${{ runner.temp }}/feed
+
+      # This step fetches no URL and runs no proxy core. feedgen re-parses
+      # every RawURI and refuses to sign an insecure or too-small artifact.
+      - name: Sign feed
         working-directory: feeds
         env:
           MLZ_FEED_PRIVKEY: ${{ secrets.MLZ_FEED_PRIVKEY }}
         run: |
           set -euo pipefail
-          ulimit -n 65536 || true
-          export SINGBOX_BIN="$HOME/.mlz-cores/sing-box" XRAY_BIN="$HOME/.mlz-cores/xray"
-          common="-test -seed-feed ./feed.v1.json -per-country 8 -budget 10s -report $RUNNER_TEMP/feed-report.json -out ./feed.v1.json"
-          if [ "${{ steps.mode.outputs.mode }}" = "full" ]; then
-            go run ./cmd/feedgen $common -default-sources -max-candidates 6000 -min-nodes 10 | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            go run ./cmd/feedgen $common -min-nodes 10 -fallback-seed | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
+          go run ./cmd/feedgen -sign-selected "$RUNNER_TEMP/feed/selected.json" -sign-min-nodes 3 -out ./feed.v1.json
 
-      - name: Upload run report
-        if: always() && steps.mode.outputs.mode == 'full'
-        uses: actions/upload-artifact@v4
-        with:
-          name: feed-report
-          path: ${{ runner.temp }}/feed-report.json
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Commit & Push Updated Feed
+      - name: Commit & push signed feed
         run: |
           git config user.name "mlz-vpn-bot"
           git config user.email "actions@users.noreply.github.com"
           git add feeds/feed.v1.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore(feed): sync tested signed feed (${{ steps.mode.outputs.mode }})"
+            git commit -m "chore(feed): sync tested signed feed (${{ needs.test-feed.outputs.mode }})"
             git pull --rebase -X theirs origin main || { git rebase --abort; exit 1; }
             git push
           fi

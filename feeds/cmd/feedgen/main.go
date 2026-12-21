@@ -1,5 +1,10 @@
 // Command feedgen aggregates public proxy sources, deduplicates nodes,
 // signs feed.v1.json with Ed25519, and outputs the signed feed bundle.
+//
+// Two-stage use (recommended for CI, keeps the key away from untrusted input):
+//
+//	feedgen -test -report-only -selected-out selected.json ...   # no key
+//	MLZ_FEED_PRIVKEY=... feedgen -sign-selected selected.json -out feed.v1.json
 package main
 
 import (
@@ -16,6 +21,7 @@ import (
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/parser"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/subtest"
 )
 
 type canonicalFeed struct {
@@ -78,22 +84,17 @@ func BuildAndSignFeed(nodes []model.Node, privKey ed25519.PrivateKey, now time.T
 // maxFeedNodes caps the published feed size.
 const maxFeedNodes = 120
 
-// appendUniqueVerifiedNodes appends nodes to dst, skipping duplicate
-// address:port:protocol endpoints and any node that disables TLS certificate
-// verification (insecure=1, allowInsecure=1, skip-cert-verify=true). It never
-// grows dst beyond limit. It returns the new slice and how many insecure
-// nodes were dropped.
+// appendUniqueVerifiedNodes applies the same publish policy used by the tested
+// pipeline, then appends unique endpoints without exceeding limit. It returns
+// how many nodes the policy removed.
 func appendUniqueVerifiedNodes(dst []model.Node, seen map[string]struct{}, nodes []model.Node, limit int) ([]model.Node, int) {
-	dropped := 0
-	for _, n := range nodes {
+	prepared, st := subtest.Prepare(nodes, 0)
+	dropped := st.Insecure + st.IRDomain + st.NoTLS + st.SameIdent + st.Unsupported
+	for _, n := range prepared {
 		if len(dst) >= limit {
 			break
 		}
-		if parser.IsInsecureTLS(n) {
-			dropped++
-			continue
-		}
-		key := fmt.Sprintf("%s:%d:%s", n.Address, n.Port, n.Protocol)
+		key := subtest.EndpointKey(n)
 		if _, dup := seen[key]; dup {
 			continue
 		}
@@ -103,26 +104,13 @@ func appendUniqueVerifiedNodes(dst []model.Node, seen map[string]struct{}, nodes
 	return dst, dropped
 }
 
-func main() {
-	sourcesFlag := flag.String("sources", "", "comma-separated URLs of upstream open-source proxy lists")
-	outPath := flag.String("out", "feed.v1.json", "output signed feed path")
-	var tc testedConfig
-	registerTestedFlags(&tc)
-	flag.Parse()
-
-	if tc.enabled && tc.reportOnly {
-		if _, err := runTested(tc, *sourcesFlag); err != nil {
-			fmt.Fprintf(os.Stderr, "tested pipeline: %v\n", err)
-			os.Exit(1)
-		}
-		return
-	}
-
+// loadFeedPrivateKey reads MLZ_FEED_PRIVKEY and exits on anything but a valid
+// Ed25519 private key. Never publish an unsigned feed: clients reject it
+// (fail closed) and a missing CI secret must surface as a failed job, not a
+// dead feed.
+func loadFeedPrivateKey() ed25519.PrivateKey {
 	privB64 := strings.TrimSpace(os.Getenv("MLZ_FEED_PRIVKEY"))
-	var privKey ed25519.PrivateKey
 	if privB64 == "" {
-		// Never publish an unsigned feed: clients reject it (fail closed) and a
-		// missing CI secret must surface as a failed job, not a dead feed.
 		fmt.Fprintf(os.Stderr, "MLZ_FEED_PRIVKEY is required\n")
 		os.Exit(1)
 	}
@@ -131,7 +119,79 @@ func main() {
 		fmt.Fprintf(os.Stderr, "invalid MLZ_FEED_PRIVKEY\n")
 		os.Exit(1)
 	}
-	privKey = ed25519.PrivateKey(raw)
+	return ed25519.PrivateKey(raw)
+}
+
+// readSelectedNodes loads the output of a -report-only -selected-out run.
+// Every RawURI is parsed again and the complete publish policy is re-applied,
+// so a tampered artifact cannot smuggle a clear-text, .ir, insecure, unsupported
+// or overrepresented-operator node past the signer. A mismatch is rejected
+// instead of silently changing what the test job selected.
+func readSelectedNodes(path string, minNodes int) ([]model.Node, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var nodes []model.Node
+	if err := json.Unmarshal(raw, &nodes); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	reparsed := make([]model.Node, 0, len(nodes))
+	for _, n := range nodes {
+		re, err := parser.ParseURI(n.RawURI)
+		if err != nil {
+			return nil, fmt.Errorf("selected node %q has an unparsable URI: %w", n.Name, err)
+		}
+		// Preserve measurements produced by the no-secret test job. Security-
+		// relevant protocol/address/params come only from the reparsed URI.
+		re.Name = n.Name
+		re.Region = n.Region
+		re.Engine = n.Engine
+		re.Tags = append([]string(nil), n.Tags...)
+		re.Weight = n.Weight
+		reparsed = append(reparsed, re)
+	}
+	prepared, st := subtest.Prepare(reparsed, 0)
+	if len(prepared) != len(reparsed) {
+		return nil, fmt.Errorf("selected artifact violates publish policy (insecure=%d, ir_domain=%d, no_tls=%d, same_identity=%d, unsupported=%d, duplicates=%d)", st.Insecure, st.IRDomain, st.NoTLS, st.SameIdent, st.Unsupported, st.Duplicates)
+	}
+	if len(prepared) < minNodes {
+		return nil, fmt.Errorf("only %d selected nodes; refusing to sign (min %d)", len(prepared), minNodes)
+	}
+	return prepared, nil
+}
+
+func main() {
+	sourcesFlag := flag.String("sources", "", "comma-separated URLs of upstream open-source proxy lists")
+	outPath := flag.String("out", "feed.v1.json", "output signed feed path")
+	signSelected := flag.String("sign-selected", "", "sign the nodes written by a previous -report-only -selected-out run; nothing is fetched or executed")
+	signMin := flag.Int("sign-min-nodes", 3, "with -sign-selected: refuse to sign fewer nodes than this")
+	var tc testedConfig
+	registerTestedFlags(&tc)
+	flag.Parse()
+
+	// Stage 2 of the two-stage pipeline: the only mode that holds the key
+	// while doing nothing else.
+	if *signSelected != "" {
+		nodes, err := readSelectedNodes(*signSelected, *signMin)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "sign-selected: %v\n", err)
+			os.Exit(1)
+		}
+		writeFeed(nodes, loadFeedPrivateKey(), *outPath)
+		return
+	}
+
+	// Stage 1: test with no key in the environment.
+	if tc.enabled && tc.reportOnly {
+		if _, err := runTested(tc, *sourcesFlag); err != nil {
+			fmt.Fprintf(os.Stderr, "tested pipeline: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	privKey := loadFeedPrivateKey()
 
 	if tc.enabled {
 		nodes, err := runTested(tc, *sourcesFlag)
@@ -165,7 +225,7 @@ func main() {
 		var dropped int
 		allNodes, dropped = appendUniqueVerifiedNodes(allNodes, seen, parser.ParseSubscriptionText(string(body)), maxFeedNodes)
 		if dropped > 0 {
-			fmt.Fprintf(os.Stderr, "dropped %d nodes with TLS verification disabled from %s\n", dropped, src)
+			fmt.Fprintf(os.Stderr, "dropped %d nodes that violate the feed publish policy from %s\n", dropped, src)
 		}
 	}
 
