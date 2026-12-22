@@ -33,7 +33,30 @@ var (
 	pinnedPsiphonSHA256  string
 	pinnedTorSHA256      string
 	pinnedLyrebirdSHA256 string
+	// Wave 2.6.0: Android ships one binary per ABI, so digests are
+	// per-architecture; a single digest could never match all ABIs.
+	pinnedPsiphonSHA256Arm64  string
+	pinnedPsiphonSHA256Arm    string
+	pinnedPsiphonSHA256Amd64  string
+	pinnedTorSHA256Arm64      string
+	pinnedTorSHA256Arm        string
+	pinnedTorSHA256Amd64      string
+	pinnedLyrebirdSHA256Arm64 string
+	pinnedLyrebirdSHA256Arm   string
+	pinnedLyrebirdSHA256Amd64 string
 )
+
+func androidPin(arch, arm64, arm, amd64 string) string {
+	switch arch {
+	case "arm64":
+		return arm64
+	case "arm":
+		return arm
+	case "amd64":
+		return amd64
+	}
+	return ""
+}
 
 // ErrSidecarUnavailable marks a fallback sidecar that is not shipped,
 // not pinned in this build, or fails verification.
@@ -83,9 +106,9 @@ func DefaultFallbackBinaries() FallbackBinaries {
 func AndroidFallbackBinaries(nativeLibDir string) FallbackBinaries {
 	return FallbackBinaries{
 		Dir:      nativeLibDir,
-		Psiphon:  PinnedBinary{File: "libmlz_psiphon.so", SHA256: pinnedPsiphonSHA256},
-		Tor:      PinnedBinary{File: "libmlz_tor.so", SHA256: pinnedTorSHA256},
-		Lyrebird: PinnedBinary{File: "libmlz_lyrebird.so", SHA256: pinnedLyrebirdSHA256},
+		Psiphon:  PinnedBinary{File: "libmlz_psiphon.so", SHA256: androidPin(runtime.GOARCH, pinnedPsiphonSHA256Arm64, pinnedPsiphonSHA256Arm, pinnedPsiphonSHA256Amd64)},
+		Tor:      PinnedBinary{File: "libmlz_tor.so", SHA256: androidPin(runtime.GOARCH, pinnedTorSHA256Arm64, pinnedTorSHA256Arm, pinnedTorSHA256Amd64)},
+		Lyrebird: PinnedBinary{File: "libmlz_lyrebird.so", SHA256: androidPin(runtime.GOARCH, pinnedLyrebirdSHA256Arm64, pinnedLyrebirdSHA256Arm, pinnedLyrebirdSHA256Amd64)},
 	}
 }
 

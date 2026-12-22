@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 // Riverpod 3 moved StateNotifier to the legacy bridge (wave 2.0.0
 // dependency upgrade); behaviour is unchanged.
@@ -118,6 +119,10 @@ class MlzAppState {
   /// coordinated with battery saver (lite implies battery saver).
   final bool liteMode;
 
+  /// Wave 2.6.0 anonymous server-health reporting opt-in. Default
+  /// off; nothing is recorded or sent without explicit consent.
+  final bool healthReportOptIn;
+
   /// Wave 2.4.0 current shutdown plan from the engine snapshot
   /// (`shutdown_plan_fa`); null when the engine reports none.
   final String? shutdownPlanFA;
@@ -216,6 +221,7 @@ class MlzAppState {
     this.anonymousBusy = false,
     this.anonymousErrorFA,
     this.liteMode = false,
+    this.healthReportOptIn = false,
     this.shutdownPlanFA,
     this.leakCheckRunning = false,
     this.leakCheckResult,
@@ -296,6 +302,7 @@ class MlzAppState {
     bool? anonymousBusy,
     Object? anonymousErrorFA = _unset,
     bool? liteMode,
+    bool? healthReportOptIn,
     Object? shutdownPlanFA = _unset,
     bool? leakCheckRunning,
     Object? leakCheckResult = _unset,
@@ -397,6 +404,7 @@ class MlzAppState {
           ? this.anonymousErrorFA
           : anonymousErrorFA as String?,
       liteMode: liteMode ?? this.liteMode,
+      healthReportOptIn: healthReportOptIn ?? this.healthReportOptIn,
       shutdownPlanFA: identical(shutdownPlanFA, _unset)
           ? this.shutdownPlanFA
           : shutdownPlanFA as String?,
@@ -454,25 +462,28 @@ class MlzAppState {
     );
     if (suggestion == null) return null;
     return shouldShowBetterServer(
-      suggestion,
-      dismissedKey: betterServerDismissedKey,
-      dismissedAtUnix: betterServerDismissedAtUnix,
-    )
+          suggestion,
+          dismissedKey: betterServerDismissedKey,
+          dismissedAtUnix: betterServerDismissedAtUnix,
+        )
         ? suggestion
         : null;
   }
 }
 
-final vpnControllerProvider =
-    StateNotifierProvider<VpnController, MlzAppState>((ref) {
-  return VpnController(EngineBridge.create());
-});
+final vpnControllerProvider = StateNotifierProvider<VpnController, MlzAppState>(
+  (ref) {
+    return VpnController(EngineBridge.create());
+  },
+);
 
 /// QA-only: simulate an Iranian exit so the IP card and .ir checks can be
 /// exercised without a real Iranian node. Enable with
 /// `--dart-define=MLZ_TEST_IRAN_MOCK=true`; release builds leave it false.
-const bool kQaIranMock =
-    bool.fromEnvironment('MLZ_TEST_IRAN_MOCK', defaultValue: false);
+const bool kQaIranMock = bool.fromEnvironment(
+  'MLZ_TEST_IRAN_MOCK',
+  defaultValue: false,
+);
 
 class VpnController extends StateNotifier<MlzAppState> {
   final EngineBridge _bridge;
@@ -507,8 +518,12 @@ class VpnController extends StateNotifier<MlzAppState> {
     }
     _publishedWidgetState = next;
     if (nodeName != null) _publishedWidgetNode = nodeName.trim();
-    unawaited((bridge as WidgetStateBridge)
-        .publishWidgetState(widgetWireState(next), nodeName: nodeName));
+    unawaited(
+      (bridge as WidgetStateBridge).publishWidgetState(
+        widgetWireState(next),
+        nodeName: nodeName,
+      ),
+    );
   }
 
   /// Consecutive status failures tolerated before the UI reports that the
@@ -520,8 +535,8 @@ class VpnController extends StateNotifier<MlzAppState> {
   VpnController(
     this._bridge, {
     Future<List<Announcement>?> Function()? announcementFetcher,
-  })  : _announcementFetcher = announcementFetcher ?? fetchRemoteAnnouncements,
-        super(const MlzAppState()) {
+  }) : _announcementFetcher = announcementFetcher ?? fetchRemoteAnnouncements,
+       super(const MlzAppState()) {
     _ready = _loadPrefs();
   }
 
@@ -535,7 +550,8 @@ class VpnController extends StateNotifier<MlzAppState> {
   /// entry (--autostart). Connects only if the user opted in.
   Future<void> handleAutostartLaunch() async {
     await _ready;
-    final busy = state.connState == VpnConnectionState.connected ||
+    final busy =
+        state.connState == VpnConnectionState.connected ||
         state.connState == VpnConnectionState.connecting ||
         state.connState == VpnConnectionState.healing;
     if (shouldAutoConnectOnLaunch(
@@ -558,13 +574,15 @@ class VpnController extends StateNotifier<MlzAppState> {
     final tunnelIdx = prefs.getInt('tunnel_mode') ?? 0;
     final anonymous = prefs.getBool('anonymous_mode') ?? false;
     final lite = prefs.getBool('lite_mode') ?? false;
+    final healthOptIn = prefs.getBool('health_report_opt_in') ?? false;
     final language = AppLanguage.fromCode(prefs.getString('app_language'));
     var splitTunnel = SplitTunnelSettings.off;
     final splitRaw = prefs.getString('split_tunnel_json');
     if (splitRaw != null) {
       try {
         splitTunnel = SplitTunnelSettings.fromJson(
-            (jsonDecode(splitRaw) as Map).cast<String, dynamic>());
+          (jsonDecode(splitRaw) as Map).cast<String, dynamic>(),
+        );
       } catch (_) {
         splitTunnel = SplitTunnelSettings.off; // safe default
       }
@@ -588,6 +606,7 @@ class VpnController extends StateNotifier<MlzAppState> {
       splitTunnel: splitTunnel,
       anonymousMode: anonymous,
       liteMode: lite,
+      healthReportOptIn: healthOptIn,
       // Lite implies battery saver; heal a stored pair that drifted.
       batterySaver: lite ? true : battery,
       dismissedAnnouncementId: prefs.getString('dismissed_announcement_id'),
@@ -660,11 +679,12 @@ class VpnController extends StateNotifier<MlzAppState> {
     _ipAutoTested = false;
     final generation = ++_connectGeneration;
     state = state.copyWith(
-        connState: VpnConnectionState.connecting,
-        errorMessageFA: null,
-        fallbackStatusFA: null,
-        lastIpTest: null,
-        connectedSeconds: 0);
+      connState: VpnConnectionState.connecting,
+      errorMessageFA: null,
+      fallbackStatusFA: null,
+      lastIpTest: null,
+      connectedSeconds: 0,
+    );
     _publishWidget(VpnConnectionState.connecting, nodeName: '');
     // While the engine walks feed servers and then the emergency chain
     // (WARP -> Psiphon -> Tor), surface which fallback is being tried.
@@ -757,8 +777,9 @@ class VpnController extends StateNotifier<MlzAppState> {
     if (state.diagnosticsRunning || state.diagnosticsHealing) return;
     state = state.copyWith(diagnosticsRunning: true);
     try {
-      final report =
-          await _bridge.runDiagnostics().timeout(const Duration(seconds: 100));
+      final report = await _bridge.runDiagnostics().timeout(
+        const Duration(seconds: 100),
+      );
       state = state.copyWith(
         diagnosticsRunning: false,
         diagnosticsReport: report,
@@ -801,7 +822,9 @@ class VpnController extends StateNotifier<MlzAppState> {
   void _startTelemetryPoll() {
     _stopTelemetryPoll();
     _pollTimer = Timer.periodic(
-        telemetryPollInterval(liteMode: state.liteMode), (_) => pollOnce());
+      telemetryPollInterval(liteMode: state.liteMode),
+      (_) => pollOnce(),
+    );
   }
 
   /// One status poll. Exposed for tests. Overlapping polls are skipped (a slow
@@ -815,13 +838,16 @@ class VpnController extends StateNotifier<MlzAppState> {
   Future<void> pollOnce() async {
     if (state.connState == VpnConnectionState.connected) {
       state = state.copyWith(
-          connectedSeconds: state.connectedSeconds +
-              telemetryPollInterval(liteMode: state.liteMode).inSeconds);
+        connectedSeconds:
+            state.connectedSeconds +
+            telemetryPollInterval(liteMode: state.liteMode).inSeconds,
+      );
     }
     if (_pollInFlight) return;
     _pollInFlight = true;
     final generation = _connectGeneration;
-    final wasConnecting = state.connState == VpnConnectionState.connecting ||
+    final wasConnecting =
+        state.connState == VpnConnectionState.connecting ||
         state.connState == VpnConnectionState.healing;
     try {
       final snap = await _bridge.getStatus();
@@ -868,7 +894,8 @@ class VpnController extends StateNotifier<MlzAppState> {
         serverError.isNotEmpty) {
       st = VpnConnectionState.error;
     }
-    final keepError = st == VpnConnectionState.error &&
+    final keepError =
+        st == VpnConnectionState.error &&
         (serverError == null || serverError.isEmpty);
 
     final countries = CountryChoice.listFromStatus(snap['countries']);
@@ -881,7 +908,9 @@ class VpnController extends StateNotifier<MlzAppState> {
     var nextUsageDays = state.usageDays;
     if (snapUsage != null) {
       if (snapshotUsageMatchesRange(
-          selectedDays: state.usageDays, snapshotDays: snapUsage.days.length)) {
+        selectedDays: state.usageDays,
+        snapshotDays: snapUsage.days.length,
+      )) {
         nextUsage = snapUsage;
       } else if (state.usage != null) {
         nextUsage = state.usage!.withLiveCounters(snapUsage);
@@ -903,18 +932,23 @@ class VpnController extends StateNotifier<MlzAppState> {
           (stats['real_delay_ms'] as num?)?.toInt() ?? state.realDelayMs,
       uploadBps: (stats['upload_bps'] as num?)?.toInt() ?? 0,
       downloadBps: (stats['download_bps'] as num?)?.toInt() ?? 0,
-      uploadTotalBytes: (stats['upload_total_bytes'] as num?)?.toInt() ??
+      uploadTotalBytes:
+          (stats['upload_total_bytes'] as num?)?.toInt() ??
           state.uploadTotalBytes,
-      downloadTotalBytes: (stats['download_total_bytes'] as num?)?.toInt() ??
+      downloadTotalBytes:
+          (stats['download_total_bytes'] as num?)?.toInt() ??
           state.downloadTotalBytes,
-      lanShare:
-          lanRaw != null ? LanShareModel.fromJson(lanRaw) : state.lanShare,
-      lastIpTest:
-          ipRaw != null ? IpTestResultModel.fromJson(ipRaw) : state.lastIpTest,
+      lanShare: lanRaw != null
+          ? LanShareModel.fromJson(lanRaw)
+          : state.lanShare,
+      lastIpTest: ipRaw != null
+          ? IpTestResultModel.fromJson(ipRaw)
+          : state.lastIpTest,
       errorMessageFA: keepError
           ? state.errorMessageFA
           : (serverError == null || serverError.isEmpty ? null : serverError),
-      fallbackStatusFA: st == VpnConnectionState.connected ||
+      fallbackStatusFA:
+          st == VpnConnectionState.connected ||
               st == VpnConnectionState.connecting
           ? fallbackStatusFromSnapshot(snap)
           : null,
@@ -1046,6 +1080,15 @@ class VpnController extends StateNotifier<MlzAppState> {
     }
   }
 
+  /// Wave 2.6.0: explicit consent for anonymous aggregate health
+  /// reports. The receiver is adapter-ready (no MLZ server yet), so
+  /// even with consent nothing leaves the phone until it exists.
+  Future<void> setHealthReportOptIn(bool enabled) async {
+    state = state.copyWith(healthReportOptIn: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('health_report_opt_in', enabled);
+  }
+
   Future<void> setThemeMode(ThemeMode mode) async {
     state = state.copyWith(themeMode: mode);
     final prefs = await SharedPreferences.getInstance();
@@ -1063,7 +1106,9 @@ class VpnController extends StateNotifier<MlzAppState> {
     // therefore turns lite off too, so the two never contradict.
     final liteOff = !enabled && state.liteMode;
     state = state.copyWith(
-        batterySaver: enabled, liteMode: liteOff ? false : state.liteMode);
+      batterySaver: enabled,
+      liteMode: liteOff ? false : state.liteMode,
+    );
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('battery_saver', enabled);
     if (liteOff) {
@@ -1121,14 +1166,15 @@ class VpnController extends StateNotifier<MlzAppState> {
     final bridge = _bridge;
     if (bridge is! Wave240Bridge) {
       state = state.copyWith(
-          leakCheckErrorFA: 'بررسی نشت در این نسخه در دسترس نیست.');
+        leakCheckErrorFA: 'بررسی نشت در این نسخه در دسترس نیست.',
+      );
       return;
     }
     state = state.copyWith(leakCheckRunning: true, leakCheckErrorFA: null);
     try {
-      final result = await (bridge as Wave240Bridge)
-          .leakCheck()
-          .timeout(const Duration(seconds: 90));
+      final result = await (bridge as Wave240Bridge).leakCheck().timeout(
+        const Duration(seconds: 90),
+      );
       state = state.copyWith(
         leakCheckRunning: false,
         leakCheckResult: result,
@@ -1150,12 +1196,15 @@ class VpnController extends StateNotifier<MlzAppState> {
     final bridge = _bridge;
     if (bridge is! Wave240Bridge) {
       state = state.copyWith(
-          killSwitchSelfTestErrorFA:
-              'خودآزمایی کلید قطع در این نسخه در دسترس نیست.');
+        killSwitchSelfTestErrorFA:
+            'خودآزمایی کلید قطع در این نسخه در دسترس نیست.',
+      );
       return;
     }
     state = state.copyWith(
-        killSwitchSelfTestRunning: true, killSwitchSelfTestErrorFA: null);
+      killSwitchSelfTestRunning: true,
+      killSwitchSelfTestErrorFA: null,
+    );
     try {
       final result = await (bridge as Wave240Bridge)
           .killSwitchSelfTest()
@@ -1196,7 +1245,9 @@ class VpnController extends StateNotifier<MlzAppState> {
       remote = null;
     }
     await prefs.setInt(
-        'last_announcement_check_ms', DateTime.now().millisecondsSinceEpoch);
+      'last_announcement_check_ms',
+      DateTime.now().millisecondsSinceEpoch,
+    );
     if (remote != null && remote.isNotEmpty) {
       state = state.copyWith(
         announcements: remote,
@@ -1270,16 +1321,21 @@ class VpnController extends StateNotifier<MlzAppState> {
       }
     }
     final theme = ThemeMode.values.firstWhere((t) => t.name == backup.theme);
-    final tunnel = TunnelModeOption.values
-        .firstWhere((t) => t.wireValue == backup.tunnelMode);
-    final engine = EngineModeOption.values
-        .firstWhere((m) => m.wireValue == backup.engineMode);
+    final tunnel = TunnelModeOption.values.firstWhere(
+      (t) => t.wireValue == backup.tunnelMode,
+    );
+    final engine = EngineModeOption.values.firstWhere(
+      (m) => m.wireValue == backup.engineMode,
+    );
     CountryChoice country = CountryChoice.auto;
     if (backup.countryCode != CountryChoice.autoCode) {
       country = state.countries.firstWhere(
         (c) => c.code == backup.countryCode,
         orElse: () => CountryChoice(
-            code: backup.countryCode, nameFA: backup.countryCode, flag: ''),
+          code: backup.countryCode,
+          nameFA: backup.countryCode,
+          flag: '',
+        ),
       );
     }
     state = state.copyWith(
@@ -1300,19 +1356,27 @@ class VpnController extends StateNotifier<MlzAppState> {
     await prefs.setString('app_language', backup.language);
     await prefs.setInt('tunnel_mode', tunnel.index);
     await prefs.setBool(
-        'battery_saver', backup.liteMode ? true : backup.batterySaver);
+      'battery_saver',
+      backup.liteMode ? true : backup.batterySaver,
+    );
     await prefs.setBool('kill_switch', backup.killSwitch);
     await prefs.setBool('auto_connect_boot', backup.autoConnectOnBoot);
     await prefs.setBool('auto_reconnect_network', backup.autoReconnect);
     await prefs.setBool('lite_mode', backup.liteMode);
     await prefs.setString(
-        'split_tunnel_json', jsonEncode(backup.splitTunnel.toJson()));
+      'split_tunnel_json',
+      jsonEncode(backup.splitTunnel.toJson()),
+    );
     final bridge = _bridge;
     if (bridge is AutoConnectBridge) {
-      unawaited((bridge as AutoConnectBridge)
-          .setAutoConnectOnBoot(backup.autoConnectOnBoot));
       unawaited(
-          (bridge as AutoConnectBridge).setAutoReconnect(backup.autoReconnect));
+        (bridge as AutoConnectBridge).setAutoConnectOnBoot(
+          backup.autoConnectOnBoot,
+        ),
+      );
+      unawaited(
+        (bridge as AutoConnectBridge).setAutoReconnect(backup.autoReconnect),
+      );
     }
     if (bridge is UserFeaturesBridge) {
       try {
@@ -1399,8 +1463,7 @@ class VpnController extends StateNotifier<MlzAppState> {
     if (state.connState == VpnConnectionState.connecting) {
       state = state.copyWith(
         connState: VpnConnectionState.error,
-        errorMessageFA:
-            'اتصال در زمان مورد انتظار برقرار نشد؛ چند لحظه بعد دوباره تلاش کنید.',
+        errorMessageFA: 'اتصال در زمان مورد انتظار برقرار نشد؛ چند لحظه بعد دوباره تلاش کنید.',
       );
       _publishWidget(VpnConnectionState.error);
     }
@@ -1418,13 +1481,11 @@ class VpnController extends StateNotifier<MlzAppState> {
 
   Future<void> runDiagnostics() async {
     if (state.diagnosticsRunning || state.diagnosticsHealing) return;
-    state = state.copyWith(
-      diagnosticsRunning: true,
-      diagnosticsHealing: false,
-    );
+    state = state.copyWith(diagnosticsRunning: true, diagnosticsHealing: false);
     try {
-      final report =
-          await _bridge.runDiagnostics().timeout(const Duration(seconds: 100));
+      final report = await _bridge.runDiagnostics().timeout(
+        const Duration(seconds: 100),
+      );
       state = state.copyWith(
         diagnosticsRunning: false,
         diagnosticsReport: report,
@@ -1484,8 +1545,7 @@ class VpnController extends StateNotifier<MlzAppState> {
     if (state.speedTestRunning) return;
     if (state.connState != VpnConnectionState.connected) {
       state = state.copyWith(
-        speedTestErrorFA:
-            'تست سرعت از مسیر تونل انجام می‌شود؛ اول وصل شوید، بعد تست را اجرا کنید.',
+        speedTestErrorFA: 'تست سرعت از مسیر تونل انجام می‌شود؛ اول وصل شوید، بعد تست را اجرا کنید.',
       );
       return;
     }
@@ -1498,17 +1558,17 @@ class VpnController extends StateNotifier<MlzAppState> {
     }
     state = state.copyWith(speedTestRunning: true, speedTestErrorFA: null);
     try {
-      final result = await (bridge as SpeedTestBridge)
-          .runSpeedTest()
-          .timeout(const Duration(seconds: 100));
+      final result = await (bridge as SpeedTestBridge).runSpeedTest().timeout(
+        const Duration(seconds: 100),
+      );
       state = state.copyWith(
         speedTestRunning: false,
         speedTestResult: result,
         speedTestErrorFA: result.ok
             ? null
             : (result.errorFA.isNotEmpty
-                ? result.errorFA
-                : 'تست سرعت کامل نشد؛ دوباره تلاش کنید.'),
+                  ? result.errorFA
+                  : 'تست سرعت کامل نشد؛ دوباره تلاش کنید.'),
       );
     } catch (e) {
       state = state.copyWith(
@@ -1520,13 +1580,17 @@ class VpnController extends StateNotifier<MlzAppState> {
     }
   }
 
-  Future<void> toggleLanSharing(
-      {required bool enabled, required bool usePin}) async {
+  Future<void> toggleLanSharing({
+    required bool enabled,
+    required bool usePin,
+  }) async {
     if (state.lanBusy) return;
     state = state.copyWith(lanBusy: true, errorMessageFA: null);
     try {
-      final info =
-          await _bridge.toggleLanShare(enabled: enabled, usePin: usePin);
+      final info = await _bridge.toggleLanShare(
+        enabled: enabled,
+        usePin: usePin,
+      );
       state = state.copyWith(lanBusy: false, lanShare: info);
     } catch (e) {
       state = state.copyWith(
@@ -1543,10 +1607,7 @@ class VpnController extends StateNotifier<MlzAppState> {
         : state.copyWith(updateChecking: true, errorMessageFA: null);
     try {
       final info = await _bridge.checkUpdate();
-      state = state.copyWith(
-        updateChecking: false,
-        availableUpdate: info,
-      );
+      state = state.copyWith(updateChecking: false, availableUpdate: info);
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setInt(
@@ -1626,7 +1687,9 @@ class VpnController extends StateNotifier<MlzAppState> {
   Future<void> _persistSplitTunnel() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-        'split_tunnel_json', jsonEncode(state.splitTunnel.toJson()));
+      'split_tunnel_json',
+      jsonEncode(state.splitTunnel.toJson()),
+    );
     final bridge = _bridge;
     if (bridge is UserFeaturesBridge) {
       try {
@@ -1644,8 +1707,10 @@ class VpnController extends StateNotifier<MlzAppState> {
 
   /// Returns a Persian error or null. Validation mirrors the engine.
   Future<String?> addSplitApp(String app) async {
-    final (next, error) =
-        state.splitTunnel.addApp(app, android: Platform.isAndroid);
+    final (next, error) = state.splitTunnel.addApp(
+      app,
+      android: Platform.isAndroid,
+    );
     if (error != null) return error;
     state = state.copyWith(splitTunnel: next);
     await _persistSplitTunnel();
@@ -1691,15 +1756,15 @@ class VpnController extends StateNotifier<MlzAppState> {
     final bridge = _bridge;
     if (bridge is! UserFeaturesBridge) {
       state = state.copyWith(
-        usageRangeErrorFA:
-            'آمار مصرف در این نسخه در دسترس نیست؛ همان بازهٔ قبلی نمایش داده می‌شود.',
+        usageRangeErrorFA: 'آمار مصرف در این نسخه در دسترس نیست؛ همان بازهٔ قبلی نمایش داده می‌شود.',
       );
       return;
     }
     state = state.copyWith(usageRangeLoading: true, usageRangeErrorFA: null);
     try {
-      final usage =
-          await (bridge as UserFeaturesBridge).usageSummary(days: wanted);
+      final usage = await (bridge as UserFeaturesBridge).usageSummary(
+        days: wanted,
+      );
       if (usage == null || usage.days.length != wanted) {
         state = state.copyWith(
           usageRangeLoading: false,
@@ -1732,13 +1797,18 @@ class VpnController extends StateNotifier<MlzAppState> {
     if (bridge is! UserFeaturesBridge || state.personalBusy) return false;
     state = state.copyWith(personalBusy: true, errorMessageFA: null);
     try {
-      final servers = await (bridge as UserFeaturesBridge)
-          .addPersonalServer(name: name, kind: kind, secret: secret);
+      final servers = await (bridge as UserFeaturesBridge).addPersonalServer(
+        name: name,
+        kind: kind,
+        secret: secret,
+      );
       state = state.copyWith(personalBusy: false, personalServers: servers);
       return true;
     } catch (e) {
-      state =
-          state.copyWith(personalBusy: false, errorMessageFA: _cleanError(e));
+      state = state.copyWith(
+        personalBusy: false,
+        errorMessageFA: _cleanError(e),
+      );
       return false;
     }
   }
@@ -1753,13 +1823,19 @@ class VpnController extends StateNotifier<MlzAppState> {
     if (bridge is! UserFeaturesBridge || state.personalBusy) return false;
     state = state.copyWith(personalBusy: true, errorMessageFA: null);
     try {
-      final servers = await (bridge as UserFeaturesBridge)
-          .updatePersonalServer(id: id, name: name, kind: kind, secret: secret);
+      final servers = await (bridge as UserFeaturesBridge).updatePersonalServer(
+        id: id,
+        name: name,
+        kind: kind,
+        secret: secret,
+      );
       state = state.copyWith(personalBusy: false, personalServers: servers);
       return true;
     } catch (e) {
-      state =
-          state.copyWith(personalBusy: false, errorMessageFA: _cleanError(e));
+      state = state.copyWith(
+        personalBusy: false,
+        errorMessageFA: _cleanError(e),
+      );
       return false;
     }
   }
@@ -1769,12 +1845,15 @@ class VpnController extends StateNotifier<MlzAppState> {
     if (bridge is! UserFeaturesBridge || state.personalBusy) return;
     state = state.copyWith(personalBusy: true, errorMessageFA: null);
     try {
-      final servers =
-          await (bridge as UserFeaturesBridge).deletePersonalServer(id);
+      final servers = await (bridge as UserFeaturesBridge).deletePersonalServer(
+        id,
+      );
       state = state.copyWith(personalBusy: false, personalServers: servers);
     } catch (e) {
-      state =
-          state.copyWith(personalBusy: false, errorMessageFA: _cleanError(e));
+      state = state.copyWith(
+        personalBusy: false,
+        errorMessageFA: _cleanError(e),
+      );
     }
   }
 
@@ -1783,12 +1862,14 @@ class VpnController extends StateNotifier<MlzAppState> {
     if (bridge is! UserFeaturesBridge || state.personalBusy) return;
     state = state.copyWith(personalBusy: true, errorMessageFA: null);
     try {
-      final results =
-          await (bridge as UserFeaturesBridge).testPersonalServers();
+      final results = await (bridge as UserFeaturesBridge)
+          .testPersonalServers();
       state = state.copyWith(personalBusy: false, personalTestResults: results);
     } catch (e) {
-      state =
-          state.copyWith(personalBusy: false, errorMessageFA: _cleanError(e));
+      state = state.copyWith(
+        personalBusy: false,
+        errorMessageFA: _cleanError(e),
+      );
     }
   }
 

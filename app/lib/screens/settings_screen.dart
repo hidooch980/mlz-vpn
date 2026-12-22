@@ -69,11 +69,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   subtitle: 'تم برنامه و روش برقراری تونل',
                 ),
                 const SizedBox(height: 16),
-                Text(state.strings.theme,
-                    style: TextStyle(
-                        color: c.textMuted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700)),
+                Text(
+                  state.strings.theme,
+                  style: TextStyle(
+                    color: c.textMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 _segmented<ThemeMode>(
                   c: c,
@@ -86,11 +89,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   onSelect: ctrl.setThemeMode,
                 ),
                 const SizedBox(height: 18),
-                Text(state.strings.languageLabel,
-                    style: TextStyle(
-                        color: c.textMuted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700)),
+                Text(
+                  state.strings.languageLabel,
+                  style: TextStyle(
+                    color: c.textMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 _segmented<AppLanguage>(
                   c: c,
@@ -101,24 +107,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     (
                       AppLanguage.bal,
                       'بلوچی (پیش‌نویس)',
-                      Icons.language_rounded
+                      Icons.language_rounded,
                     ),
                   ],
                   onSelect: ctrl.setLanguage,
                 ),
                 if (state.language.isDraft) ...[
                   const SizedBox(height: 6),
-                  Text(state.strings.balochiDraftNote,
-                      style: TextStyle(
-                          color: c.warning, fontSize: 11.5, height: 1.6)),
+                  Text(
+                    state.strings.balochiDraftNote,
+                    style: TextStyle(
+                      color: c.warning,
+                      fontSize: 11.5,
+                      height: 1.6,
+                    ),
+                  ),
                 ],
                 if (isDesktopPlatform(currentDesktopPlatform())) ...[
                   const SizedBox(height: 18),
-                  Text(desktopConnectionMethodTitleFA(currentDesktopPlatform()),
-                      style: TextStyle(
-                          color: c.textMuted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700)),
+                  Text(
+                    desktopConnectionMethodTitleFA(currentDesktopPlatform()),
+                    style: TextStyle(
+                      color: c.textMuted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   _segmented<TunnelModeOption>(
                     c: c,
@@ -127,12 +141,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       (
                         TunnelModeOption.tun,
                         tunElevationHintFA(currentDesktopPlatform()),
-                        Icons.shield_rounded
+                        Icons.shield_rounded,
                       ),
                       (
                         TunnelModeOption.proxy,
                         'Proxy (بدون ادمین)',
-                        Icons.alt_route_rounded
+                        Icons.alt_route_rounded,
                       ),
                     ],
                     onSelect: ctrl.setTunnelMode,
@@ -144,8 +158,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       icon: Icons.block_rounded,
                       iconColor: c.error,
                       title: 'قطع‌کن اضطراری (Kill Switch)',
-                      subtitle:
-                          'اگر تونل ناگهان قطع شود، اینترنت تا اتصال دوباره مسدود می‌ماند تا IP واقعی نشت نکند',
+                      subtitle: 'اگر تونل ناگهان قطع شود، اینترنت تا اتصال دوباره مسدود می‌ماند تا IP واقعی نشت نکند',
                       value: state.killSwitch,
                       onChanged: ctrl.setKillSwitch,
                     ),
@@ -194,32 +207,47 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   icon: Icons.visibility_off_rounded,
                   iconColor: c.auroraViolet,
                   title: 'حالت ناشناس کامل (بدون لاگ)',
-                  subtitle:
-                      'یادگیری بهترین پروتکل، تاریخچهٔ اتصال و آمار مصرف ثبت نمی‌شوند و داده‌های قبلی پاک می‌شوند؛ اتصال ممکن است کمی کندتر بهترین مسیر را پیدا کند',
+                  subtitle: 'یادگیری بهترین پروتکل، تاریخچهٔ اتصال و آمار مصرف ثبت نمی‌شوند و داده‌های قبلی پاک می‌شوند؛ اتصال ممکن است کمی کندتر بهترین مسیر را پیدا کند',
                   value: state.anonymousMode,
                   onChanged: state.anonymousBusy ? null : ctrl.setAnonymousMode,
                 ),
                 if (state.anonymousBusy)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text('در حال اعمال حالت ناشناس در هسته...',
-                        style: TextStyle(color: c.textMuted, fontSize: 11.5)),
+                    child: Text(
+                      'در حال اعمال حالت ناشناس در هسته...',
+                      style: TextStyle(color: c.textMuted, fontSize: 11.5),
+                    ),
                   ),
                 if (state.anonymousErrorFA != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(state.anonymousErrorFA!,
-                        style: TextStyle(
-                            color: c.error, fontSize: 11.5, height: 1.7)),
+                    child: Text(
+                      state.anonymousErrorFA!,
+                      style: TextStyle(
+                        color: c.error,
+                        fontSize: 11.5,
+                        height: 1.7,
+                      ),
+                    ),
                   ),
+                Divider(height: 1, color: c.borderHairline),
+                _switchRow(
+                  c,
+                  icon: Icons.monitor_heart_rounded,
+                  iconColor: c.auroraTeal,
+                  title: 'گزارش ناشناس سلامت سرورها',
+                  subtitle: 'فقط با اجازه شما: شمارش تجمیعی موفقیت پروتکل و اپراتور، بدون آی‌پی و شناسه و کانفیگ. پیش‌فرض خاموش است و گیرنده هنوز راه‌اندازی نشده، پس فعلاً چیزی از گوشی بیرون نمی‌رود',
+                  value: state.healthReportOptIn,
+                  onChanged: ctrl.setHealthReportOptIn,
+                ),
                 Divider(height: 1, color: c.borderHairline),
                 _switchRow(
                   c,
                   icon: Icons.speed_rounded,
                   iconColor: c.auroraTeal,
                   title: 'نسخه سبک (گوشی‌های ضعیف)',
-                  subtitle:
-                      'انیمیشن و جلوه‌های تصویری کمتر و بررسی پس‌زمینهٔ کمتر؛ صرفه‌جویی باتری را هم روشن می‌کند (پیش‌فرض خاموش)',
+                  subtitle: 'انیمیشن و جلوه‌های تصویری کمتر و بررسی پس‌زمینهٔ کمتر؛ صرفه‌جویی باتری را هم روشن می‌کند (پیش‌فرض خاموش)',
                   value: state.liteMode,
                   onChanged: ctrl.setLiteMode,
                 ),
@@ -229,8 +257,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   icon: Icons.power_settings_new_rounded,
                   iconColor: c.connectedGlow,
                   title: 'اتصال خودکار هنگام روشن‌شدن',
-                  subtitle:
-                      'پس از روشن‌شدن دستگاه یا ورود به ویندوز، خودش وصل می‌شود (پیش‌فرض خاموش)',
+                  subtitle: 'پس از روشن‌شدن دستگاه یا ورود به ویندوز، خودش وصل می‌شود (پیش‌فرض خاموش)',
                   value: state.autoConnectOnBoot,
                   onChanged: ctrl.setAutoConnectOnBoot,
                 ),
@@ -240,8 +267,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   icon: Icons.wifi_find_rounded,
                   iconColor: c.brandPrimary,
                   title: 'وصل مجدد پس از تغییر شبکه',
-                  subtitle:
-                      'اگر شبکه عوض شود (وای‌فای/داده) و تونل قطع شده باشد، خودش دوباره وصل می‌شود',
+                  subtitle: 'اگر شبکه عوض شود (وای‌فای/داده) و تونل قطع شده باشد، خودش دوباره وصل می‌شود',
                   value: state.autoReconnect,
                   onChanged: ctrl.setAutoReconnect,
                 ),
@@ -326,9 +352,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 Text(
                                   row.healthDetailFA(),
                                   style: TextStyle(
-                                      color: c.textMuted,
-                                      fontSize: 11.5,
-                                      height: 1.6),
+                                    color: c.textMuted,
+                                    fontSize: 11.5,
+                                    height: 1.6,
+                                  ),
                                 ),
                               ],
                             ),
@@ -382,7 +409,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   subtitle: 'وصل‌شدن، انتخاب کشور، قطعی اینترنت و عیب‌یابی',
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                        builder: (_) => const TutorialScreen()),
+                      builder: (_) => const TutorialScreen(),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -459,8 +487,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 260),
                   curve: Curves.easeOutCubic,
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 6,
+                  ),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(MlzRadii.chip),
                     gradient: selected
@@ -487,9 +517,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(item.$3,
-                          size: 15,
-                          color: selected ? Colors.white : c.textMuted),
+                      Icon(
+                        item.$3,
+                        size: 15,
+                        color: selected ? Colors.white : c.textMuted,
+                      ),
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
@@ -499,8 +531,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           style: TextStyle(
                             color: selected ? Colors.white : c.textMuted,
                             fontSize: 12,
-                            fontWeight:
-                                selected ? FontWeight.w900 : FontWeight.w700,
+                            fontWeight: selected
+                                ? FontWeight.w900
+                                : FontWeight.w700,
                           ),
                         ),
                       ),
@@ -548,7 +581,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 Text(
                   subtitle,
                   style: TextStyle(
-                      color: c.textMuted, fontSize: 11.5, height: 1.6),
+                    color: c.textMuted,
+                    fontSize: 11.5,
+                    height: 1.6,
+                  ),
                 ),
               ],
             ),
@@ -649,8 +685,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   color: c.glassCard,
                   border: Border.all(color: c.borderHairline),
                 ),
-                child: Icon(Icons.chevron_left_rounded,
-                    size: 18, color: c.textMuted),
+                child: Icon(
+                  Icons.chevron_left_rounded,
+                  size: 18,
+                  color: c.textMuted,
+                ),
               ),
             ],
           ),
