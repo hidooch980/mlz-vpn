@@ -41,6 +41,15 @@ env:
   TOR_EXPERT_BUNDLE_WINDOWS_SHA256: 'b70cabe2b93b5b1fd144466e42afaabe7a1a470228912657b3b5776e9cb7a9f1'
   TOR_EXE_SHA256: 'a6fddb8087ece9e931b565a7289ed9e4da593c4d76db2ce16406884e83dd82b9'
   LYREBIRD_EXE_SHA256: 'a4db7e0d98079297231b804dee9f530face815bc1127b19636a158eef77a417c'
+  # Wave 2.6.0 Android emergency sidecars. Tor + lyrebird come from the
+  # pinned Tor expert bundles (hashes from the signed sha256sums).
+  # Psiphon publishes only a gomobile AAR for Android (a library, not
+  # an executable), so the official ConsoleClient is built from the
+  # pinned psiphon-tunnel-core source commit for each ABI instead.
+  PSIPHON_SOURCE_COMMIT: '515c9365b86dda204e0759e870f2ba6690e043f4'
+  TOR_BUNDLE_ANDROID_ARM64_SHA256: '9d052898c39e8aeaa2035df4db205ef7f6afadfd26e606ca42107d1f1f08f5a5'
+  TOR_BUNDLE_ANDROID_ARM_SHA256: '07146c3c874e609591832465979d2347e4b9b80542ef720af99241e5acd74783'
+  TOR_BUNDLE_ANDROID_AMD64_SHA256: '4a0725397295facb1dca506a89b6c6583a2246300134764850ffd9c1e06e31c1'
   # dnstt (DNS tunnel last resort, Windows). Upstream publishes no binaries, so the
   # pinned source module zip from proxy.golang.org is SHA-256 checked and built here.
   DNSTT_VERSION: 'v1.20260501.0'
@@ -348,13 +357,53 @@ jobs:
           go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
           "$(go env GOPATH)/bin/gomobile" init
 
+
+      # Wave 2.6.0: bundle real Psiphon + Tor + lyrebird executables in
+      # the APK as jniLibs (libmlz_*.so, the only place Android will
+      # exec from) and pin their per-ABI SHA-256 into the engine.
+      - name: Bundle Android emergency sidecars (Psiphon, Tor, lyrebird)
+        shell: bash
+        run: |
+          set -euo pipefail
+          jni=app/android/app/src/main/jniLibs
+          declare -A abi_dir=( [arm64]=arm64-v8a [arm]=armeabi-v7a [amd64]=x86_64 )
+          declare -A tor_arch=( [arm64]=aarch64 [arm]=armv7 [amd64]=x86_64 )
+          declare -A tor_hash=( [arm64]="$TOR_BUNDLE_ANDROID_ARM64_SHA256" [arm]="$TOR_BUNDLE_ANDROID_ARM_SHA256" [amd64]="$TOR_BUNDLE_ANDROID_AMD64_SHA256" )
+          for arch in arm64 arm amd64; do
+            mkdir -p "$jni/${abi_dir[$arch]}" "$RUNNER_TEMP/tor-$arch"
+            url="https://archive.torproject.org/tor-package-archive/torbrowser/$TOR_EXPERT_BUNDLE_VERSION/tor-expert-bundle-android-${tor_arch[$arch]}-$TOR_EXPERT_BUNDLE_VERSION.tar.gz"
+            curl -fsSL "$url" -o "$RUNNER_TEMP/tor-$arch.tar.gz"
+            echo "${tor_hash[$arch]}  $RUNNER_TEMP/tor-$arch.tar.gz" | sha256sum -c -
+            tar -xzf "$RUNNER_TEMP/tor-$arch.tar.gz" -C "$RUNNER_TEMP/tor-$arch"
+            cp "$RUNNER_TEMP/tor-$arch/tor/libTor.so" "$jni/${abi_dir[$arch]}/libmlz_tor.so"
+            cp "$RUNNER_TEMP/tor-$arch/tor/pluggable_transports/lyrebird" "$jni/${abi_dir[$arch]}/libmlz_lyrebird.so"
+          done
+          git clone -q https://github.com/Psiphon-Labs/psiphon-tunnel-core.git "$RUNNER_TEMP/psiphon-src"
+          git -C "$RUNNER_TEMP/psiphon-src" checkout -q "$PSIPHON_SOURCE_COMMIT"
+          for arch in arm64 arm amd64; do
+            (cd "$RUNNER_TEMP/psiphon-src/ConsoleClient" && GOOS=android GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags=-checklinkname=0 -o "$GITHUB_WORKSPACE/$jni/${abi_dir[$arch]}/libmlz_psiphon.so" .)
+          done
+          pkg=github.com/mlz-vpn/mlz-vpn/engine/pkg/cores
+          flags=""
+          for arch in arm64 arm amd64; do
+            cap=$(echo "$arch" | sed 's/arm64/Arm64/;s/^arm$/Arm/;s/amd64/Amd64/')
+            for name in psiphon tor lyrebird; do
+              capname=$(echo "$name" | sed 's/psiphon/Psiphon/;s/tor/Tor/;s/lyrebird/Lyrebird/')
+              hash=$(sha256sum "$jni/${abi_dir[$arch]}/libmlz_$name.so" | cut -d' ' -f1)
+              flags="$flags -X $pkg.pinned${capname}SHA256${cap}=$hash"
+              echo "$arch $name $hash"
+            done
+          done
+          echo "MLZ_ANDROID_PIN_FLAGS=$flags" >> "$GITHUB_ENV"
+          ls -la "$jni"/*/
+
       - name: Build Android mlz-core AAR
         working-directory: engine
         run: |
           mkdir -p ../app/android/app/libs
           "$(go env GOPATH)/bin/gomobile" bind '-target=android/arm64,android/arm,android/amd64' -androidapi 24 \
             -tags 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0' \
-            '-ldflags=-checklinkname=0' \
+            '-ldflags=-checklinkname=0 $MLZ_ANDROID_PIN_FLAGS' \
             -o ../app/android/app/libs/mlz-core.aar ./mobile
           test -s ../app/android/app/libs/mlz-core.aar
 
