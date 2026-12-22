@@ -4,7 +4,6 @@ package mobile
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
 	"os"
@@ -37,43 +36,21 @@ type androidRunner struct {
 	plat   *androidPlatform
 }
 
-// networkSnapshot is produced by Kotlin from ConnectivityManager and
-// NetworkInterface. Go cannot enumerate Android interfaces through netlink:
-// SELinux denies route dumps to untrusted apps, which used to abort startup.
-type networkSnapshot struct {
-	Default      string                     `json:"default"`
-	DefaultIndex int32                      `json:"default_index"`
-	Interfaces   []networkInterfaceSnapshot `json:"interfaces"`
-}
-
-type networkInterfaceSnapshot struct {
-	Name       string   `json:"name"`
-	Index      int32    `json:"index"`
-	MTU        int32    `json:"mtu"`
-	Flags      int32    `json:"flags"`
-	Addresses  []string `json:"addresses"`
-	DNSServers []string `json:"dns"`
-	Type       int32    `json:"type"`
-	Metered    bool     `json:"metered"`
-}
-
 func newAndroidRunner(cacheDir string, tunFD int32, protector SocketProtector, networkJSON string) orchestrator.CoreRunner {
 	return &androidRunner{cacheDir: cacheDir, tunFD: tunFD, protector: protector, networkJSON: networkJSON}
-}
-
-func parseNetworkSnapshot(raw string) networkSnapshot {
-	var snapshot networkSnapshot
-	if raw != "" {
-		_ = json.Unmarshal([]byte(raw), &snapshot)
-	}
-	return snapshot
 }
 
 func (a *androidRunner) ensureServer() error {
 	if a.server != nil {
 		return nil
 	}
-	a.plat = &androidPlatform{tunFD: a.tunFD, protector: a.protector, snapshot: parseNetworkSnapshot(a.networkJSON)}
+	// Wave 2.5.0: never hand libbox an empty network snapshot; fail
+	// closed with a precise Persian reason before the TUN is consumed.
+	snapshot, err := validateNetworkSnapshot(a.networkJSON)
+	if err != nil {
+		return err
+	}
+	a.plat = &androidPlatform{tunFD: a.tunFD, protector: a.protector, snapshot: snapshot}
 	cache := filepath.Join(a.cacheDir, "libbox")
 	_ = os.MkdirAll(cache, 0o700)
 	androidSetupOnce.Do(func() {
@@ -103,11 +80,16 @@ func (a *androidRunner) ensureServer() error {
 func (a *androidRunner) updateNetworkJSON(raw string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	snapshot, err := validateNetworkSnapshot(raw)
+	if err != nil {
+		// A transient empty enumeration must not wipe the working
+		// snapshot of a live tunnel.
+		return
+	}
 	a.networkJSON = raw
 	if a.plat == nil {
 		return
 	}
-	snapshot := parseNetworkSnapshot(raw)
 	a.plat.mu.Lock()
 	a.plat.snapshot = snapshot
 	a.plat.mu.Unlock()

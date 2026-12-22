@@ -607,6 +607,12 @@ class VpnController extends StateNotifier<MlzAppState> {
     // refreshes on open so no engine process starts just to show home.
     if (Platform.isAndroid) {
       unawaited(refreshUserFeatures());
+      // Wave 2.5.0: reconcile with the real engine state at startup.
+      // The VPN service may already be connecting/connected (tile,
+      // widget, boot) or may hold a persisted failure from a killed
+      // process; without this the reopened app showed a false idle
+      // "disconnected" with no error and no polling.
+      unawaited(syncStatusFromEngine());
     }
     unawaited(_checkUpdateOnStartup());
   }
@@ -693,6 +699,21 @@ class VpnController extends StateNotifier<MlzAppState> {
       progressTimer.cancel();
       if (generation != _connectGeneration) return;
       if (e is EngineApiException && e.isAborted) return;
+      // Wave 2.5.0: a connect-call timeout (e.g. the permission dialog
+      // outlived the bridge timeout) or a second-connect rejection does
+      // not mean the attempt failed — the service may still be
+      // connecting. Reconcile by polling the real status instead of
+      // flashing a false error over a live attempt.
+      if (e is EngineApiException &&
+          (e.code == EngineApiException.codeTimeout ||
+              e.code == 'connect_in_progress')) {
+        state = state.copyWith(connState: VpnConnectionState.connecting);
+        await syncStatusFromEngine();
+        if (state.connState == VpnConnectionState.connecting) {
+          _startTelemetryPoll();
+        }
+        return;
+      }
       _ipAutoTested = false;
       state = state.copyWith(
         connState: VpnConnectionState.error,
@@ -705,6 +726,30 @@ class VpnController extends StateNotifier<MlzAppState> {
       // ready when the user opens the diagnostics screen, without hiding the
       // original connection error.
       unawaited(_diagnoseAfterFailure());
+    }
+  }
+
+  /// Wave 2.5.0 status reconciliation: read the engine's real snapshot
+  /// (startup, app resume, or after a connect-call timeout) and adopt
+  /// it. A connecting/connected/healing engine starts the telemetry
+  /// poll; a disconnected snapshot carrying a persisted Persian error
+  /// becomes the visible error state instead of a silent idle screen.
+  /// Failures to reach the engine keep the current state (the poll's
+  /// own failure counter reports a dead engine during a session).
+  Future<void> syncStatusFromEngine() async {
+    final generation = _connectGeneration;
+    try {
+      final snap = await _bridge.getStatus();
+      if (generation != _connectGeneration) return;
+      _applySnapshot(snap, connecting: true);
+      final st = state.connState;
+      if (st == VpnConnectionState.connecting ||
+          st == VpnConnectionState.connected ||
+          st == VpnConnectionState.healing) {
+        _startTelemetryPoll();
+      }
+    } catch (_) {
+      // Engine not reachable yet (fresh start): stay as-is.
     }
   }
 

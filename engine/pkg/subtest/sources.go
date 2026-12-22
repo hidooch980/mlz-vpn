@@ -10,11 +10,26 @@ import (
 	"strings"
 )
 
+// Source tiers (wave 2.5.0, from the 2026-12-22 source research):
+//   - TierPrimary: curated/verified upstream lists (Iran-tested or real
+//     multi-round HTTP verified); listed first so the candidate cap keeps
+//     them, still re-tested end to end by our own pipeline.
+//   - TierStrict: useful aggregators with known noise (Iran exits, .ir
+//     SNI, malformed URIs); only usable behind the full Prepare filter.
+//   - TierRaw: raw reserves for our own test pipeline only. Nothing from
+//     any tier is ever published without passing our end-to-end test.
+const (
+	TierPrimary = "primary"
+	TierStrict  = "strict"
+	TierRaw     = "raw"
+)
+
 // Source is one raw subscription file published in a public GitHub repo.
 type Source struct {
 	Repo    string `json:"repo"`
 	URL     string `json:"url"`
 	License string `json:"license"`
+	Tier    string `json:"tier,omitempty"`
 }
 
 // DefaultSources are actively maintained public collectors (most aimed at
@@ -25,54 +40,75 @@ type Source struct {
 // public posts the collector scraped, so we only redistribute ones we tested,
 // with their channel names stripped).
 var DefaultSources = []Source{
+	// Wave 2.5.0 primary sources (research 2026-12-22): CNT-Cafe claims
+	// testing from real Iranian IPs (small project, no licence: primary
+	// with monitoring, never the only source); 0xRadikal verified is the
+	// strongest quality pipeline (3 real HTTP rounds, sing-box/mihomo
+	// validation) plus its top100; Au1rxx below is hourly sing-box tested.
+	{"CNT-Cafe/Public-Configs", "https://raw.githubusercontent.com/CNT-Cafe/Public-Configs/main/%E2%9C%A7%20Public%20Configs", "none", TierPrimary},
+	{"0xRadikal/Free-v2ray-Configs", "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs_base64.txt", "MIT", TierPrimary},
+	{"0xRadikal/Free-v2ray-Configs", "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt", "MIT", TierPrimary},
+	// Wave 2.5.0 strict sources: PSG aggregates Telegram channels (has
+	// Iran-exit and inconsistent stats) and morpheusadam's iran bundle
+	// shows .ir SNI / mismatched Reality URIs. Both are only usable
+	// behind Prepare's hard filter (.ir host+SNI, insecure, no-TLS, weak
+	// crypto, private hosts) plus our own end-to-end test and geo check.
+	{"itsyebekhe/PSG", "https://raw.githubusercontent.com/itsyebekhe/PSG/main/subscriptions/xray/mix", "MIT", TierStrict},
+	{"morpheusadam/v2ray-config", "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/iran.txt", "MIT", TierStrict},
+	{"morpheusadam/v2ray-config", "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/best.txt", "MIT", TierStrict},
+	// Wave 2.5.0 raw reserves: feed our test pipeline only, never direct
+	// publication. barry-far and MatinGhanbari entries are further down.
+	{"Alirewa/V2ray-Configs", "https://raw.githubusercontent.com/Alirewa/V2ray-Configs/main/sub1.txt", "MIT", TierRaw},
+	{"Alirewa/V2ray-Configs", "https://raw.githubusercontent.com/Alirewa/V2ray-Configs/main/sub2.txt", "MIT", TierRaw},
+	{"Alirewa/V2ray-Configs", "https://raw.githubusercontent.com/Alirewa/V2ray-Configs/main/sub3.txt", "MIT", TierRaw},
+	{"MatinGhanbari/v2ray-configs", "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/all_sub.txt", "MIT", TierRaw},
 	// Per-country files come first: Prepare caps the pool in source order
 	// within each transport family, so these TR/AE/EU servers are never the
 	// ones evicted by -max-candidates.
-	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/tested/test.txt", "none"},
-	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Turkey.txt", "none"},
-	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/UAE.txt", "none"},
-	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Germany.txt", "none"},
-	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Netherlands.txt", "none"},
-	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Finland.txt", "none"},
-	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Poland.txt", "none"},
-	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Sweden.txt", "none"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/T%C3%BCrkiye.txt", "none"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/United_Arab_Emirates.txt", "none"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Germany.txt", "none"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/The_Netherlands.txt", "none"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/France.txt", "none"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/United_Kingdom.txt", "none"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Finland.txt", "none"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Sweden.txt", "none"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Poland.txt", "none"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Italy.txt", "none"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Spain.txt", "none"},
-	// Au1rxx publishes sing-box-verified nodes but its last commit was
-	// 2026-10-30; kept because many nodes still pass, harmless if it dies.
-	{"Au1rxx/free-vpn-subscriptions", "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/by-country/v2ray-base64-TR.txt", "MIT"},
-	{"Au1rxx/free-vpn-subscriptions", "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/by-country/v2ray-base64-AE.txt", "MIT"},
-	{"Au1rxx/free-vpn-subscriptions", "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/v2ray-base64.txt", "MIT"},
-	{"barry-far/V2ray-Config", "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt", "MIT"},
-	{"barry-far/V2ray-Config", "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub2.txt", "MIT"},
-	{"mahdibland/V2RayAggregator", "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt", "GPL-3.0"},
-	{"Surfboardv2ray/TGParse", "https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/splitted/vless", "none"},
-	{"Surfboardv2ray/TGParse", "https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/splitted/trojan", "none"},
-	{"Surfboardv2ray/TGParse", "https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/splitted/hysteria2", "none"},
-	{"MatinGhanbari/v2ray-configs", "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt", "MIT"},
-	{"mahsanet/MahsaFreeConfig", "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_1.txt", "none"},
-	{"mahsanet/MahsaFreeConfig", "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_1.txt", "none"},
-	{"mahsanet/MahsaFreeConfig", "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/app/sub.txt", "none"},
-	{"ALIILAPRO/v2rayNG-Config", "https://raw.githubusercontent.com/ALIILAPRO/v2rayNG-Config/main/sub.txt", "GPL-3.0"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Protocols/vless.txt", "none"},
-	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Protocols/trojan.txt", "none"},
-	{"MhdiTaheri/V2rayCollector_Py", "https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector_Py/main/sub/Mix/mix.txt", "GPL-3.0"},
-	{"Mahdi0024/ProxyCollector", "https://raw.githubusercontent.com/Mahdi0024/ProxyCollector/master/sub/proxies.txt", "none"},
-	{"iboxz/free-v2ray-collector", "https://raw.githubusercontent.com/iboxz/free-v2ray-collector/main/main/mix", "none"},
-	{"DukeMehdi/FreeList-V2ray-Configs", "https://raw.githubusercontent.com/DukeMehdi/FreeList-V2ray-Configs/main/Configs/Lite-DukeMehdi-Configs.txt", "none"},
-	{"NiREvil/vless", "https://raw.githubusercontent.com/NiREvil/vless/main/sub/SSTime", "GPL-3.0"},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/tested/test.txt", "none", TierRaw},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Turkey.txt", "none", TierRaw},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/UAE.txt", "none", TierRaw},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Germany.txt", "none", TierRaw},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Netherlands.txt", "none", TierRaw},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Finland.txt", "none", TierRaw},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Poland.txt", "none", TierRaw},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Sweden.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/T%C3%BCrkiye.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/United_Arab_Emirates.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Germany.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/The_Netherlands.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/France.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/United_Kingdom.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Finland.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Sweden.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Poland.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Italy.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Spain.txt", "none", TierRaw},
+	// Au1rxx publishes hourly sing-box-tested nodes (research 2026-12-22).
+	{"Au1rxx/free-vpn-subscriptions", "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/by-country/v2ray-base64-TR.txt", "MIT", TierPrimary},
+	{"Au1rxx/free-vpn-subscriptions", "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/by-country/v2ray-base64-AE.txt", "MIT", TierPrimary},
+	{"Au1rxx/free-vpn-subscriptions", "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/v2ray-base64.txt", "MIT", TierPrimary},
+	{"barry-far/V2ray-Config", "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt", "MIT", TierRaw},
+	{"barry-far/V2ray-Config", "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub2.txt", "MIT", TierRaw},
+	{"mahdibland/V2RayAggregator", "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt", "GPL-3.0", TierRaw},
+	{"Surfboardv2ray/TGParse", "https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/splitted/vless", "none", TierRaw},
+	{"Surfboardv2ray/TGParse", "https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/splitted/trojan", "none", TierRaw},
+	{"Surfboardv2ray/TGParse", "https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/splitted/hysteria2", "none", TierRaw},
+	{"MatinGhanbari/v2ray-configs", "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt", "MIT", TierRaw},
+	{"mahsanet/MahsaFreeConfig", "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_1.txt", "none", TierRaw},
+	{"mahsanet/MahsaFreeConfig", "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_1.txt", "none", TierRaw},
+	{"mahsanet/MahsaFreeConfig", "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/app/sub.txt", "none", TierRaw},
+	{"ALIILAPRO/v2rayNG-Config", "https://raw.githubusercontent.com/ALIILAPRO/v2rayNG-Config/main/sub.txt", "GPL-3.0", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Protocols/vless.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Protocols/trojan.txt", "none", TierRaw},
+	{"MhdiTaheri/V2rayCollector_Py", "https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector_Py/main/sub/Mix/mix.txt", "GPL-3.0", TierRaw},
+	{"Mahdi0024/ProxyCollector", "https://raw.githubusercontent.com/Mahdi0024/ProxyCollector/master/sub/proxies.txt", "none", TierRaw},
+	{"iboxz/free-v2ray-collector", "https://raw.githubusercontent.com/iboxz/free-v2ray-collector/main/main/mix", "none", TierRaw},
+	{"DukeMehdi/FreeList-V2ray-Configs", "https://raw.githubusercontent.com/DukeMehdi/FreeList-V2ray-Configs/main/Configs/Lite-DukeMehdi-Configs.txt", "none", TierRaw},
+	{"NiREvil/vless", "https://raw.githubusercontent.com/NiREvil/vless/main/sub/SSTime", "GPL-3.0", TierRaw},
 }
 
-// ParseSourceList reads one source per line ("URL" or "repo URL [license]");
+// ParseSourceList reads one source per line ("URL" or "repo URL [license [tier]]");
 // blank lines and lines starting with # are ignored. Commas also separate
 // entries so the legacy feedgen -sources flag keeps working.
 func ParseSourceList(text string) []Source {
@@ -86,11 +122,13 @@ func ParseSourceList(text string) []Source {
 		fields := strings.Fields(line)
 		switch {
 		case len(fields) == 1:
-			out = append(out, Source{URL: fields[0], Repo: repoFromURL(fields[0])})
+			out = append(out, Source{URL: fields[0], Repo: repoFromURL(fields[0]), Tier: TierRaw})
 		case len(fields) == 2:
-			out = append(out, Source{Repo: fields[0], URL: fields[1]})
+			out = append(out, Source{Repo: fields[0], URL: fields[1], Tier: TierRaw})
+		case len(fields) == 3:
+			out = append(out, Source{Repo: fields[0], URL: fields[1], License: fields[2], Tier: TierRaw})
 		default:
-			out = append(out, Source{Repo: fields[0], URL: fields[1], License: fields[2]})
+			out = append(out, Source{Repo: fields[0], URL: fields[1], License: fields[2], Tier: fields[3]})
 		}
 	}
 	return out

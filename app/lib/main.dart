@@ -59,11 +59,40 @@ Future<void> main(List<String> args) async {
   );
 }
 
-class MlzVpnApp extends ConsumerWidget {
+class MlzVpnApp extends ConsumerStatefulWidget {
   const MlzVpnApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MlzVpnApp> createState() => _MlzVpnAppState();
+}
+
+class _MlzVpnAppState extends ConsumerState<MlzVpnApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Wave 2.5.0: on resume, reconcile with the engine's real state.
+    // While the app was backgrounded the service may have connected,
+    // failed (persisted error), or been killed; the UI must not keep
+    // showing the stale pre-background state.
+    if (state == AppLifecycleState.resumed && Platform.isAndroid) {
+      ref.read(vpnControllerProvider.notifier).syncStatusFromEngine();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeMode =
         ref.watch(vpnControllerProvider.select((s) => s.themeMode));
     final language = ref.watch(vpnControllerProvider.select((s) => s.language));

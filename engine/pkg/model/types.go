@@ -137,6 +137,12 @@ type Node struct {
 	// and an honest «سرور اختصاصی MLZ» label; they still must pass the
 	// same probe/health checks as public nodes.
 	Dedicated bool `json:"dedicated,omitempty"`
+	// Source/SourceTier record which upstream collector a feed candidate
+	// came from (wave 2.5.0 source-diversity caps in the feed pipeline).
+	// Never serialized: the signed feed and the selected-node artifact
+	// must not carry collector attribution, and clients never see it.
+	Source     string `json:"-"`
+	SourceTier string `json:"-"`
 }
 
 // FeedNode is the compact server entry distributed in signed feed.v1.json bundles.
@@ -152,6 +158,12 @@ type FeedNode struct {
 	// keeps the canonical signed form of existing feeds byte-identical,
 	// so already-published feeds keep verifying.
 	Dedicated bool `json:"dedicated,omitempty"`
+	// Source/SourceTier record which upstream collector a feed candidate
+	// came from (wave 2.5.0 source-diversity caps in the feed pipeline).
+	// Never serialized: the signed feed and the selected-node artifact
+	// must not carry collector attribution, and clients never see it.
+	Source     string `json:"-"`
+	SourceTier string `json:"-"`
 }
 
 // FeedPayload is the Ed25519-signed 5-minute server configuration bundle.

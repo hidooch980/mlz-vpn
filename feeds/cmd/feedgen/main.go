@@ -90,7 +90,7 @@ const maxFeedNodes = 120
 // how many nodes the policy removed.
 func appendUniqueVerifiedNodes(dst []model.Node, seen map[string]struct{}, nodes []model.Node, limit int) ([]model.Node, int) {
 	prepared, st := subtest.Prepare(nodes, 0)
-	dropped := st.Insecure + st.IRDomain + st.NoTLS + st.SameIdent + st.Unsupported
+	dropped := st.Insecure + st.IRDomain + st.NoTLS + st.SameIdent + st.WeakCrypto + st.PrivateHost + st.SameHost + st.Unsupported
 	for _, n := range prepared {
 		if len(dst) >= limit {
 			break
@@ -154,7 +154,7 @@ func readSelectedNodes(path string, minNodes int) ([]model.Node, error) {
 	}
 	prepared, st := subtest.Prepare(reparsed, 0)
 	if len(prepared) != len(reparsed) {
-		return nil, fmt.Errorf("selected artifact violates publish policy (insecure=%d, ir_domain=%d, no_tls=%d, same_identity=%d, unsupported=%d, duplicates=%d)", st.Insecure, st.IRDomain, st.NoTLS, st.SameIdent, st.Unsupported, st.Duplicates)
+		return nil, fmt.Errorf("selected artifact violates publish policy (insecure=%d, ir_domain=%d, no_tls=%d, same_identity=%d, weak_crypto=%d, private_host=%d, same_host=%d, unsupported=%d, duplicates=%d)", st.Insecure, st.IRDomain, st.NoTLS, st.SameIdent, st.WeakCrypto, st.PrivateHost, st.SameHost, st.Unsupported, st.Duplicates)
 	}
 	if len(prepared) < minNodes {
 		return nil, fmt.Errorf("only %d selected nodes; refusing to sign (min %d)", len(prepared), minNodes)
@@ -192,6 +192,15 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+
+	// Wave 2.5.0: public sources (primary/strict/raw alike) may only enter
+	// the feed through the tested pipeline. Scraping -sources and signing
+	// them untested is refused; the legacy path below remains only for a
+	// dedicated-only feed from the owner's own file.
+	if strings.TrimSpace(*sourcesFlag) != "" && !tc.enabled {
+		fmt.Fprintf(os.Stderr, "-sources without -test would publish untested public nodes; refusing (use -test -default-sources)\n")
+		os.Exit(1)
 	}
 
 	privKey := loadFeedPrivateKey()
@@ -290,8 +299,8 @@ func loadDedicatedNodes(path string) ([]model.Node, error) {
 	}
 	prepared, st := subtest.Prepare(nodes, 0)
 	if len(prepared) != len(nodes) {
-		return nil, fmt.Errorf("dedicated entries violate publish policy (insecure=%d, ir_domain=%d, no_tls=%d, same_identity=%d, unsupported=%d, duplicates=%d)",
-			st.Insecure, st.IRDomain, st.NoTLS, st.SameIdent, st.Unsupported, st.Duplicates)
+		return nil, fmt.Errorf("dedicated entries violate publish policy (insecure=%d, ir_domain=%d, no_tls=%d, same_identity=%d, weak_crypto=%d, private_host=%d, same_host=%d, unsupported=%d, duplicates=%d)",
+			st.Insecure, st.IRDomain, st.NoTLS, st.SameIdent, st.WeakCrypto, st.PrivateHost, st.SameHost, st.Unsupported, st.Duplicates)
 	}
 	// Prepare may rebuild nodes; re-assert the dedicated mark.
 	for i := range prepared {

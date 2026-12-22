@@ -10,18 +10,30 @@ of the best few servers in that country.
 
 1. **Collect**: download the public GitHub subscription files listed in
    `subtest.DefaultSources` (plain or base64), parse them with the engine's own
-   URI parser (vless, vmess, trojan, ss, hysteria2, tuic).
-2. **Filter**: dedupe by `protocol://host:port`, drop anything with
-   `insecure` / `allowInsecure` / `skip-cert-verify` (same policy as PR #2),
-   and cap the pool (`-max-candidates`, default 6000) round-robin across
+   URI parser (vless, vmess, trojan, ss, hysteria2, tuic). Wave 2.5.0 tiers
+   (research 2026-12-22): primary = CNT-Cafe/Public-Configs (claimed
+   Iran-IP testing, monitored, never the only source), 0xRadikal
+   verified/top100, Au1rxx; strict = itsyebekhe/PSG and
+   morpheusadam/v2ray-config behind the full filter; raw reserves
+   (Alirewa, MatinGhanbari, barry-far, and the older collectors) feed this
+   test pipeline only. Nothing from any tier is published untested, and
+   `feedgen -sources` without `-test` now refuses to sign.
+2. **Filter**: dedupe by `protocol://host:port`; drop `insecure` /
+   `allowInsecure` / `skip-cert-verify`, clear-text (no-TLS) transports,
+   weak crypto (non-AEAD Shadowsocks ciphers, zero UUID, known-weak
+   passwords), `.ir` entry hosts **and** `.ir` SNI/Host names, and
+   private/reserved entry IP literals; cap per identity (2), per entry
+   host (5), and per upstream source (a quarter of the candidate pool);
+   then cap the pool (`-max-candidates`, default 6000) round-robin across
    transport families so a cap never removes all Reality or all UDP servers.
 3. **TCP pre-check** (3 s) drops dead hosts before any core starts (skipped for
    QUIC transports).
 4. **Real test**: batches of 48 servers share one temporary core; each server
    gets its own loopback SOCKS inbound. Up to 192 servers are tested at once.
    Per server, inside `probe.ServerTestBudget` (10 s) for the whole test:
-   - 3 × `generate_204` over fresh tunnel connections, at least 2 must pass;
-     real delay = median;
+   - 2–3 × HTTPS `generate_204` over fresh tunnel connections (default 3,
+     at least 2 must pass; the tester clamps any configuration into that
+     band), real delay = median;
    - exit IP and country from Cloudflare `/cdn-cgi/trace` through the tunnel
      (the name in the subscription is ignored);
    - 256 KiB download from `speed.cloudflare.com` for throughput.
@@ -32,7 +44,8 @@ of the best few servers in that country.
    uses in Iran (#4/#5).
 6. **Select** the top `-per-country` (default 8) per exit country: first the
    best server of each transport family present (Reality, XHTTP, CDN, UDP,
-   other), then fill by score; at most 2 per exit IP; Iranian exits excluded.
+   other), then fill by score; at most 2 per exit IP and at most half of a
+   country's slots from one upstream source; Iranian exits excluded.
    Countries are ordered DE, NL, FI, FR, GB, US, TR, AE, SE, CA, SG, JP, then
    the rest by number of passing servers.
 7. **Publish**: region = exit country, weight = score, tags =
@@ -49,7 +62,7 @@ of the best few servers in that country.
 | manual (`workflow_dispatch`) | full or quick | run it now. Run **full** once right after merging. |
 
 Signing uses the existing `MLZ_FEED_PRIVKEY` secret exactly as before; no new
-secret is needed. Cores are the pinned sing-box 1.14.4 and Xray v26.11.9,
+secret is needed. Cores are the pinned sing-box 1.14.10 and Xray v26.11.9 (latest stable at wave 2.5.0; the sing-box 1.15 beta is not taken),
 SHA-256 verified and cached between runs. The JSON report of a full run is
 uploaded as the `feed-report` artifact; a summary table lands in the job summary.
 

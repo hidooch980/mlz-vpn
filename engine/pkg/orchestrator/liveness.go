@@ -140,10 +140,25 @@ func (o *Orchestrator) healthInterval() time.Duration {
 // tunnel's exit rather than the user's own network.
 func (o *Orchestrator) RetestNewNodes(ctx context.Context, nodes []model.Node) (tested, dead int) {
 	pending := o.live.untested(nodes)
+	coreProber, hasCore := o.runner.(nodeDelayProber)
+	if !hasCore {
+		// Wave 2.5.0: the Android fallback below is a TCP reachability
+		// check. UDP transports (Hysteria2/TUIC/...) have no TCP
+		// listener to answer it, so probing them this way marked
+		// every UDP node "dead" and auto-connect never tried them.
+		// They stay untested (not dead) until the real connect loop
+		// verifies them end to end through the tunnel.
+		kept := pending[:0]
+		for _, n := range pending {
+			if !probe.IsUDPProtocol(n) {
+				kept = append(kept, n)
+			}
+		}
+		pending = kept
+	}
 	if len(pending) == 0 {
 		return 0, 0
 	}
-	coreProber, hasCore := o.runner.(nodeDelayProber)
 	if !hasCore {
 		o.mu.RLock()
 		connected := o.state == model.StateConnected || o.state == model.StateConnecting

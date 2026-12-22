@@ -22,6 +22,7 @@ object MlzWidgetState {
     private const val PREFS = "mlz_widget_state"
     private const val KEY_STATE = "state"
     private const val KEY_NODE = "node_name"
+    private const val KEY_LAST_ERROR = "last_error_fa"
 
     const val STATE_CONNECTED = "connected"
     const val STATE_CONNECTING = "connecting"
@@ -70,6 +71,26 @@ object MlzWidgetState {
 
     fun nodeName(context: Context): String =
         prefs(context).getString(KEY_NODE, "") ?: ""
+
+    /**
+     * Wave 2.5.0: the last connect failure, persisted so it survives
+     * process death. Before this, lastError lived only in a companion
+     * var: if Android killed the process after a failed start, the
+     * reopened app showed plain "disconnected" with no reason.
+     * Passing null/blank clears it (new attempt / success / disconnect).
+     */
+    fun storeLastError(context: Context, message: String?) {
+        val editor = prefs(context).edit()
+        if (message.isNullOrBlank()) {
+            editor.remove(KEY_LAST_ERROR)
+        } else {
+            editor.putString(KEY_LAST_ERROR, message)
+        }
+        editor.apply()
+    }
+
+    fun lastError(context: Context): String? =
+        prefs(context).getString(KEY_LAST_ERROR, null)?.takeIf { it.isNotBlank() }
 
     /**
      * Records a state change and refreshes tile + widget surfaces.

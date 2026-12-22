@@ -32,9 +32,13 @@ type CollectStats struct {
 	Parsed      int          `json:"parsed"`
 	Duplicates  int          `json:"duplicates"`
 	Insecure    int          `json:"insecure"`
-	IRDomain    int          `json:"ir_domain"`  // entry hosts on .ir TLDs
-	NoTLS       int          `json:"no_tls"`     // transport has no TLS at all
-	SameIdent   int          `json:"same_ident"` // over the per-identity cap
+	IRDomain    int          `json:"ir_domain"`    // entry hosts on .ir TLDs
+	NoTLS       int          `json:"no_tls"`       // transport has no TLS at all
+	SameIdent   int          `json:"same_ident"`   // over the per-identity cap
+	WeakCrypto  int          `json:"weak_crypto"`  // weak SS cipher / zero UUID / known-weak password
+	PrivateHost int          `json:"private_host"` // private/reserved entry IP literal
+	SameHost    int          `json:"same_host"`    // over the per-entry-host cap
+	SameSource  int          `json:"same_source"`  // over the per-source candidate cap
 	Unsupported int          `json:"unsupported"`
 	Candidates  int          `json:"candidates"`
 }
@@ -56,6 +60,10 @@ func Fetch(ctx context.Context, client *http.Client, sources []Source) ([]model.
 				return
 			}
 			nodes := parser.ParseSubscriptionText(body)
+			for j := range nodes {
+				nodes[j].Source = src.Repo
+				nodes[j].SourceTier = src.Tier
+			}
 			stats[i].OK = true
 			stats[i].Parsed = len(nodes)
 			parsed[i] = nodes
@@ -134,13 +142,114 @@ func IsInsecureTLS(n model.Node) bool {
 // Iran's NIC, so the entry point of a circumvention tunnel would sit under
 // domestic administrative control. Raw IP literals are left alone: only the
 // registry matters here, not the hosting location.
+//
+// Wave 2.5.0: the TLS SNI / Host header names are checked too. Aggregators
+// (morpheusadam's iran bundle in the 2026-12-22 research) publish nodes
+// whose entry IP is foreign but whose SNI is an .ir domain; that SNI is
+// exactly what DPI sees and what domestic administration controls.
 func IsIREntryDomain(n model.Node) bool {
-	host := strings.ToLower(strings.TrimSpace(strings.Trim(n.Address, "[]")))
+	if isIRName(n.Address) {
+		return true
+	}
+	for k, v := range n.Params {
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "sni", "host", "peer", "servername", "server_name":
+			// Host may carry a comma-separated list (WS/gRPC fronting).
+			for _, name := range strings.Split(v, ",") {
+				if isIRName(name) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func isIRName(raw string) bool {
+	host := strings.ToLower(strings.TrimSpace(strings.Trim(raw, "[]")))
+	// Strip an explicit :port (but keep bare IPv6 literals intact).
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
 	host = strings.TrimSuffix(host, ".")
 	if host == "" || net.ParseIP(host) != nil {
 		return false
 	}
-	return strings.HasSuffix(host, ".ir")
+	return host == "ir" || strings.HasSuffix(host, ".ir")
+}
+
+// IsPrivateOrReservedHost reports whether the entry address is an IP
+// literal that can never be a public circumvention endpoint: private,
+// loopback, link-local, multicast, unspecified, CGNAT (100.64/10) or a
+// documentation range. Such entries in public lists are placeholders or
+// traps that would route the client into its own LAN.
+func IsPrivateOrReservedHost(n model.Node) bool {
+	ip := net.ParseIP(strings.Trim(strings.TrimSpace(n.Address), "[]"))
+	if ip == nil {
+		return false
+	}
+	if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		switch {
+		case ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127: // CGNAT
+			return true
+		case ip4[0] == 192 && ip4[1] == 0 && ip4[2] == 2: // TEST-NET-1
+			return true
+		case ip4[0] == 198 && ip4[1] == 51 && ip4[2] == 100: // TEST-NET-2
+			return true
+		case ip4[0] == 203 && ip4[1] == 0 && ip4[2] == 113: // TEST-NET-3
+			return true
+		case ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19): // benchmarking
+			return true
+		case ip4[0] >= 240: // reserved / broadcast
+			return true
+		}
+	}
+	return false
+}
+
+// strongSSMethods are the Shadowsocks ciphers with authenticated
+// encryption. Everything else (rc4, aes-*-cfb/ofb/ctr, camellia, salsa20,
+// plain chacha20, "none") is fingerprintable or unauthenticated and is
+// never published (wave 2.5.0 research filter).
+var strongSSMethods = map[string]bool{
+	"aes-128-gcm": true, "aes-192-gcm": true, "aes-256-gcm": true,
+	"chacha20-ietf-poly1305": true, "xchacha20-ietf-poly1305": true,
+	"2022-blake3-aes-128-gcm": true, "2022-blake3-aes-256-gcm": true,
+	"2022-blake3-chacha20-poly1305": true,
+}
+
+var knownWeakPasswords = map[string]bool{
+	"password": true, "123456": true, "12345678": true, "admin": true,
+	"test": true, "none": true, "changeme": true, "letmein": true,
+}
+
+// HasWeakCrypto reports credentials/ciphers that must never be published:
+// a non-AEAD Shadowsocks method, the all-zero UUID (a placeholder every
+// scanner knows), or a known-weak shared password.
+func HasWeakCrypto(n model.Node) bool {
+	if strings.EqualFold(strings.TrimSpace(n.Protocol), "shadowsocks") {
+		method := strings.ToLower(strings.TrimSpace(n.Params["method"]))
+		if method != "" && !strongSSMethods[method] {
+			return true
+		}
+	}
+	for k, v := range n.Params {
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "uuid", "id":
+			if strings.Trim(strings.ReplaceAll(strings.TrimSpace(v), "-", ""), "0") == "" && strings.TrimSpace(v) != "" {
+				return true
+			}
+		case "password":
+			if knownWeakPasswords[strings.ToLower(strings.TrimSpace(v))] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // HasNoTLS reports whether the node carries its proxy handshake in clear
@@ -204,6 +313,16 @@ func IdentityKey(n model.Node) string {
 	case "trojan", "hysteria2", "shadowtls", "anytls", "naive", "masque":
 		if pw := get("password"); pw != "" {
 			return "pw:" + pw
+		}
+	case "shadowsocks", "ss":
+		// Wave 2.5.0 live-feed finding: 91 of 103 published
+		// shadowsocks nodes shared ONE credential because this case
+		// was missing, so the per-identity cap never applied to ss
+		// and one operator was half the feed. Method is part of the
+		// identity: same password under another cipher is a
+		// different server configuration.
+		if pw := get("password"); pw != "" {
+			return "ss:" + strings.ToLower(get("method")) + ":" + pw
 		}
 	case "amneziawg", "wireguard":
 		if pub := get("publickey", "public_key"); pub != "" {
@@ -294,6 +413,13 @@ var supportedProtocols = map[string]bool{
 // but cannot catch an operator who fronts many different exit addresses.
 const maxPerIdentity = 2
 
+// maxPerEntryHost caps nodes sharing one entry host/IP (wave 2.5.0): one
+// box reposted on many ports must not fill the candidate pool. The exit
+// side has MaxPerExitIP in score.go; this is the entry-side twin and the
+// closest ASN proxy available without a GeoIP/ASN database in the feed
+// pipeline (identity + source caps cover the operator dimension).
+const maxPerEntryHost = 5
+
 // Prepare dedupes, drops insecure-TLS, .ir-entry, clear-text and unsupported
 // nodes, caps how many servers share one credential, strips advertising from
 // the remaining parameters, then caps the pool at maxCandidates by taking
@@ -304,6 +430,7 @@ func Prepare(nodes []model.Node, maxCandidates int) ([]model.Node, CollectStats)
 	st.Parsed = len(nodes)
 	nodes, st.Duplicates = Dedupe(nodes)
 	identCount := make(map[string]int, len(nodes))
+	hostCount := make(map[string]int, len(nodes))
 	kept := make([]model.Node, 0, len(nodes))
 	for _, n := range nodes {
 		if !supportedProtocols[strings.ToLower(n.Protocol)] {
@@ -322,6 +449,22 @@ func Prepare(nodes []model.Node, maxCandidates int) ([]model.Node, CollectStats)
 			st.NoTLS++
 			continue
 		}
+		if HasWeakCrypto(n) {
+			st.WeakCrypto++
+			continue
+		}
+		if IsPrivateOrReservedHost(n) {
+			st.PrivateHost++
+			continue
+		}
+		hostKey := strings.ToLower(strings.Trim(strings.TrimSpace(n.Address), "[]"))
+		if hostKey != "" {
+			if hostCount[hostKey] >= maxPerEntryHost {
+				st.SameHost++
+				continue
+			}
+			hostCount[hostKey]++
+		}
 		if id := IdentityKey(n); id != "" {
 			if identCount[id] >= maxPerIdentity {
 				st.SameIdent++
@@ -330,6 +473,27 @@ func Prepare(nodes []model.Node, maxCandidates int) ([]model.Node, CollectStats)
 			identCount[id]++
 		}
 		kept = append(kept, CleanAdParams(n))
+	}
+	if maxCandidates > 0 && len(kept) > maxCandidates {
+		// Source diversity (wave 2.5.0): no single upstream collector may
+		// occupy more than a quarter of the tested pool, so one poisoned
+		// or dying source cannot crowd out the rest. Primary sources are
+		// listed first, so their nodes survive the cap first. Seed nodes
+		// (Source == "") are exempt: they already proved themselves.
+		perSourceCap := max(50, maxCandidates/4)
+		srcCount := make(map[string]int)
+		capped := kept[:0]
+		for _, n := range kept {
+			if n.Source != "" {
+				if srcCount[n.Source] >= perSourceCap {
+					st.SameSource++
+					continue
+				}
+				srcCount[n.Source]++
+			}
+			capped = append(capped, n)
+		}
+		kept = capped
 	}
 	if maxCandidates > 0 && len(kept) > maxCandidates {
 		kept = roundRobinByFamily(kept, maxCandidates)

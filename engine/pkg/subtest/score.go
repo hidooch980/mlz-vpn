@@ -130,12 +130,42 @@ func pickDiverse(rs []Result, limit int) []Result {
 	picked := make([]Result, 0, limit)
 	used := make([]bool, len(rs))
 	perIP := map[string]int{}
+	// Source diversity (wave 2.5.0): at most half of one country's slots
+	// may come from a single upstream collector, so the published feed
+	// never depends on one source per country. Seed/unknown-source
+	// results are exempt.
+	perSource := map[string]int{}
+	perSourceCap := max(2, (limit+1)/2)
+	// Protocol/operator share caps (wave 2.5.0 live-feed finding): at
+	// most half of one country's slots may be one transport, and at
+	// most maxPerIdentity slots may share one credential/operator, so
+	// half the feed can never be a single operator again (the ss
+	// identity hole let 91 nodes share one credential).
+	perTransport := map[string]int{}
+	perTransportCap := max(2, (limit+1)/2)
+	perIdentity := map[string]int{}
 	take := func(i int) bool {
 		if used[i] || len(picked) >= limit || (rs[i].ExitIP != "" && perIP[rs[i].ExitIP] >= MaxPerExitIP) {
 			return false
 		}
+		if src := rs[i].Node.Source; src != "" && perSource[src] >= perSourceCap {
+			return false
+		}
+		if perTransport[rs[i].Transport] >= perTransportCap {
+			return false
+		}
+		if id := IdentityKey(rs[i].Node); id != "" && perIdentity[id] >= maxPerIdentity {
+			return false
+		}
 		used[i] = true
 		perIP[rs[i].ExitIP]++
+		perTransport[rs[i].Transport]++
+		if src := rs[i].Node.Source; src != "" {
+			perSource[src]++
+		}
+		if id := IdentityKey(rs[i].Node); id != "" {
+			perIdentity[id]++
+		}
 		picked = append(picked, rs[i])
 		return true
 	}
@@ -165,3 +195,35 @@ func FlagEmoji(cc string) string {
 func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
 
 func round3(v float64) float64 { return math.Round(v*1000) / 1000 }
+
+// CapFeedShare applies the global share caps to the final selected feed
+// (wave 2.5.0): no transport and no single credential/operator may hold
+// more than half / maxPerIdentity of the published nodes, and the feed
+// is truncated to limit. Order is preserved (best first per country).
+func CapFeedShare(selected []Result, limit int) []Result {
+	if limit <= 0 {
+		limit = len(selected)
+	}
+	perTransportCap := max(2, (limit+1)/2)
+	perTransport := map[string]int{}
+	perIdentity := map[string]int{}
+	out := make([]Result, 0, min(limit, len(selected)))
+	for _, r := range selected {
+		if len(out) >= limit {
+			break
+		}
+		if perTransport[r.Transport] >= perTransportCap {
+			continue
+		}
+		id := IdentityKey(r.Node)
+		if id != "" && perIdentity[id] >= maxPerIdentity {
+			continue
+		}
+		perTransport[r.Transport]++
+		if id != "" {
+			perIdentity[id]++
+		}
+		out = append(out, r)
+	}
+	return out
+}

@@ -59,6 +59,7 @@ class MainActivity : FlutterFragmentActivity() {
                     MlzWidgetState.publish(
                         this, MlzWidgetState.STATE_DISCONNECTED, ""
                     )
+                    MlzWidgetState.storeLastError(this, null)
                     result.success("""{"state":"disconnected"}""")
                 }
                 "getStatus" -> result.success(currentStatus())
@@ -237,6 +238,19 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun handleConnect(args: Map<String, Any?>, result: MethodChannel.Result) {
+        // Wave 2.5.0: a second simultaneous connect is rejected with a
+        // Persian error instead of racing/cancelling the running attempt
+        // (or overwriting the pending permission result).
+        if (MlzVpnService.isStarting || MlzVpnService.isRunning ||
+            pendingResult != null
+        ) {
+            result.error(
+                "CONNECT_IN_PROGRESS",
+                "اتصال دیگری در حال انجام است؛ صبر کنید تا تمام شود یا آن را قطع کنید.",
+                null
+            )
+            return
+        }
         if (!MlzCoreBridge.available()) {
             MlzWidgetState.publish(this, MlzWidgetState.STATE_ERROR, "")
             result.error(
@@ -306,21 +320,48 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun currentStatus(): String {
-        if (MlzVpnService.isRunning && MlzCoreBridge.initialized) {
+        // Wave 2.5.0: whenever the Go engine is initialized, return its
+        // real snapshot — also while connecting/healing, not only after
+        // isRunning. Before this the UI only ever saw a synthetic
+        // "connecting"/"disconnected" during the search, so progress and
+        // fallback state never reached it and a failed search looked
+        // like a silent disconnect. lastError (in-memory or persisted)
+        // is merged in when the snapshot carries no error of its own.
+        if (MlzCoreBridge.initialized) {
             try {
-                return MlzCoreBridge.status()
+                val obj = JSONObject(MlzCoreBridge.status())
+                val state = obj.optString("state")
+                if (obj.optString("error_message_fa").isBlank() &&
+                    state != "connected" && state != "connecting" &&
+                    state != "healing"
+                ) {
+                    val err = MlzVpnService.lastError?.takeIf { it.isNotBlank() }
+                        ?: MlzWidgetState.lastError(this)
+                    if (!err.isNullOrBlank()) {
+                        obj.put("error_message_fa", err)
+                    }
+                }
+                // The service is the authority on "starting": if Go has
+                // not flipped to connecting yet, do not report idle.
+                if (MlzVpnService.isStarting && state == "disconnected") {
+                    obj.put("state", "connecting")
+                }
+                return obj.toString()
             } catch (e: Throwable) {
                 val obj = JSONObject()
                 obj.put("state", "disconnected")
-                obj.put("error_message_fa", e.message ?: "وضعیت هسته اندروید خوانده نشد.")
+                obj.put(
+                    "error_message_fa",
+                    e.message ?: "وضعیت هسته اندروید خوانده نشد."
+                )
                 return obj.toString()
             }
         }
         val obj = JSONObject()
         obj.put("state", if (MlzVpnService.isStarting) "connecting" else "disconnected")
-        MlzVpnService.lastError?.takeIf { it.isNotBlank() }?.let {
-            obj.put("error_message_fa", it)
-        }
+        val err = MlzVpnService.lastError?.takeIf { it.isNotBlank() }
+            ?: MlzWidgetState.lastError(this)
+        err?.let { obj.put("error_message_fa", it) }
         return obj.toString()
     }
 

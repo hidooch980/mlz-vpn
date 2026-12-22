@@ -213,14 +213,7 @@ func measurePing(ctx context.Context, client *http.Client, pingURL string) (ping
 		if i == 0 {
 			continue // warmup
 		}
-		// Nanosecond precision, floored at 1 µs: Windows' coarse clock
-		// can report 0 elapsed for a fast loopback answer, and a
-		// measured ping must never read as zero (zero means unmeasured).
-		sampleMS := float64(time.Since(start).Nanoseconds()) / 1e6
-		if sampleMS < 0.001 {
-			sampleMS = 0.001
-		}
-		samples = append(samples, sampleMS)
+		samples = append(samples, float64(time.Since(start).Microseconds())/1000.0)
 	}
 	if len(samples) == 0 {
 		return 0, 0, false
