@@ -409,7 +409,7 @@ jobs:
           mkdir -p ../app/android/app/libs
           "$(go env GOPATH)/bin/gomobile" bind '-target=android/arm64,android/arm,android/amd64' -androidapi 24 \
             -tags 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0' \
-            '-ldflags=-checklinkname=0 $MLZ_ANDROID_PIN_FLAGS' \
+            "-ldflags=-checklinkname=0 $MLZ_ANDROID_PIN_FLAGS" \
             -o ../app/android/app/libs/mlz-core.aar ./mobile
           test -s ../app/android/app/libs/mlz-core.aar
 
