@@ -380,8 +380,14 @@ jobs:
           done
           git clone -q https://github.com/Psiphon-Labs/psiphon-tunnel-core.git "$RUNNER_TEMP/psiphon-src"
           git -C "$RUNNER_TEMP/psiphon-src" checkout -q "$PSIPHON_SOURCE_COMMIT"
+          # android/arm requires external (cgo) linking, so Psiphon is
+          # built with the NDK clang for each ABI, not CGO_ENABLED=0
+          # (release run 51172997599 failed exactly there).
+          declare -A ndk_cc=( [arm64]=aarch64-linux-android24-clang [arm]=armv7a-linux-androideabi24-clang [amd64]=x86_64-linux-android24-clang )
+          ndk_bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for arch in arm64 arm amd64; do
-            (cd "$RUNNER_TEMP/psiphon-src/ConsoleClient" && GOOS=android GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags=-checklinkname=0 -o "$GITHUB_WORKSPACE/$jni/${abi_dir[$arch]}/libmlz_psiphon.so" .)
+            test -x "$ndk_bin/${ndk_cc[$arch]}"
+            (cd "$RUNNER_TEMP/psiphon-src/ConsoleClient" && GOOS=android GOARCH=$arch CGO_ENABLED=1 CC="$ndk_bin/${ndk_cc[$arch]}" go build -trimpath -ldflags=-checklinkname=0 -o "$GITHUB_WORKSPACE/$jni/${abi_dir[$arch]}/libmlz_psiphon.so" .)
           done
           pkg=github.com/mlz-vpn/mlz-vpn/engine/pkg/cores
           flags=""
