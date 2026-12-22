@@ -44,6 +44,17 @@ func (o *Orchestrator) maybeAutoReconnect() bool {
 	return true
 }
 
+// Wave 2.2.0 auto-reconnect hardening: the new network gets a moment to
+// settle before the tunnel is judged, a single failed check is confirmed
+// once before failing over, and a loop guard caps network-change
+// failovers so a flapping interface can never spin connect/disconnect
+// forever. Vars (not consts) so tests can shrink them.
+var (
+	networkSettleDelay  = 1200 * time.Millisecond
+	autoReconnectMaxPer = 5
+	autoReconnectWindow = 10 * time.Minute
+)
+
 func (o *Orchestrator) networkChanged(ctx context.Context, now time.Time) bool {
 	o.mu.Lock()
 	if !o.autoReconnect || o.state != model.StateConnected || o.activeNode == nil {
@@ -60,17 +71,69 @@ func (o *Orchestrator) networkChanged(ctx context.Context, now time.Time) bool {
 	req := o.lastConnectReq
 	o.mu.Unlock()
 
-	// Give the new network a moment to settle, then verify the tunnel still
-	// carries traffic. A healthy tunnel is left completely alone.
-	checkCtx, cancel := context.WithTimeout(ctx, probe.ActiveHealthTimeout)
-	err := o.checkActive(checkCtx)
-	cancel()
-	if err == nil {
+	// Give the new network a moment to settle (Wi-Fi association, DHCP,
+	// cellular re-attach), then verify the tunnel still carries traffic.
+	// A healthy tunnel is left completely alone.
+	if !sleepCtx(ctx, networkSettleDelay) {
 		return false
 	}
+	if o.tunnelHealthy(ctx) {
+		return false
+	}
+	// One failed check right after a network change can be the network
+	// still settling; confirm once before tearing the tunnel down.
+	if !sleepCtx(ctx, networkSettleDelay/2) {
+		return false
+	}
+	if o.tunnelHealthy(ctx) {
+		return false
+	}
+	// Loop guard: too many network-change failovers in the window means
+	// the interface is flapping; stand down and let the liveness monitor
+	// and the user decide instead of spinning.
+	o.mu.Lock()
+	cutoff := now.Add(-autoReconnectWindow)
+	kept := o.autoReconnectLog[:0]
+	for _, at := range o.autoReconnectLog {
+		if at.After(cutoff) {
+			kept = append(kept, at)
+		}
+	}
+	o.autoReconnectLog = kept
+	if len(o.autoReconnectLog) >= autoReconnectMaxPer {
+		o.mu.Unlock()
+		return false
+	}
+	o.autoReconnectLog = append(o.autoReconnectLog, now)
+	o.autoReconnectCount++
+	o.lastAutoReconnect = now
+	o.mu.Unlock()
+
 	o.live.markDead(active)
 	o.failoverFrom(ctx, req, active)
 	return true
+}
+
+// tunnelHealthy runs one bounded end-to-end check of the active tunnel.
+func (o *Orchestrator) tunnelHealthy(ctx context.Context) bool {
+	checkCtx, cancel := context.WithTimeout(ctx, probe.ActiveHealthTimeout)
+	defer cancel()
+	return o.checkActive(checkCtx) == nil
+}
+
+// sleepCtx sleeps or reports context cancellation.
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 // watchNetworkChanges polls the interface fingerprint on desktop platforms

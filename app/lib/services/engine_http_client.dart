@@ -29,6 +29,12 @@ class EngineHttpClient {
     '/v1/disconnect': Duration(seconds: 35),
     '/v1/test-ip': Duration(seconds: 35),
     '/v1/diagnostics': Duration(minutes: 2, seconds: 10),
+    // Wave 2.2.0: the tunnel speed test may take ~40 s end to end.
+    '/v1/speedtest': Duration(seconds: 90),
+    // Wave 2.4.0 anonymous mode / leak check / kill-switch self-test.
+    '/v1/anonymous': Duration(seconds: 20),
+    '/v1/leak-check': Duration(seconds: 60),
+    '/v1/killswitch/selftest': Duration(seconds: 45),
     '/v1/diagnostics/heal': Duration(minutes: 3, seconds: 10),
     '/v1/download-update': Duration(minutes: 5),
     '/v1/shutdown': Duration(seconds: 5),

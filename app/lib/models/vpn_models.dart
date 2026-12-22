@@ -401,6 +401,213 @@ class DiagnosticsReportModel {
   }
 }
 
+/// Wave 2.2.0 real speed test measured through the tunnel by the engine
+/// (`POST /v1/speedtest` on desktop, `runSpeedTest` channel on Android).
+///
+/// Every metric carries its own `*_measured` flag: a part the engine could
+/// not measure is shown honestly as «اندازه‌گیری نشد», never as a fake zero.
+/// Jitter has no flag of its own in the wire format; it is derived from the
+/// ping samples, so it shares [pingMeasured].
+class SpeedTestResultModel {
+  final bool ok;
+  final double downloadMbps;
+  final double uploadMbps;
+  final int pingMs;
+  final int jitterMs;
+  final bool downloadMeasured;
+  final bool uploadMeasured;
+  final bool pingMeasured;
+  final String serverName;
+  final int measuredAtUnix;
+  final String errorFA;
+
+  const SpeedTestResultModel({
+    this.ok = false,
+    this.downloadMbps = 0,
+    this.uploadMbps = 0,
+    this.pingMs = 0,
+    this.jitterMs = 0,
+    this.downloadMeasured = false,
+    this.uploadMeasured = false,
+    this.pingMeasured = false,
+    this.serverName = '',
+    this.measuredAtUnix = 0,
+    this.errorFA = '',
+  });
+
+  /// Tolerant parse: missing keys, nulls and wrong-typed values from an
+  /// older or partial engine reply fall back to safe defaults instead of
+  /// crashing the UI. Negative or non-finite numbers are clamped to 0; the
+  /// measured flags alone decide whether a number may be shown.
+  factory SpeedTestResultModel.fromJson(Map<String, dynamic> j) {
+    return SpeedTestResultModel(
+      ok: _asBool(j['ok']),
+      downloadMbps: _asNonNegativeDouble(j['download_mbps']),
+      uploadMbps: _asNonNegativeDouble(j['upload_mbps']),
+      pingMs: _asNonNegativeInt(j['ping_ms']),
+      jitterMs: _asNonNegativeInt(j['jitter_ms']),
+      downloadMeasured: _asBool(j['download_measured']),
+      uploadMeasured: _asBool(j['upload_measured']),
+      pingMeasured: _asBool(j['ping_measured']),
+      serverName: _asString(j['server_name']).trim(),
+      measuredAtUnix: _asNonNegativeInt(j['measured_at_unix']),
+      errorFA: _asString(j['error_fa']).trim(),
+    );
+  }
+
+  static bool _asBool(Object? v) => v == true || v == 'true' || v == 1;
+
+  static String _asString(Object? v) => v is String ? v : '';
+
+  static double _asNonNegativeDouble(Object? v) {
+    final n = switch (v) {
+      num() => v.toDouble(),
+      String() => double.tryParse(v.trim()) ?? 0,
+      _ => 0.0,
+    };
+    return n.isFinite && n > 0 ? n : 0;
+  }
+
+  static int _asNonNegativeInt(Object? v) {
+    final n = switch (v) {
+      num() => v.toInt(),
+      String() => int.tryParse(v.trim()) ?? 0,
+      _ => 0,
+    };
+    return n > 0 ? n : 0;
+  }
+
+  static String _formatMbps(double mbps) {
+    if (mbps >= 100) return mbps.toStringAsFixed(0);
+    if (mbps >= 10) return mbps.toStringAsFixed(1);
+    return mbps.toStringAsFixed(2);
+  }
+
+  String get downloadLabelFA => downloadMeasured
+      ? '${_formatMbps(downloadMbps)} مگابیت بر ثانیه'
+      : 'اندازه‌گیری نشد';
+
+  String get uploadLabelFA => uploadMeasured
+      ? '${_formatMbps(uploadMbps)} مگابیت بر ثانیه'
+      : 'اندازه‌گیری نشد';
+
+  String get pingLabelFA =>
+      pingMeasured ? '$pingMs میلی‌ثانیه' : 'اندازه‌گیری نشد';
+
+  String get jitterLabelFA =>
+      pingMeasured ? '$jitterMs میلی‌ثانیه' : 'اندازه‌گیری نشد';
+
+  String get serverLabelFA => serverName.isEmpty ? 'سرور نامشخص' : serverName;
+
+  /// Local date/time of the measurement; never invents a time.
+  String get measuredAtLabelFA {
+    if (measuredAtUnix <= 0) return 'نامشخص';
+    final d = DateTime.fromMillisecondsSinceEpoch(measuredAtUnix * 1000);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}/${two(d.month)}/${two(d.day)} • '
+        '${two(d.hour)}:${two(d.minute)}';
+  }
+}
+
+/// Wave 2.2.0 operator profile + auto-reconnect counters from the engine
+/// status snapshot. All fields may be empty/zero (operator not detected
+/// yet, nothing learned yet, no auto-reconnect yet); an older engine that
+/// does not send the keys at all yields null from [fromSnapshot] so the
+/// controller keeps its previous values instead of wiping them.
+class OperatorStatusModel {
+  final String operatorId;
+  final String operatorTitleFA;
+  final String operatorProfileFA;
+  final String learnedBestFamilyFA;
+  final int autoReconnectCount;
+  final int lastAutoReconnectUnix;
+
+  const OperatorStatusModel({
+    this.operatorId = '',
+    this.operatorTitleFA = '',
+    this.operatorProfileFA = '',
+    this.learnedBestFamilyFA = '',
+    this.autoReconnectCount = 0,
+    this.lastAutoReconnectUnix = 0,
+  });
+
+  static const unknown = OperatorStatusModel();
+
+  static const _keys = [
+    'operator_id',
+    'operator_title_fa',
+    'operator_profile_fa',
+    'learned_best_family_fa',
+    'auto_reconnect_count',
+    'last_auto_reconnect_unix',
+  ];
+
+  /// Null when the snapshot carries none of the wave 2.2.0 keys (older
+  /// engine or a disconnected stub reply); a present-but-empty set parses
+  /// to [unknown]-equivalent values.
+  static OperatorStatusModel? fromSnapshot(Map<String, dynamic> snap) {
+    if (!_keys.any(snap.containsKey)) return null;
+    String str(String key) {
+      final v = snap[key];
+      return v is String ? v.trim() : '';
+    }
+
+    int nonNegativeInt(String key) {
+      final v = snap[key];
+      final n = switch (v) {
+        num() => v.toInt(),
+        String() => int.tryParse(v.trim()) ?? 0,
+        _ => 0,
+      };
+      return n > 0 ? n : 0;
+    }
+
+    return OperatorStatusModel(
+      operatorId: str('operator_id'),
+      operatorTitleFA: str('operator_title_fa'),
+      operatorProfileFA: str('operator_profile_fa'),
+      learnedBestFamilyFA: str('learned_best_family_fa'),
+      autoReconnectCount: nonNegativeInt('auto_reconnect_count'),
+      lastAutoReconnectUnix: nonNegativeInt('last_auto_reconnect_unix'),
+    );
+  }
+
+  bool get isKnown => operatorId.isNotEmpty || operatorTitleFA.isNotEmpty;
+
+  String get titleLabelFA =>
+      operatorTitleFA.isNotEmpty ? operatorTitleFA : 'اپراتور نامشخص';
+
+  String get profileLabelFA {
+    if (operatorProfileFA.isNotEmpty) return operatorProfileFA;
+    return isKnown
+        ? 'برای این اپراتور توضیح پروفایل ویژه‌ای ثبت نشده است.'
+        : 'اپراتور شبکه هنوز تشخیص داده نشده است؛ پس از اتصال، پروفایل شبکه اینجا نشان داده می‌شود.';
+  }
+
+  bool get hasLearned => learnedBestFamilyFA.isNotEmpty;
+
+  String get learnedLabelFA => hasLearned
+      ? learnedBestFamilyFA
+      : 'هنوز بهترین پروتکل روی این شبکه یاد گرفته نشده است.';
+
+  /// "آخرین وصل مجدد خودکار: ..." — only meaningful when the count is
+  /// positive; never invents a time.
+  String lastAutoReconnectLabelFA({DateTime? now}) {
+    if (lastAutoReconnectUnix <= 0) return 'زمان آخرین وصل مجدد نامشخص';
+    final at =
+        DateTime.fromMillisecondsSinceEpoch(lastAutoReconnectUnix * 1000);
+    final diff = (now ?? DateTime.now()).difference(at);
+    if (diff.inSeconds < 60) return 'آخرین وصل مجدد خودکار: همین حالا';
+    if (diff.inMinutes < 60) {
+      return 'آخرین وصل مجدد خودکار: ${diff.inMinutes} دقیقه پیش';
+    }
+    if (diff.inHours < 24) {
+      return 'آخرین وصل مجدد خودکار: ${diff.inHours} ساعت پیش';
+    }
+    return 'آخرین وصل مجدد خودکار: ${diff.inDays} روز پیش';
+  }
+}
+
 class LanShareModel {
   final bool enabled;
   final String primaryIp;

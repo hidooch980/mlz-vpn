@@ -9,6 +9,7 @@ import '../widgets/dual_selector_row.dart';
 import '../widgets/error_banner.dart';
 import '../widgets/glowing_connect_orb.dart';
 import '../widgets/telemetry_bar.dart';
+import '../widgets/wave240_cards.dart';
 import 'diagnostics_screen.dart';
 
 /// Home: one big decision (connect), then the evidence around it — exit IP,
@@ -87,6 +88,7 @@ class HomeScreen extends ConsumerWidget {
               state: state.connState,
               connectedSeconds: state.connectedSeconds,
               onTap: ctrl.toggleConnection,
+              reducedMotion: state.liteMode,
             ),
           ),
           if (state.fallbackStatusFA != null) ...[
@@ -110,6 +112,15 @@ class HomeScreen extends ConsumerWidget {
                     builder: (_) => const DiagnosticsScreen()),
               ),
             ),
+          ],
+          if (state.shutdownPlanFA != null) ...[
+            const SizedBox(height: 14),
+            FallbackStatusBanner(
+                message: 'برنامهٔ قطعی جاری: ${state.shutdownPlanFA!}'),
+          ],
+          if (state.betterServer != null) ...[
+            const SizedBox(height: 14),
+            const BetterServerBanner(),
           ],
           if (state.availableUpdate != null) ...[
             const SizedBox(height: 14),
@@ -145,6 +156,12 @@ class HomeScreen extends ConsumerWidget {
             uploadBps: state.uploadBps,
             downloadBps: state.downloadBps,
           ),
+          // Announcements sit below the primary controls so the
+          // connect orb and selectors stay above the fold.
+          if (state.visibleAnnouncement != null) ...[
+            const SizedBox(height: 14),
+            const AnnouncementCard(compact: true),
+          ],
           const SizedBox(height: 16),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,

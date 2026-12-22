@@ -53,9 +53,27 @@ class MainActivity : FlutterFragmentActivity() {
                         action = MlzVpnService.ACTION_STOP
                     }
                     startService(stopIntent)
+                    // Also publish directly: if the service was already
+                    // dead its stop path may never run, and the widget
+                    // must not keep a stale connected/error state.
+                    MlzWidgetState.publish(
+                        this, MlzWidgetState.STATE_DISCONNECTED, ""
+                    )
                     result.success("""{"state":"disconnected"}""")
                 }
                 "getStatus" -> result.success(currentStatus())
+                // Wave 2.3.0: the app forwards snapshot transitions the
+                // service cannot see (healing, engine gone, server
+                // change) so widget/tile/notification stay truthful.
+                "publishWidgetState" -> {
+                    val state = call.argument<String>("state") ?: ""
+                    if (MlzWidgetState.isValidState(state)) {
+                        MlzWidgetState.publish(
+                            this, state, call.argument<String>("node_name")
+                        )
+                    }
+                    result.success(true)
+                }
                 "health" -> jsonCall(result) {
                     if (MlzCoreBridge.available()) MlzCoreBridge.health()
                     else """{"ok":false,"code":"core_unavailable"}"""
@@ -64,6 +82,42 @@ class MainActivity : FlutterFragmentActivity() {
                 // Diagnostics can run without a live VPN: the Go bridge falls
                 // back to local network/DNS probes when the tunnel is stopped.
                 "runDiagnostics" -> jsonCall(result) { MlzCoreBridge.runDiagnostics() }
+                // Wave 2.2.0: speed is measured through the tunnel, so the
+                // core must be up; without it this fails closed instead of
+                // measuring the direct line.
+                "runSpeedTest" -> jsonCall(result) { requireCore(); MlzCoreBridge.runSpeedTest() }
+                // Wave 2.4.0: anonymous mode, DNS/IP leak check and
+                // kill-switch self-test. Deliberately NOT requireCore():
+                // the setting must be changeable while disconnected and
+                // the checks answer honestly (connected=false /
+                // supported=false) without a live tunnel. A missing AAR
+                // still fails closed with a Persian error via jsonCall.
+                "setAnonymousMode" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    jsonCall(result) { MlzCoreBridge.setAnonymousMode(enabled) }
+                }
+                "leakCheck" -> jsonCall(result) { MlzCoreBridge.leakCheck() }
+                "killSwitchSelfTest" -> jsonCall(result) { MlzCoreBridge.killSwitchSelfTest() }
+                // Wave 2.4.0 invite-a-friend: native share sheet, no new
+                // dependency. Falls back to copy on the Dart side when
+                // no activity can handle the intent.
+                "shareText" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    if (text.isBlank()) {
+                        result.success(false)
+                    } else {
+                        try {
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, text)
+                            }
+                            startActivity(Intent.createChooser(send, "معرفی MLZ VPN به دوست"))
+                            result.success(true)
+                        } catch (e: Throwable) {
+                            result.success(false)
+                        }
+                    }
+                }
                 "autoHealDiagnostics" -> jsonCall(result) { requireCore(); MlzCoreBridge.autoHealDiagnostics() }
                 "toggleLan" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
@@ -184,6 +238,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun handleConnect(args: Map<String, Any?>, result: MethodChannel.Result) {
         if (!MlzCoreBridge.available()) {
+            MlzWidgetState.publish(this, MlzWidgetState.STATE_ERROR, "")
             result.error(
                 "CORE_UNAVAILABLE",
                 "هسته بومی اندروید (mlz-core.aar) در این بسته وجود ندارد؛ اتصال به‌صورت امن مسدود شد.",
@@ -215,6 +270,7 @@ class MainActivity : FlutterFragmentActivity() {
                 launchVpnService(args)
                 res?.success("""{"state":"connecting"}""")
             } else {
+                MlzWidgetState.publish(this, MlzWidgetState.STATE_ERROR, "")
                 res?.error("VPN_DENIED", "مجوز ایجاد اتصال VPN توسط کاربر تایید نشد", null)
             }
         }

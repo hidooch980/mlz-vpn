@@ -71,6 +71,11 @@ type Fetcher struct {
 	// Wave 2.1.0 honest feed status for UI and diagnostics reports.
 	source  string // "network" | "cache" | "seeds"
 	lastErr error
+	// feed-smart: consecutive failed syncs drive an exponential retry
+	// backoff; lastGoodMirror is tried first on the next sync.
+	failures       int
+	nextRetry      time.Time
+	lastGoodMirror string
 }
 
 // FeedStatus is the honest, user-visible state of the signed feed.
@@ -81,6 +86,10 @@ type FeedStatus struct {
 	Stale       bool
 	NodeCount   int
 	LastError   string
+	// feed-smart honest retry state for UI/diagnostics.
+	Urgent              bool
+	ConsecutiveFailures int
+	NextRetryInSeconds  int64
 }
 
 // FeedStatus returns the current feed state; a stale feed is labelled,
@@ -105,6 +114,11 @@ func (f *Fetcher) FeedStatus(now time.Time) FeedStatus {
 	}
 	if f.lastErr != nil {
 		st.LastError = f.lastErr.Error()
+	}
+	st.Urgent = f.cachedFeed == nil || now.Sub(f.cachedFeed.GeneratedAt) > FeedUrgentAfter
+	st.ConsecutiveFailures = f.failures
+	if f.nextRetry.After(now) {
+		st.NextRetryInSeconds = int64(f.nextRetry.Sub(now).Seconds())
 	}
 	return st
 }
@@ -170,12 +184,28 @@ func (f *Fetcher) loadCachedFeed(now time.Time) {
 func (f *Fetcher) CachedNodes() ([]model.Node, time.Time) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	if len(f.cachedNodes) > 0 {
-		out := make([]model.Node, len(f.cachedNodes))
-		copy(out, f.cachedNodes)
-		return out, f.lastFetched
+	if len(f.cachedNodes) == 0 {
+		return convertFeedNodes(f.cfg.EmbeddedSeeds), f.lastFetched
 	}
-	return convertFeedNodes(f.cfg.EmbeddedSeeds), f.lastFetched
+	out := make([]model.Node, len(f.cachedNodes))
+	copy(out, f.cachedNodes)
+	// feed-smart: a stale feed keeps working, but the fresh embedded
+	// bootstrap seeds join the pool so dead feed nodes are not the only
+	// option. Dedup by endpoint; feed nodes keep priority order.
+	if f.cachedFeed == nil || time.Since(f.cachedFeed.GeneratedAt) > FeedUrgentAfter {
+		seen := make(map[string]bool, len(out))
+		for _, n := range out {
+			seen[n.Address+"/"+strconv.Itoa(n.Port)+"/"+n.Protocol] = true
+		}
+		for _, seed := range convertFeedNodes(f.cfg.EmbeddedSeeds) {
+			key := seed.Address + "/" + strconv.Itoa(seed.Port) + "/" + seed.Protocol
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, seed)
+			}
+		}
+	}
+	return out, f.lastFetched
 }
 
 // SyncIfDue refreshes the signed feed when the 5-minute (or 15-minute battery) window elapses.
@@ -187,12 +217,22 @@ func (f *Fetcher) CachedNodes() ([]model.Node, time.Time) {
 func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, localHTTPProxyPort int) (updated bool, err error) {
 	now := time.Now()
 	f.mu.Lock()
-	last := f.lastAttempt
-	if !force && !ShouldRefresh(last, now, batterySaver) {
-		f.mu.Unlock()
-		return false, nil
+	urgent := f.cachedFeed == nil || now.Sub(f.cachedFeed.GeneratedAt) > FeedUrgentAfter
+	if !force {
+		// feed-smart: urgent (stale/no feed) retries on the short backoff
+		// schedule; a fresh feed keeps the calm 5/15-minute interval.
+		if urgent {
+			if now.Before(f.nextRetry) {
+				f.mu.Unlock()
+				return false, nil
+			}
+		} else if !ShouldRefresh(f.lastAttempt, now, batterySaver) {
+			f.mu.Unlock()
+			return false, nil
+		}
 	}
 	f.lastAttempt = now
+	mirrors := f.orderedMirrorsLocked()
 	f.mu.Unlock()
 
 	client := f.clientForPort(localHTTPProxyPort)
@@ -207,7 +247,7 @@ func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, 
 			case <-time.After(feedRetryBackoff):
 			}
 		}
-		for _, mirrorURL := range f.cfg.FeedURLs {
+		for _, mirrorURL := range mirrors {
 			req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, mirrorURL, nil)
 			if reqErr != nil {
 				lastErr = reqErr
@@ -260,6 +300,9 @@ func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, 
 				// Not modified: the same signed feed we already hold.
 				f.lastFetched = time.Now()
 				f.lastETag = newETag
+				f.failures = 0
+				f.nextRetry = time.Time{}
+				f.lastGoodMirror = mirrorURL
 				f.mu.Unlock()
 				return false, nil
 			}
@@ -279,6 +322,9 @@ func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, 
 			f.lastETag = newETag
 			f.lastSequence = payload.Sequence
 			f.lastFetched = time.Now()
+			f.failures = 0
+			f.nextRetry = time.Time{}
+			f.lastGoodMirror = mirrorURL
 			statePath := f.cfg.StatePath
 			cachePath := f.cfg.CachePath
 			f.mu.Unlock()
@@ -293,6 +339,8 @@ func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, 
 	}
 	f.mu.Lock()
 	f.lastErr = lastErr
+	f.failures++
+	f.nextRetry = time.Now().Add(feedBackoff(f.failures))
 	f.mu.Unlock()
 	return false, lastErr
 }
@@ -359,6 +407,38 @@ func convertFeedNodes(feedNodes []model.FeedNode) []model.Node {
 		parsed.Weight = fn.Weight
 		parsed.Dedicated = fn.Dedicated
 		out = append(out, parsed)
+	}
+	return out
+}
+
+// feedBackoff is the retry delay after n consecutive failed syncs:
+// 30s, 1m, 2m, then capped at 2m while urgent so a stale feed is retried
+// soon without hammering the mirrors.
+func feedBackoff(failures int) time.Duration {
+	if failures < 1 {
+		failures = 1
+	}
+	d := 30 * time.Second << (failures - 1)
+	if d > 2*time.Minute || d <= 0 {
+		d = 2 * time.Minute
+	}
+	return d
+}
+
+// orderedMirrorsLocked puts the last mirror that served a verified feed
+// first; the rest keep their configured order. Caller holds f.mu.
+func (f *Fetcher) orderedMirrorsLocked() []string {
+	out := make([]string, 0, len(f.cfg.FeedURLs))
+	for _, u := range f.cfg.FeedURLs {
+		if u == f.lastGoodMirror && u != "" {
+			out = append(out, u)
+			break
+		}
+	}
+	for _, u := range f.cfg.FeedURLs {
+		if u != f.lastGoodMirror {
+			out = append(out, u)
+		}
 	}
 	return out
 }

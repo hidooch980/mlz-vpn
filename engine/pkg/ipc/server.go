@@ -52,6 +52,8 @@ func NewServer(orch *orchestrator.Orchestrator, bearerToken string, onShutdown f
 	s.registerAutoReconnect(mux) // wave 1.1.0: /v1/auto-reconnect, /v1/network-changed
 	s.registerAPIExtras(mux)     // /v1/health and the hardened API (api.go)
 	s.registerUserFeatures(mux)  // wave 1.3.0: split tunnel, personal servers, usage
+	s.registerSpeedTest(mux)     // wave 2.2.0: /v1/speedtest through the live tunnel
+	s.registerWave240(mux)       // wave 2.4.0: anonymous mode, leak check, kill-switch self-test
 
 	s.httpServer = &http.Server{
 		Handler:           s.withMiddleware(mux),

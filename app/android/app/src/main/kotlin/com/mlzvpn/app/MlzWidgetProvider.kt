@@ -49,10 +49,9 @@ class MlzWidgetProvider : AppWidgetProvider() {
         val views = RemoteViews(context.packageName, R.layout.mlz_widget)
         views.setTextViewText(R.id.mlz_widget_status, MlzWidgetState.statusLabelFA(state))
         views.setTextViewText(R.id.mlz_widget_action, MlzWidgetState.actionLabelFA(state))
-        val node = MlzWidgetState.nodeName(context)
         views.setTextViewText(
             R.id.mlz_widget_node,
-            if (state == MlzWidgetState.STATE_CONNECTED && node.isNotBlank()) node else "MLZ VPN"
+            MlzWidgetState.nodeLabelFA(state, MlzWidgetState.nodeName(context))
         )
         val toggleIntent = Intent(context, MlzWidgetProvider::class.java).apply {
             action = ACTION_TOGGLE
@@ -72,7 +71,9 @@ class MlzWidgetProvider : AppWidgetProvider() {
                 action = MlzVpnService.ACTION_STOP
             }
             context.startService(stop)
-            MlzWidgetState.publish(context, MlzWidgetState.STATE_DISCONNECTED)
+            MlzWidgetState.publish(
+                context, MlzWidgetState.STATE_DISCONNECTED, ""
+            )
             return
         }
         if (VpnService.prepare(context) != null) {
@@ -93,6 +94,8 @@ class MlzWidgetProvider : AppWidgetProvider() {
         } else {
             context.startService(start)
         }
-        MlzWidgetState.publish(context, MlzWidgetState.STATE_CONNECTING)
+        // Fresh attempt: clear the previous server name so the widget
+        // never implies it is reconnecting to that server.
+        MlzWidgetState.publish(context, MlzWidgetState.STATE_CONNECTING, "")
     }
 }

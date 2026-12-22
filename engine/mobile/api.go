@@ -49,8 +49,8 @@ func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, p
 	runner := newAndroidRunner(cacheDir, tunFD, protector, networkJSON)
 	activeRunner = runner
 	orch = orchestrator.New(orchestrator.Config{
-		CurrentBuild:   210,
-		CurrentVersion: "2.1.0",
+		CurrentBuild:   240,
+		CurrentVersion: "2.4.0",
 		CacheDir:       cacheDir,
 		RuleSetDir:     ruleSetDir,
 		AndroidLibDir:  nativeLibDir,
@@ -406,6 +406,79 @@ func Health() (out string) {
 		res["state"] = o.Snapshot().State
 	}
 	b, _ := json.Marshal(res)
+	return string(b)
+}
+
+// SpeedTestJSON runs the wave 2.2.0 in-app real speed test through the
+// live tunnel and returns the JSON report (download/upload/ping/jitter,
+// unmeasured parts flagged honestly). Kotlin calls it from the
+// runSpeedTest method channel.
+func SpeedTestJSON() (out string) {
+	defer recoverJSON("SpeedTestJSON", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	if o == nil {
+		return `{"ok":false,"error_fa":"هسته هنوز راه‌اندازی نشده است؛ اول وصل شوید."}`
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	b, err := json.Marshal(o.RunSpeedTest(ctx))
+	if err != nil {
+		return `{"ok":false,"error_fa":"نتیجه تست سرعت خوانده نشد."}`
+	}
+	return string(b)
+}
+
+// SetAnonymousModeJSON toggles the wave 2.4.0 anonymous no-log mode:
+// learning, history and usage stop being recorded and stored copies are
+// cleared. Kotlin calls it from the setAnonymousMode method channel.
+func SetAnonymousModeJSON(enabled bool) (out string) {
+	defer recoverJSON("SetAnonymousModeJSON", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	if o == nil {
+		return `{"ok":false,"enabled":false,"error_fa":"هسته هنوز راه‌اندازی نشده است."}`
+	}
+	o.SetAnonymousMode(enabled)
+	b, _ := json.Marshal(map[string]any{"ok": true, "enabled": o.AnonymousMode()})
+	return string(b)
+}
+
+// LeakCheckJSON runs the wave 2.4.0 DNS/IP leak check through the live
+// tunnel and returns the honest JSON report.
+func LeakCheckJSON() (out string) {
+	defer recoverJSON("LeakCheckJSON", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	if o == nil {
+		return `{"ok":false,"connected":false,"error_fa":"هسته هنوز راه‌اندازی نشده است؛ اول وصل شوید."}`
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	b, err := json.Marshal(o.LeakCheck(ctx))
+	if err != nil {
+		return `{"ok":false,"error_fa":"نتیجه بررسی نشت خوانده نشد."}`
+	}
+	return string(b)
+}
+
+// KillSwitchSelfTestJSON verifies the kill-switch lockdown path without
+// interrupting the user's connection and returns the JSON result.
+func KillSwitchSelfTestJSON() (out string) {
+	defer recoverJSON("KillSwitchSelfTestJSON", &out)
+	mu.Lock()
+	o := orch
+	mu.Unlock()
+	if o == nil {
+		return `{"ok":false,"supported":false,"detail_fa":"هسته هنوز راه‌اندازی نشده است."}`
+	}
+	b, err := json.Marshal(o.KillSwitchSelfTest())
+	if err != nil {
+		return `{"ok":false,"supported":false,"detail_fa":"نتیجه خودآزمایی خوانده نشد."}`
+	}
 	return string(b)
 }
 

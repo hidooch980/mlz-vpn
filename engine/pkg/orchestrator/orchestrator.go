@@ -110,13 +110,18 @@ type StatusSnapshot struct {
 	Stats          model.TrafficStats      `json:"stats"`
 	LastSyncUnix   int64                   `json:"last_sync_unix"`
 	// Wave 2.1.0 honest feed state: a stale feed is labelled, not hidden.
-	FeedStale         bool                `json:"feed_stale,omitempty"`
-	FeedAgeSeconds    int64               `json:"feed_age_seconds,omitempty"`
-	FeedSource        string              `json:"feed_source,omitempty"`
-	FeedGeneratedUnix int64               `json:"feed_generated_unix,omitempty"`
-	LastIPTest        *model.IPTestResult `json:"last_ip_test,omitempty"`
-	LAN               lan.ShareInfo       `json:"lan"`
-	ErrorMessageFA    string              `json:"error_message_fa,omitempty"`
+	FeedStale         bool   `json:"feed_stale,omitempty"`
+	FeedAgeSeconds    int64  `json:"feed_age_seconds,omitempty"`
+	FeedSource        string `json:"feed_source,omitempty"`
+	FeedGeneratedUnix int64  `json:"feed_generated_unix,omitempty"`
+	// feed-smart: urgent retry state so the UI can say when the next
+	// automatic mirror attempt happens instead of looking stuck.
+	FeedUrgent           bool                `json:"feed_urgent,omitempty"`
+	FeedNextRetrySeconds int64               `json:"feed_next_retry_seconds,omitempty"`
+	FeedSyncFailures     int                 `json:"feed_sync_failures,omitempty"`
+	LastIPTest           *model.IPTestResult `json:"last_ip_test,omitempty"`
+	LAN                  lan.ShareInfo       `json:"lan"`
+	ErrorMessageFA       string              `json:"error_message_fa,omitempty"`
 	// KillSwitch is the setting of the current session; KillSwitchActive is
 	// true while the block-all lockdown core is holding traffic.
 	KillSwitch       bool `json:"kill_switch"`
@@ -147,6 +152,24 @@ type StatusSnapshot struct {
 	// LastProbeUnix is when servers were last tested (0 = never); the
 	// in-app server-health report shows it next to per-country rows.
 	LastProbeUnix int64 `json:"last_probe_unix,omitempty"`
+	// Wave 2.2.0 per-operator profile: detected operator, what its
+	// starting profile does, and the protocol family this device has
+	// actually learned works on this operator/network (empty until
+	// proven by real connects; learning never leaves the device).
+	OperatorID          string `json:"operator_id,omitempty"`
+	OperatorTitleFA     string `json:"operator_title_fa,omitempty"`
+	OperatorProfileFA   string `json:"operator_profile_fa,omitempty"`
+	LearnedBestFamilyFA string `json:"learned_best_family_fa,omitempty"`
+	// Wave 2.2.0 auto-reconnect accounting: how many network-change
+	// failovers actually ran and when the last one did.
+	AutoReconnectCount    int   `json:"auto_reconnect_count,omitempty"`
+	LastAutoReconnectUnix int64 `json:"last_auto_reconnect_unix,omitempty"`
+	// Wave 2.4.0: the explicit shutdown plan for the currently detected
+	// filtering mode (resilience.ShutdownPlanFA) and the anonymous
+	// no-log mode flag. The plan names adapter-ready requirements; it
+	// never claims a step without its binary/server will run.
+	ShutdownPlanFA string `json:"shutdown_plan_fa,omitempty"`
+	AnonymousMode  bool   `json:"anonymous_mode"`
 }
 
 // Orchestrator owns the complete VPN runtime state machine.
@@ -202,12 +225,17 @@ type Orchestrator struct {
 	autoReconnect     bool
 	lastNetworkChange time.Time
 	lastConnectReq    ConnectRequest
+	// Wave 2.2.0 auto-reconnect loop guard + accounting.
+	autoReconnectLog   []time.Time
+	autoReconnectCount int
+	lastAutoReconnect  time.Time
 
-	res   resilienceState // resilience hook: shutdown-mode state (resilience.go)
-	wave  waveState       // wave 1.2.0: selector learning, profiles, multipath
-	user  userState       // wave 1.3.0: split tunnel, personal servers, usage
-	guard connectGuard
-	live  *liveness
+	res     resilienceState // resilience hook: shutdown-mode state (resilience.go)
+	wave    waveState       // wave 1.2.0: selector learning, profiles, multipath
+	user    userState       // wave 1.3.0: split tunnel, personal servers, usage
+	guard   connectGuard
+	wave240 wave240State // wave 2.4.0: anonymous (no-log) mode
+	live    *liveness
 }
 
 // New constructs an Orchestrator with defaults and embedded dependencies.
@@ -285,6 +313,7 @@ func withFeedState(cfg Config) subscription.FeedSourceConfig {
 
 // Snapshot returns a thread-safe copy of the current VPN status for the UI.
 func (o *Orchestrator) Snapshot() StatusSnapshot {
+	shutdownPlanFA := resilience.ShutdownPlanFA(o.effectiveResult().Mode) // wave 2.4.0
 	o.mu.RLock()
 	defer o.mu.RUnlock()
 
@@ -310,6 +339,7 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 		}
 		health[k] = h
 	}
+	operatorID, operatorTitleFA, operatorProfileFA, learnedBestFA := o.operatorSnapshotFields()
 	return StatusSnapshot{
 		State:          o.state,
 		TunnelMode:     o.tunnelMode,
@@ -329,9 +359,12 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 			}
 			return feedStatus.GeneratedAt.Unix()
 		}(),
-		LastIPTest:     o.lastIPTest,
-		LAN:            o.lanInfo,
-		ErrorMessageFA: o.errorMsgFA,
+		FeedUrgent:           feedStatus.Urgent,
+		FeedNextRetrySeconds: feedStatus.NextRetryInSeconds,
+		FeedSyncFailures:     feedStatus.ConsecutiveFailures,
+		LastIPTest:           o.lastIPTest,
+		LAN:                  o.lanInfo,
+		ErrorMessageFA:       o.errorMsgFA,
 
 		KillSwitch:       o.killSwitch,
 		KillSwitchActive: o.lockdownActive,
@@ -348,14 +381,27 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 		}(),
 		Countries: probe.SummarizeCountriesWithHealth(
 			platformNodes(append(cached, o.user.personal.Nodes()...)), health),
-		LastProbeUnix:   o.lastProbeUnix,
-		SplitTunnel:     o.SplitTunnel(),
-		PersonalCount:   o.user.personal.Count(),
-		ActivePersonal:  o.activeNode != nil && o.activeNode.Personal,
-		DedicatedCount:  countDedicated(cached),
-		ActiveDedicated: o.activeNode != nil && o.activeNode.Dedicated,
-		PersonalServers: o.user.personal.Public(),
-		Usage:           o.UsageSummary(7),
+		LastProbeUnix:       o.lastProbeUnix,
+		SplitTunnel:         o.SplitTunnel(),
+		PersonalCount:       o.user.personal.Count(),
+		ActivePersonal:      o.activeNode != nil && o.activeNode.Personal,
+		DedicatedCount:      countDedicated(cached),
+		ActiveDedicated:     o.activeNode != nil && o.activeNode.Dedicated,
+		PersonalServers:     o.user.personal.Public(),
+		Usage:               o.UsageSummary(7),
+		OperatorID:          operatorID,
+		OperatorTitleFA:     operatorTitleFA,
+		OperatorProfileFA:   operatorProfileFA,
+		LearnedBestFamilyFA: learnedBestFA,
+		ShutdownPlanFA:      shutdownPlanFA,
+		AnonymousMode:       o.AnonymousMode(),
+		AutoReconnectCount:  o.autoReconnectCount,
+		LastAutoReconnectUnix: func() int64 {
+			if o.lastAutoReconnect.IsZero() {
+				return 0
+			}
+			return o.lastAutoReconnect.Unix()
+		}(),
 	}
 }
 
@@ -398,9 +444,12 @@ func (o *Orchestrator) rankForConnect(ctx context.Context, nodes []model.Node, m
 
 	now := time.Now()
 	delays := make(map[string]int, len(all))
+	anonymous := o.AnonymousMode() // wave 2.4.0: ranking uses in-hand results, records nothing
 	for _, r := range all {
 		ok := r.Err == nil && r.RealDelayMS > 0
-		o.history.RecordProbe(r.Node, ok, r.RealDelayMS)
+		if !anonymous {
+			o.history.RecordProbe(r.Node, ok, r.RealDelayMS)
+		}
 		if ok {
 			delays[probe.NodeKey(r.Node)] = r.RealDelayMS
 		} else {
@@ -410,7 +459,13 @@ func (o *Orchestrator) rankForConnect(ctx context.Context, nodes []model.Node, m
 	o.recordHealth(all, delays, now)
 
 	conditions := probe.InferNetworkConditions(all, &udpOK)
-	familyBonus, burned := o.waveLearningInputs() // wave 1.2.0 smart selector
+	familyBonus, burned := o.waveLearningInputs() // wave 1.2.0 smart selector + 2.2.0 operator profile
+	// Wave 2.2.0: per-server learned bonus on this operator/network.
+	candidateNodes := make([]model.Node, 0, len(all))
+	for _, r := range all {
+		candidateNodes = append(candidateNodes, r.Node)
+	}
+	nodeBonus := o.waveNodeBonus(candidateNodes)
 	rank := func(results []probe.ProbeResult) []probe.ProbeResult {
 		return probe.Prioritize(results, probe.PriorityInput{
 			Mode:           mode,
@@ -420,6 +475,7 @@ func (o *Orchestrator) rankForConnect(ctx context.Context, nodes []model.Node, m
 			Now:            time.Now(),
 			FamilyBonus:    familyBonus,
 			BurnedFamilies: burned,
+			NodeBonus:      nodeBonus,
 		})
 	}
 	ranked := rank(all)
@@ -457,6 +513,9 @@ func (o *Orchestrator) rankForConnect(ctx context.Context, nodes []model.Node, m
 
 // recordHealth stores one probe round for the server-health report.
 func (o *Orchestrator) recordHealth(all []probe.ProbeResult, delays map[string]int, now time.Time) {
+	if o.AnonymousMode() { // wave 2.4.0: no connection history in no-log mode
+		return
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.lastDelays == nil {
@@ -487,6 +546,9 @@ func (o *Orchestrator) recordHealth(all []probe.ProbeResult, delays map[string]i
 // recordQuality merges quality samples (keyed by node ID) into the health
 // report state.
 func (o *Orchestrator) recordQuality(samples map[string]probe.QualitySample, all []probe.ProbeResult) {
+	if o.AnonymousMode() { // wave 2.4.0
+		return
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.lastHealth == nil {
@@ -606,6 +668,11 @@ func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
 	} else if len(o.fallbacks) > 0 {
 		feedMsgFA += " مسیرهای اضطراری (WARP، سایفون و Tor) هم وصل نشدند: " + trimConnectionError(fbErr.Error())
 	}
+	// feed-smart: never fail silently — name the feed age and point at
+	// the one-tap diagnostics report when the feed is stale.
+	if note := o.feedStaleNoteFA(); note != "" {
+		feedMsgFA += " " + note
+	}
 	o.failWith(feedMsgFA)
 	return feedErr
 }
@@ -683,38 +750,66 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	// carry the actual proxy protocol. Retrying more distinct endpoints is the
 	// difference between "no server worked" and a usable connection on hostile
 	// networks.
+	mode := o.effectiveResult().Mode
+	// Wave 2.4.0 intranet: the DNS tunnel is the one path that can ride a
+	// domestic resolver during an international shutdown, so when a
+	// candidate exists it gets its chance before the ranked attempts and
+	// long before the generic WARP/Psiphon/Tor fallback chain. A missing
+	// binary/server still fails closed inside the attempt.
+	dnsTunnelTried := false
+	if mode == resilience.ModeIntranet && o.resilienceHasLastResort() {
+		dnsTunnelTried = true
+		if chosen := o.resilienceLastResort(ctx, req); chosen != nil {
+			return chosen, "", nil
+		}
+		o.stopCores()
+	}
 	attempts := shortlistConnectionAttempts(ranked, 8)
-	attempts = append(attempts, untestedWaveCandidates(nodes, ranked)...) // wave 1.2.0 sidecars, health-check gated
+	// Wave 2.4.0: in whitelist/intranet the shutdown sidecars
+	// (dnstt/slipstream/conjure) are tried ahead of the ordinary
+	// untested sidecars.
+	untested := orderShutdownCandidates(untestedWaveCandidates(nodes, ranked), mode)
+	attempts = append(attempts, untested...) // wave 1.2.0 sidecars, health-check gated
+	if dnsTunnelTried {
+		// The feed dnstt nodes were already part of the early DNS-tunnel
+		// attempt; do not retry the same transport in the loop.
+		kept := attempts[:0]
+		for _, a := range attempts {
+			if a.Node.Engine != model.CoreDNSTT {
+				kept = append(kept, a)
+			}
+		}
+		attempts = kept
+	}
 	var lastErr error
 	for i := range attempts {
 		candidate := attempts[i]
 		o.waveAttemptSetup(req, ranked, candidate.Node) // wave 1.2.0 multipath pair
 		if err := o.startCoresForNode(ctx, candidate.Node, req); err != nil {
 			lastErr = err
-			o.history.RecordConnect(candidate.Node, false, 0)
-			o.recordWaveLearning(candidate.Node, false)
+			o.recordConnectOutcome(candidate.Node, false, 0) // wave 2.4.0: anonymous-aware
 			o.stopCores()
 			continue
 		}
 		delay, err := o.verifyTunnel(ctx, 6*time.Second)
 		if err != nil {
 			lastErr = err
-			o.history.RecordConnect(candidate.Node, false, 0)
-			o.recordWaveLearning(candidate.Node, false)
+			o.recordConnectOutcome(candidate.Node, false, 0)
 			o.stopCores()
 			continue
 		}
 		if delay > 0 {
 			attempts[i].RealDelayMS = delay
 		}
-		o.history.RecordConnect(candidate.Node, true, attempts[i].RealDelayMS)
-		o.recordWaveLearning(candidate.Node, true) // wave 1.2.0
-		_ = o.history.Save()
+		o.recordConnectOutcome(candidate.Node, true, attempts[i].RealDelayMS)
+		o.saveHistory()
 		return &attempts[i], "", nil
 	}
-	_ = o.history.Save()
-	if chosen := o.resilienceLastResort(ctx, req); chosen != nil { // resilience hook: DNS tunnel last resort
-		return chosen, "", nil
+	o.saveHistory()
+	if !dnsTunnelTried {
+		if chosen := o.resilienceLastResort(ctx, req); chosen != nil { // resilience hook: DNS tunnel last resort
+			return chosen, "", nil
+		}
 	}
 	msg := fmt.Sprintf("هیچ‌کدام از %d مسیر برتر اتصال سالم برقرار نکردند؛ ممکن است سرورها در شبکهٔ شما مسدود یا خاموش باشند. فید را تازه کنید یا حالت هسته/کشور را تغییر دهید.", len(attempts))
 	if lastErr != nil && !strings.Contains(strings.ToLower(lastErr.Error()), "health check") {
@@ -1098,7 +1193,8 @@ func (o *Orchestrator) launchSingBox(ctx context.Context, req ConnectRequest, op
 	}
 
 	// Persist active config in cache for debug/diagnostics visibility.
-	if o.cfg.CacheDir != "" {
+	// Wave 2.4.0: never in anonymous mode (it names the live server).
+	if o.cfg.CacheDir != "" && !o.AnonymousMode() {
 		_ = os.MkdirAll(o.cfg.CacheDir, 0o755)
 		_ = os.WriteFile(filepath.Join(o.cfg.CacheDir, "active-singbox.json"), sbJSON, 0o600)
 	}
@@ -1597,6 +1693,17 @@ func trimConnectionError(raw string) string {
 		return string(runes[:160]) + "…"
 	}
 	return raw
+}
+
+// feedStaleNoteFA explains a stale feed in the failure message and
+// suggests the diagnostics report; empty when the feed is fresh.
+func (o *Orchestrator) feedStaleNoteFA() string {
+	st := o.fetcher.FeedStatus(time.Now())
+	if (!st.Stale && !st.Urgent) || st.AgeSeconds <= 0 {
+		return ""
+	}
+	age := fmt.Sprintf("%d دقیقه", st.AgeSeconds/60)
+	return "فید سرورها کهنه است (سن: " + age + ") و برنامه خودکار از آینه‌ها دوباره می‌گیرد؛ اگر وصل نشد، از بخش عیب‌یابی گزارش را کپی و ارسال کنید."
 }
 
 func (o *Orchestrator) failWith(msgFA string) {

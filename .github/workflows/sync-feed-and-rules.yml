@@ -21,8 +21,13 @@ on:
     # Wave 2.1.0: denser, offset schedules so one dropped GitHub schedule
     # cannot strand the feed for hours (2026-12-21 incident). The
     # feed-freshness guard workflow is the second line of defence.
+    # feed-smart: several independent offset crons; GitHub drops
+    # individual schedule firings, so redundancy is the point. The
+    # concurrency group below serialises runs, so extra firings queue
+    # instead of piling up, and a queued run re-tests the newest feed.
     - cron: '*/15 * * * *'
     - cron: '7,37 * * * *'
+    - cron: '23,53 * * * *'
     - cron: '17 */3 * * *'
     - cron: '47 */3 * * *'
   workflow_dispatch:

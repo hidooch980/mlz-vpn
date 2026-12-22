@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/user_features.dart';
 import '../models/vpn_models.dart';
+import '../models/wave240.dart';
 import 'auto_connect.dart';
 import 'desktop_platform.dart';
 import 'engine_bridge.dart';
@@ -38,7 +39,12 @@ typedef _ShellExecuteWDart = int Function(
 ///   macOS administrator prompt) and shuts down cleanly on Disconnect.
 /// The file keeps its historical name; [WindowsEngineBridge] is an alias.
 class DesktopEngineBridge
-    implements EngineBridge, AutoConnectBridge, UserFeaturesBridge {
+    implements
+        EngineBridge,
+        AutoConnectBridge,
+        UserFeaturesBridge,
+        SpeedTestBridge,
+        Wave240Bridge {
   Process? _unprivilegedProc;
   EngineHttpClient? _api;
   bool _isElevatedSession = false;
@@ -344,6 +350,59 @@ class DesktopEngineBridge
       'tunnel_mode': tunnelMode == TunnelModeOption.tun ? 'tun' : 'proxy',
     });
     return DiagnosticsReportModel.fromJson(res);
+  }
+
+  /// Wave 2.2.0: measured through the tunnel by the engine. Unlike
+  /// diagnostics this never starts a fresh engine just to measure: with
+  /// no running engine there is no tunnel, and a direct measurement
+  /// would be a lie about the VPN speed. The controller tells the user
+  /// to connect first; this is the fail-closed backstop.
+  @override
+  Future<SpeedTestResultModel> runSpeedTest() async {
+    if (_api == null) {
+      throw const EngineApiException(
+        code: EngineApiException.codeNotInitialized,
+        messageFA:
+            'تست سرعت از مسیر تونل انجام می‌شود؛ اول وصل شوید، بعد تست را اجرا کنید.',
+      );
+    }
+    final res = await _request('POST', '/v1/speedtest');
+    return SpeedTestResultModel.fromJson(res);
+  }
+
+  /// Wave 2.4.0 anonymous mode. Starts the unprivileged proxy engine
+  /// when none is running so the choice is persisted by the engine
+  /// even while disconnected; a later TUN connect restarts the engine
+  /// and reads the persisted flag back.
+  @override
+  Future<bool> setAnonymousMode(bool enabled) async {
+    if (_api == null) {
+      await _ensureStarted(TunnelModeOption.proxy);
+    }
+    final res = await _request('POST', '/v1/anonymous', {'enabled': enabled});
+    return res['enabled'] == true;
+  }
+
+  /// Wave 2.4.0 DNS/IP leak check. With no engine running there is no
+  /// tunnel to leak from; the proxy engine is started (like
+  /// diagnostics) so the answer comes from the engine itself
+  /// (connected=false), never invented by the UI.
+  @override
+  Future<LeakCheckResultModel> leakCheck() async {
+    if (_api == null) {
+      await _ensureStarted(TunnelModeOption.proxy);
+    }
+    final res = await _request('POST', '/v1/leak-check');
+    return LeakCheckResultModel.fromJson(res);
+  }
+
+  @override
+  Future<KillSwitchSelfTestModel> killSwitchSelfTest() async {
+    if (_api == null) {
+      await _ensureStarted(TunnelModeOption.proxy);
+    }
+    final res = await _request('POST', '/v1/killswitch/selftest');
+    return KillSwitchSelfTestModel.fromJson(res);
   }
 
   @override

@@ -2,12 +2,19 @@ import 'package:flutter/services.dart';
 
 import '../models/user_features.dart';
 import '../models/vpn_models.dart';
+import '../models/wave240.dart';
 import 'engine_bridge.dart';
 import 'engine_errors.dart';
 
 /// Android bridge communicating with Kotlin MlzVpnService (which hosts mlz-core.aar).
 class AndroidEngineBridge
-    implements EngineBridge, AutoConnectBridge, UserFeaturesBridge {
+    implements
+        EngineBridge,
+        AutoConnectBridge,
+        UserFeaturesBridge,
+        SpeedTestBridge,
+        WidgetStateBridge,
+        Wave240Bridge {
   static const _channel = MethodChannel('com.mlzvpn.app/engine');
 
   /// Calls the Kotlin bridge and decodes its JSON reply. Kotlin errors
@@ -50,6 +57,12 @@ class AndroidEngineBridge
     'disconnect': Duration(seconds: 15),
     'testIpHealth': Duration(seconds: 35),
     'runDiagnostics': Duration(minutes: 2),
+    // Wave 2.2.0: the tunnel speed test may take ~40 s end to end.
+    'runSpeedTest': Duration(seconds: 90),
+    // Wave 2.4.0 leak check probes DNS/IP through the tunnel.
+    'leakCheck': Duration(seconds: 60),
+    'killSwitchSelfTest': Duration(seconds: 45),
+    'setAnonymousMode': Duration(seconds: 20),
     'autoHealDiagnostics': Duration(minutes: 3),
     'checkUpdate': Duration(seconds: 60),
     'downloadUpdate': Duration(minutes: 6),
@@ -105,6 +118,37 @@ class AndroidEngineBridge
   }) async {
     final res = await _invokeJson('autoHealDiagnostics');
     return DiagnosticsReportModel.fromJson(res);
+  }
+
+  /// Wave 2.2.0: measured through the tunnel by the Go core
+  /// (`mobile.SpeedTestJSON` via Kotlin); partial results come back with
+  /// per-metric measured flags instead of failing the whole call.
+  @override
+  Future<SpeedTestResultModel> runSpeedTest() async {
+    final res = await _invokeJson('runSpeedTest');
+    return SpeedTestResultModel.fromJson(res);
+  }
+
+  /// Wave 2.4.0: anonymous mode / leak check / kill-switch self-test
+  /// via the Kotlin channel (`mobile.SetAnonymousModeJSON` etc.).
+  /// None of them requires a live tunnel: the Go core answers
+  /// honestly while disconnected (connected=false, supported=false).
+  @override
+  Future<bool> setAnonymousMode(bool enabled) async {
+    final res = await _invokeJson('setAnonymousMode', {'enabled': enabled});
+    return res['enabled'] == true;
+  }
+
+  @override
+  Future<LeakCheckResultModel> leakCheck() async {
+    final res = await _invokeJson('leakCheck');
+    return LeakCheckResultModel.fromJson(res);
+  }
+
+  @override
+  Future<KillSwitchSelfTestModel> killSwitchSelfTest() async {
+    final res = await _invokeJson('killSwitchSelfTest');
+    return KillSwitchSelfTestModel.fromJson(res);
   }
 
   @override
@@ -217,6 +261,18 @@ class AndroidEngineBridge
   Future<UsageSummary?> usageSummary({int days = 7}) async {
     final res = await _invokeJson('usageSummary', {'days': days});
     return UsageSummary.fromSnapshot(res['usage']);
+  }
+
+  @override
+  Future<void> publishWidgetState(String wireState, {String? nodeName}) async {
+    // Fire-and-forget surface sync: a missing handler (older native
+    // side) must never break the connection flow.
+    try {
+      await _channel.invokeMethod<bool>('publishWidgetState', {
+        'state': wireState,
+        'node_name': nodeName,
+      });
+    } catch (_) {}
   }
 
   @override

@@ -225,7 +225,26 @@ object MlzCoreBridge {
 
     fun runDiagnostics(): String = invoke("runDiagnostics")
 
+    // Wave 2.2.0 tunnel speed test. Go: mobile.SpeedTestJSON() string;
+    // gomobile exposes it as speedTestJSON (same convention as
+    // getStatusJSON / personalServersJSON above). May take ~40 s; the
+    // caller runs it on the engine executor, never the main thread.
+    fun runSpeedTest(): String = invoke("speedTestJSON")
+
     fun autoHealDiagnostics(): String = invoke("autoHealDiagnostics")
+
+    // Wave 2.4.0 anonymous mode / leak check / kill-switch self-test.
+    // Go: mobile.SetAnonymousModeJSON(enabled) / mobile.LeakCheckJSON() /
+    // mobile.KillSwitchSelfTestJSON(); gomobile exposes them with a
+    // lower-case first letter, same convention as speedTestJSON above.
+    // None requires a live tunnel: the core answers honestly while
+    // disconnected, so callers must not gate these on `initialized`.
+    fun setAnonymousMode(enabled: Boolean): String =
+        invoke("setAnonymousModeJSON", enabled)
+
+    fun leakCheck(): String = invoke("leakCheckJSON")
+
+    fun killSwitchSelfTest(): String = invoke("killSwitchSelfTestJSON")
 
     fun toggleLan(enabled: Boolean, usePin: Boolean): String =
         invoke("toggleLANSharing", enabled, usePin)

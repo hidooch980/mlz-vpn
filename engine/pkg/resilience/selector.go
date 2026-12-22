@@ -80,7 +80,13 @@ func (s *LearningStore) Record(operator, networkKey, family string, ok bool) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := learningKey(operator, networkKey, family)
+	s.foldLocked(learningKey(operator, networkKey, family), ok)
+}
+
+// foldLocked folds one outcome into the record at key. Caller holds s.mu.
+// Family and node records share the same EWMA and persistence; only the
+// key differs (node keys carry the "node:" prefix, see RecordNode).
+func (s *LearningStore) foldLocked(key string, ok bool) {
 	st, seen := s.stats[key]
 	if !seen {
 		st.SuccessEWMA = 0.5
@@ -121,6 +127,9 @@ func (s *LearningStore) Bonus(operator, networkKey string) map[string]float64 {
 			continue
 		}
 		family := strings.TrimPrefix(k, prefix)
+		if strings.HasPrefix(family, nodeKeyPrefix) {
+			continue // per-node record, not a protocol family
+		}
 		out[family] = (clamp01f(st.SuccessEWMA) - 0.5) * 0.4
 	}
 	return out
@@ -137,11 +146,85 @@ func (s *LearningStore) Burned(operator, networkKey string) map[string]bool {
 	prefix := learningKey(operator, networkKey, "")
 	now := s.now().Unix()
 	for k, st := range s.stats {
-		if strings.HasPrefix(k, prefix) && st.BurnedUntilUnix > now {
-			out[strings.TrimPrefix(k, prefix)] = true
+		if !strings.HasPrefix(k, prefix) || st.BurnedUntilUnix <= now {
+			continue
 		}
+		family := strings.TrimPrefix(k, prefix)
+		if strings.HasPrefix(family, nodeKeyPrefix) {
+			continue // per-node record, not a protocol family
+		}
+		out[family] = true
 	}
 	return out
+}
+
+// nodeKeyPrefix separates per-node records from family records inside
+// the same store: a node key is operator|network|node:<nodeID>, so the
+// family scans above (Bonus/Burned/BestFamily) must skip it instead of
+// reporting "node:<id>" as a protocol family.
+const nodeKeyPrefix = "node:"
+
+func nodeLearningKey(operator, networkKey, nodeID string) string {
+	return learningKey(operator, networkKey, "") + nodeKeyPrefix + strings.TrimSpace(nodeID)
+}
+
+// RecordNode folds one real connection outcome for a single server on
+// this operator/network (wave 2.2.0 per-node learning, alongside the
+// per-family learning). Same EWMA and persistence as Record.
+func (s *LearningStore) RecordNode(operator, networkKey, nodeID string, ok bool) {
+	if s == nil || strings.TrimSpace(nodeID) == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.foldLocked(nodeLearningKey(operator, networkKey, nodeID), ok)
+}
+
+// NodeBonus returns the learned ranking adjustment for one server on
+// this operator/network, in [-0.2, 0.2]; an unseen server gets 0.
+func (s *LearningStore) NodeBonus(operator, networkKey, nodeID string) float64 {
+	if s == nil || strings.TrimSpace(nodeID) == "" {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, seen := s.stats[nodeLearningKey(operator, networkKey, nodeID)]
+	if !seen || st.Samples == 0 {
+		return 0
+	}
+	return (clamp01f(st.SuccessEWMA) - 0.5) * 0.4
+}
+
+// BestFamily returns the protocol family with the best learned success
+// EWMA on this operator/network, considering only families with at
+// least 2 samples so one lucky connect cannot crown a family. Ties
+// break toward more samples, then the lexicographically smaller name,
+// so the answer is deterministic. ok=false when nothing qualifies.
+func (s *LearningStore) BestFamily(operator, networkKey string) (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prefix := learningKey(operator, networkKey, "")
+	best := ""
+	var bestStats FamilyStats
+	for k, st := range s.stats {
+		if !strings.HasPrefix(k, prefix) || st.Samples < 2 {
+			continue
+		}
+		family := strings.TrimPrefix(k, prefix)
+		if family == "" || strings.HasPrefix(family, nodeKeyPrefix) {
+			continue
+		}
+		if best == "" ||
+			st.SuccessEWMA > bestStats.SuccessEWMA ||
+			(st.SuccessEWMA == bestStats.SuccessEWMA && st.Samples > bestStats.Samples) ||
+			(st.SuccessEWMA == bestStats.SuccessEWMA && st.Samples == bestStats.Samples && family < best) {
+			best, bestStats = family, st
+		}
+	}
+	return best, best != ""
 }
 
 // Stats returns one family's record (diagnostics/tests).
@@ -282,4 +365,20 @@ func ApplyProfileHints(nodes []model.Node, profile ProtocolProfile, seed uint64,
 		out[i].Params = params
 	}
 	return out
+}
+
+// Clear wipes every learned record from memory and disk (wave 2.4.0
+// anonymous mode). The store stays usable; later records start fresh.
+func (s *LearningStore) Clear() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.stats = map[string]FamilyStats{}
+	path := s.path
+	s.mu.Unlock()
+	if path != "" {
+		_ = os.Remove(path)
+		_ = os.Remove(path + ".tmp")
+	}
 }

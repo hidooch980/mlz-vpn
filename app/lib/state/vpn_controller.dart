@@ -11,9 +11,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/app_strings.dart';
 import '../models/user_features.dart';
 import '../models/vpn_models.dart';
+import '../models/wave240.dart';
+import '../services/announcements.dart';
 import '../services/auto_connect.dart';
 import '../services/engine_bridge.dart';
 import '../services/engine_errors.dart';
+import '../services/widget_state.dart';
 
 class MlzAppState {
   final VpnConnectionState connState;
@@ -68,6 +71,8 @@ class MlzAppState {
   final bool multipath;
   final bool feedStale;
   final int feedAgeSeconds;
+  final bool feedUrgent;
+  final int feedNextRetrySeconds;
   final String? feedSource;
   final String? secondaryNodeName;
 
@@ -84,6 +89,62 @@ class MlzAppState {
   final int dedicatedCount;
   final bool activeDedicated;
   final UsageSummary? usage;
+
+  /// Wave 2.3.0 selected usage range (7 or 30 days). Always reflects
+  /// the range [usage] actually covers; if the engine cannot serve
+  /// the requested range this stays on the range still shown.
+  final int usageDays;
+  final bool usageRangeLoading;
+  final String? usageRangeErrorFA;
+
+  /// Wave 2.2.0 operator profile + auto-reconnect counters from the
+  /// engine snapshot (unknown/zero until the engine reports them).
+  final OperatorStatusModel operatorStatus;
+
+  /// Wave 2.2.0 tunnel speed test.
+  final bool speedTestRunning;
+  final SpeedTestResultModel? speedTestResult;
+  final String? speedTestErrorFA;
+
+  /// Wave 2.4.0 full anonymous mode (no logs). The engine snapshot is
+  /// the source of truth once it reports `anonymous_mode`; the local
+  /// preference only seeds the switch before the first snapshot.
+  final bool anonymousMode;
+  final bool anonymousBusy;
+  final String? anonymousErrorFA;
+
+  /// Wave 2.4.0 lite mode for weak phones: fewer animations/effects
+  /// and less frequent background checks. Default off, stored locally,
+  /// coordinated with battery saver (lite implies battery saver).
+  final bool liteMode;
+
+  /// Wave 2.4.0 current shutdown plan from the engine snapshot
+  /// (`shutdown_plan_fa`); null when the engine reports none.
+  final String? shutdownPlanFA;
+
+  /// Wave 2.4.0 DNS/IP leak check + kill-switch self-test.
+  final bool leakCheckRunning;
+  final LeakCheckResultModel? leakCheckResult;
+  final String? leakCheckErrorFA;
+  final bool killSwitchSelfTestRunning;
+  final KillSwitchSelfTestModel? killSwitchSelfTestResult;
+  final String? killSwitchSelfTestErrorFA;
+
+  /// Wave 2.4.0 in-app announcements: bundled fallback until a fresh
+  /// copy is read from the public repo. [announcementFetchFailed]
+  /// makes the fallback label honest instead of pretending freshness.
+  final List<Announcement> announcements;
+  final AnnouncementSource announcementSource;
+  final bool announcementFetchFailed;
+  final bool announcementRefreshing;
+  final String? dismissedAnnouncementId;
+
+  /// Wave 2.4.0 better-server banner dismissal (cooldown gate).
+  final String? betterServerDismissedKey;
+  final int betterServerDismissedAtUnix;
+
+  /// Active server name from the snapshot ('' when none reported).
+  final String activeNodeName;
 
   AppStrings get strings => AppStrings(language);
 
@@ -131,6 +192,8 @@ class MlzAppState {
     this.multipath = false,
     this.feedStale = false,
     this.feedAgeSeconds = 0,
+    this.feedUrgent = false,
+    this.feedNextRetrySeconds = 0,
     this.feedSource,
     this.secondaryNodeName,
     this.language = AppLanguage.fa,
@@ -142,6 +205,32 @@ class MlzAppState {
     this.dedicatedCount = 0,
     this.activeDedicated = false,
     this.usage,
+    this.usageDays = 7,
+    this.usageRangeLoading = false,
+    this.usageRangeErrorFA,
+    this.operatorStatus = OperatorStatusModel.unknown,
+    this.speedTestRunning = false,
+    this.speedTestResult,
+    this.speedTestErrorFA,
+    this.anonymousMode = false,
+    this.anonymousBusy = false,
+    this.anonymousErrorFA,
+    this.liteMode = false,
+    this.shutdownPlanFA,
+    this.leakCheckRunning = false,
+    this.leakCheckResult,
+    this.leakCheckErrorFA,
+    this.killSwitchSelfTestRunning = false,
+    this.killSwitchSelfTestResult,
+    this.killSwitchSelfTestErrorFA,
+    this.announcements = bundledAnnouncements,
+    this.announcementSource = AnnouncementSource.bundled,
+    this.announcementFetchFailed = false,
+    this.announcementRefreshing = false,
+    this.dismissedAnnouncementId,
+    this.betterServerDismissedKey,
+    this.betterServerDismissedAtUnix = 0,
+    this.activeNodeName = '',
   });
 
   static const Object _unset = Object();
@@ -183,6 +272,8 @@ class MlzAppState {
     bool? multipath,
     bool? feedStale,
     int? feedAgeSeconds,
+    bool? feedUrgent,
+    int? feedNextRetrySeconds,
     Object? feedSource = _unset,
     Object? secondaryNodeName = _unset,
     AppLanguage? language,
@@ -194,6 +285,32 @@ class MlzAppState {
     int? dedicatedCount,
     bool? activeDedicated,
     Object? usage = _unset,
+    int? usageDays,
+    bool? usageRangeLoading,
+    Object? usageRangeErrorFA = _unset,
+    OperatorStatusModel? operatorStatus,
+    bool? speedTestRunning,
+    Object? speedTestResult = _unset,
+    Object? speedTestErrorFA = _unset,
+    bool? anonymousMode,
+    bool? anonymousBusy,
+    Object? anonymousErrorFA = _unset,
+    bool? liteMode,
+    Object? shutdownPlanFA = _unset,
+    bool? leakCheckRunning,
+    Object? leakCheckResult = _unset,
+    Object? leakCheckErrorFA = _unset,
+    bool? killSwitchSelfTestRunning,
+    Object? killSwitchSelfTestResult = _unset,
+    Object? killSwitchSelfTestErrorFA = _unset,
+    List<Announcement>? announcements,
+    AnnouncementSource? announcementSource,
+    bool? announcementFetchFailed,
+    bool? announcementRefreshing,
+    Object? dismissedAnnouncementId = _unset,
+    Object? betterServerDismissedKey = _unset,
+    int? betterServerDismissedAtUnix,
+    String? activeNodeName,
   }) {
     return MlzAppState(
       connState: connState ?? this.connState,
@@ -244,6 +361,8 @@ class MlzAppState {
       multipath: multipath ?? this.multipath,
       feedStale: feedStale ?? this.feedStale,
       feedAgeSeconds: feedAgeSeconds ?? this.feedAgeSeconds,
+      feedUrgent: feedUrgent ?? this.feedUrgent,
+      feedNextRetrySeconds: feedNextRetrySeconds ?? this.feedNextRetrySeconds,
       feedSource: identical(feedSource, _unset)
           ? this.feedSource
           : feedSource as String?,
@@ -259,7 +378,88 @@ class MlzAppState {
       dedicatedCount: dedicatedCount ?? this.dedicatedCount,
       activeDedicated: activeDedicated ?? this.activeDedicated,
       usage: identical(usage, _unset) ? this.usage : usage as UsageSummary?,
+      usageDays: usageDays ?? this.usageDays,
+      usageRangeLoading: usageRangeLoading ?? this.usageRangeLoading,
+      usageRangeErrorFA: identical(usageRangeErrorFA, _unset)
+          ? this.usageRangeErrorFA
+          : usageRangeErrorFA as String?,
+      operatorStatus: operatorStatus ?? this.operatorStatus,
+      speedTestRunning: speedTestRunning ?? this.speedTestRunning,
+      speedTestResult: identical(speedTestResult, _unset)
+          ? this.speedTestResult
+          : speedTestResult as SpeedTestResultModel?,
+      speedTestErrorFA: identical(speedTestErrorFA, _unset)
+          ? this.speedTestErrorFA
+          : speedTestErrorFA as String?,
+      anonymousMode: anonymousMode ?? this.anonymousMode,
+      anonymousBusy: anonymousBusy ?? this.anonymousBusy,
+      anonymousErrorFA: identical(anonymousErrorFA, _unset)
+          ? this.anonymousErrorFA
+          : anonymousErrorFA as String?,
+      liteMode: liteMode ?? this.liteMode,
+      shutdownPlanFA: identical(shutdownPlanFA, _unset)
+          ? this.shutdownPlanFA
+          : shutdownPlanFA as String?,
+      leakCheckRunning: leakCheckRunning ?? this.leakCheckRunning,
+      leakCheckResult: identical(leakCheckResult, _unset)
+          ? this.leakCheckResult
+          : leakCheckResult as LeakCheckResultModel?,
+      leakCheckErrorFA: identical(leakCheckErrorFA, _unset)
+          ? this.leakCheckErrorFA
+          : leakCheckErrorFA as String?,
+      killSwitchSelfTestRunning:
+          killSwitchSelfTestRunning ?? this.killSwitchSelfTestRunning,
+      killSwitchSelfTestResult: identical(killSwitchSelfTestResult, _unset)
+          ? this.killSwitchSelfTestResult
+          : killSwitchSelfTestResult as KillSwitchSelfTestModel?,
+      killSwitchSelfTestErrorFA: identical(killSwitchSelfTestErrorFA, _unset)
+          ? this.killSwitchSelfTestErrorFA
+          : killSwitchSelfTestErrorFA as String?,
+      announcements: announcements ?? this.announcements,
+      announcementSource: announcementSource ?? this.announcementSource,
+      announcementFetchFailed:
+          announcementFetchFailed ?? this.announcementFetchFailed,
+      announcementRefreshing:
+          announcementRefreshing ?? this.announcementRefreshing,
+      dismissedAnnouncementId: identical(dismissedAnnouncementId, _unset)
+          ? this.dismissedAnnouncementId
+          : dismissedAnnouncementId as String?,
+      betterServerDismissedKey: identical(betterServerDismissedKey, _unset)
+          ? this.betterServerDismissedKey
+          : betterServerDismissedKey as String?,
+      betterServerDismissedAtUnix:
+          betterServerDismissedAtUnix ?? this.betterServerDismissedAtUnix,
+      activeNodeName: activeNodeName ?? this.activeNodeName,
     );
+  }
+
+  /// Latest announcement the user has not dismissed (home card).
+  Announcement? get visibleAnnouncement {
+    for (final a in announcements) {
+      if (a.id != dismissedAnnouncementId) return a;
+    }
+    return null;
+  }
+
+  /// Wave 2.4.0 better-server banner content, or null when no much
+  /// faster measured country exists or the suggestion is in its
+  /// dismissal cooldown. Pure logic lives in wave240.dart.
+  BetterServerSuggestion? get betterServer {
+    final suggestion = betterServerSuggestion(
+      connected: connState == VpnConnectionState.connected,
+      connectedSeconds: connectedSeconds,
+      currentPingMs: realDelayMs,
+      selectedCountryCode: country.code,
+      countries: countries,
+    );
+    if (suggestion == null) return null;
+    return shouldShowBetterServer(
+      suggestion,
+      dismissedKey: betterServerDismissedKey,
+      dismissedAtUnix: betterServerDismissedAtUnix,
+    )
+        ? suggestion
+        : null;
   }
 }
 
@@ -285,11 +485,43 @@ class VpnController extends StateNotifier<MlzAppState> {
   /// arrives after the user cancelled cannot flip the UI back to "connected".
   int _connectGeneration = 0;
 
+  /// Last state forwarded to the Android widget/tile (wave 2.3.0), so
+  /// the 1-second poll only republishes real transitions.
+  VpnConnectionState? _publishedWidgetState;
+  String? _publishedWidgetNode;
+
+  /// Forwards a transition to the home widget / Quick Settings tile.
+  /// The VpnService publishes start/connected/stop itself; this covers
+  /// what only the app sees: healing, engine-gone errors, in-app
+  /// disconnect and the active server name changing mid-session.
+  void _publishWidget(VpnConnectionState next, {String? nodeName}) {
+    final bridge = _bridge;
+    if (bridge is! WidgetStateBridge) return;
+    if (!shouldPublishWidgetState(
+      previousState: _publishedWidgetState,
+      previousNode: _publishedWidgetNode,
+      nextState: next,
+      nextNode: nodeName,
+    )) {
+      return;
+    }
+    _publishedWidgetState = next;
+    if (nodeName != null) _publishedWidgetNode = nodeName.trim();
+    unawaited((bridge as WidgetStateBridge)
+        .publishWidgetState(widgetWireState(next), nodeName: nodeName));
+  }
+
   /// Consecutive status failures tolerated before the UI reports that the
   /// engine is gone instead of showing a stale "connected".
   static const int maxPollFailures = 3;
 
-  VpnController(this._bridge) : super(const MlzAppState()) {
+  final Future<List<Announcement>?> Function() _announcementFetcher;
+
+  VpnController(
+    this._bridge, {
+    Future<List<Announcement>?> Function()? announcementFetcher,
+  })  : _announcementFetcher = announcementFetcher ?? fetchRemoteAnnouncements,
+        super(const MlzAppState()) {
     _ready = _loadPrefs();
   }
 
@@ -324,6 +556,8 @@ class VpnController extends StateNotifier<MlzAppState> {
     final autoBoot = prefs.getBool('auto_connect_boot') ?? false;
     final autoReconnect = prefs.getBool('auto_reconnect_network') ?? true;
     final tunnelIdx = prefs.getInt('tunnel_mode') ?? 0;
+    final anonymous = prefs.getBool('anonymous_mode') ?? false;
+    final lite = prefs.getBool('lite_mode') ?? false;
     final language = AppLanguage.fromCode(prefs.getString('app_language'));
     var splitTunnel = SplitTunnelSettings.off;
     final splitRaw = prefs.getString('split_tunnel_json');
@@ -345,7 +579,6 @@ class VpnController extends StateNotifier<MlzAppState> {
       themeMode: ThemeMode.values[themeIndex.clamp(0, 2)],
       appLockEnabled: appLock,
       isUnlocked: !appLock,
-      batterySaver: battery,
       killSwitch: killSwitch,
       autoConnectOnBoot: autoBoot,
       autoReconnect: autoReconnect,
@@ -353,6 +586,14 @@ class VpnController extends StateNotifier<MlzAppState> {
       appVersion: version,
       language: language,
       splitTunnel: splitTunnel,
+      anonymousMode: anonymous,
+      liteMode: lite,
+      // Lite implies battery saver; heal a stored pair that drifted.
+      batterySaver: lite ? true : battery,
+      dismissedAnnouncementId: prefs.getString('dismissed_announcement_id'),
+      betterServerDismissedKey: prefs.getString('better_server_dismissed_key'),
+      betterServerDismissedAtUnix:
+          prefs.getInt('better_server_dismissed_at_unix') ?? 0,
     );
     // Keep the platform wiring in sync with the persisted settings (the
     // Android BootReceiver and the engine read their own stores).
@@ -375,7 +616,10 @@ class VpnController extends StateNotifier<MlzAppState> {
       final prefs = await SharedPreferences.getInstance();
       final last = prefs.getInt('last_update_check_ms') ?? 0;
       final now = DateTime.now().millisecondsSinceEpoch;
-      if (now - last < const Duration(minutes: 10).inMilliseconds) return;
+      final interval = state.liteMode
+          ? backgroundCheckInterval(liteMode: true)
+          : const Duration(minutes: 10);
+      if (now - last < interval.inMilliseconds) return;
     } catch (_) {}
     await checkForUpdates(silent: true);
   }
@@ -402,6 +646,7 @@ class VpnController extends StateNotifier<MlzAppState> {
             errorMessageFA:
                 'تنظیم تقسیم تونل به هسته نرسید؛ برای جلوگیری از نشت ترافیک اتصال انجام نشد: ${_cleanError(e)}',
           );
+          _publishWidget(VpnConnectionState.error);
           return;
         }
       }
@@ -414,6 +659,7 @@ class VpnController extends StateNotifier<MlzAppState> {
         fallbackStatusFA: null,
         lastIpTest: null,
         connectedSeconds: 0);
+    _publishWidget(VpnConnectionState.connecting, nodeName: '');
     // While the engine walks feed servers and then the emergency chain
     // (WARP -> Psiphon -> Tor), surface which fallback is being tried.
     final progressTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
@@ -423,7 +669,11 @@ class VpnController extends StateNotifier<MlzAppState> {
         final status = fallbackStatusFromSnapshot(snap);
         if (generation == _connectGeneration &&
             state.connState == VpnConnectionState.connecting) {
-          state = state.copyWith(fallbackStatusFA: status);
+          state = state.copyWith(
+            fallbackStatusFA: status,
+            operatorStatus:
+                OperatorStatusModel.fromSnapshot(snap) ?? state.operatorStatus,
+          );
         }
       } catch (_) {}
     });
@@ -450,6 +700,7 @@ class VpnController extends StateNotifier<MlzAppState> {
         fallbackStatusFA: null,
         lastIpTest: null,
       );
+      _publishWidget(VpnConnectionState.error);
       // Automatic invisible diagnosis after a failed connection: the report is
       // ready when the user opens the diagnostics screen, without hiding the
       // original connection error.
@@ -493,6 +744,7 @@ class VpnController extends StateNotifier<MlzAppState> {
       errorMessageFA: failure,
       fallbackStatusFA: null,
     );
+    _publishWidget(VpnConnectionState.disconnected, nodeName: '');
   }
 
   void _stopTelemetryPoll() {
@@ -503,7 +755,8 @@ class VpnController extends StateNotifier<MlzAppState> {
 
   void _startTelemetryPoll() {
     _stopTelemetryPoll();
-    _pollTimer = Timer.periodic(const Duration(seconds: 1), (_) => pollOnce());
+    _pollTimer = Timer.periodic(
+        telemetryPollInterval(liteMode: state.liteMode), (_) => pollOnce());
   }
 
   /// One status poll. Exposed for tests. Overlapping polls are skipped (a slow
@@ -516,7 +769,9 @@ class VpnController extends StateNotifier<MlzAppState> {
   @visibleForTesting
   Future<void> pollOnce() async {
     if (state.connState == VpnConnectionState.connected) {
-      state = state.copyWith(connectedSeconds: state.connectedSeconds + 1);
+      state = state.copyWith(
+          connectedSeconds: state.connectedSeconds +
+              telemetryPollInterval(liteMode: state.liteMode).inSeconds);
     }
     if (_pollInFlight) return;
     _pollInFlight = true;
@@ -544,6 +799,7 @@ class VpnController extends StateNotifier<MlzAppState> {
           downloadBps: 0,
           errorMessageFA: 'ارتباط با هستهٔ برنامه قطع شد؛ دوباره وصل شوید.',
         );
+        _publishWidget(VpnConnectionState.error);
       }
     } finally {
       _pollInFlight = false;
@@ -571,7 +827,28 @@ class VpnController extends StateNotifier<MlzAppState> {
         (serverError == null || serverError.isEmpty);
 
     final countries = CountryChoice.listFromStatus(snap['countries']);
+    // Wave 2.3.0: snapshots always carry the 7-day usage summary. It
+    // may replace the shown summary only when it covers the selected
+    // range; otherwise the selected range stays and just its live
+    // counters refresh, so the 30-day chart never silently shrinks.
+    final snapUsage = UsageSummary.fromSnapshot(snap['usage']);
+    UsageSummary? nextUsage = state.usage;
+    var nextUsageDays = state.usageDays;
+    if (snapUsage != null) {
+      if (snapshotUsageMatchesRange(
+          selectedDays: state.usageDays, snapshotDays: snapUsage.days.length)) {
+        nextUsage = snapUsage;
+      } else if (state.usage != null) {
+        nextUsage = state.usage!.withLiveCounters(snapUsage);
+      } else {
+        // Nothing shown yet: show what the engine sent and label the
+        // range as what it really is.
+        nextUsage = snapUsage;
+        nextUsageDays = normalizeUsageDays(snapUsage.days.length);
+      }
+    }
     state = state.copyWith(
+      usageDays: nextUsageDays,
       lastProbeUnix:
           (snap['last_probe_unix'] as num?)?.toInt() ?? state.lastProbeUnix,
       countries: countries,
@@ -600,6 +877,9 @@ class VpnController extends StateNotifier<MlzAppState> {
       multipath: snap['multipath'] == true,
       feedStale: snap['feed_stale'] == true,
       feedAgeSeconds: (snap['feed_age_seconds'] as num?)?.toInt() ?? 0,
+      feedUrgent: snap['feed_urgent'] == true,
+      feedNextRetrySeconds:
+          (snap['feed_next_retry_seconds'] as num?)?.toInt() ?? 0,
       feedSource: (snap['feed_source'] as String?)?.trim(),
       secondaryNodeName: (snap['secondary_node_name'] as String?)?.trim(),
       personalServers: snap['personal_servers'] == null
@@ -608,7 +888,30 @@ class VpnController extends StateNotifier<MlzAppState> {
       activePersonal: snap['active_personal'] == true,
       dedicatedCount: (snap['dedicated_count'] as num?)?.toInt() ?? 0,
       activeDedicated: snap['active_dedicated'] == true,
-      usage: UsageSummary.fromSnapshot(snap['usage']) ?? state.usage,
+      usage: nextUsage,
+      // Null (older engine / disconnected stub) keeps the previous
+      // operator profile instead of wiping it.
+      operatorStatus:
+          OperatorStatusModel.fromSnapshot(snap) ?? state.operatorStatus,
+      // Wave 2.4.0: only a snapshot that actually carries the keys may
+      // move these; an older engine keeps the previous values.
+      anonymousMode: snap['anonymous_mode'] is bool
+          ? snap['anonymous_mode'] as bool
+          : state.anonymousMode,
+      shutdownPlanFA: snap.containsKey('shutdown_plan_fa')
+          ? _nonEmptyOrNull(snap['shutdown_plan_fa'])
+          : state.shutdownPlanFA,
+      activeNodeName:
+          (snap['active_node_name'] as String?)?.trim() ?? state.activeNodeName,
+    );
+    // Wave 2.3.0: forward every snapshot transition (healing, engine
+    // error/disconnected mid-session, server change) to widget/tile.
+    final activeNode = (snap['active_node_name'] as String?)?.trim();
+    _publishWidget(
+      st,
+      nodeName: (activeNode != null && activeNode.isNotEmpty)
+          ? activeNode
+          : (st == VpnConnectionState.disconnected ? '' : null),
     );
     if (st == VpnConnectionState.connected &&
         !_ipAutoTested &&
@@ -637,9 +940,13 @@ class VpnController extends StateNotifier<MlzAppState> {
     try {
       final snap = await _bridge.getStatus();
       final rows = CountryChoice.listFromStatus(snap['countries']);
-      if (rows != null) {
-        state =
-            state.copyWith(countries: rows, country: _refreshSelected(rows));
+      final operator = OperatorStatusModel.fromSnapshot(snap);
+      if (rows != null || operator != null) {
+        state = state.copyWith(
+          countries: rows,
+          country: rows == null ? null : _refreshSelected(rows),
+          operatorStatus: operator ?? state.operatorStatus,
+        );
       }
     } catch (_) {}
   }
@@ -707,9 +1014,270 @@ class VpnController extends StateNotifier<MlzAppState> {
   }
 
   Future<void> setBatterySaver(bool enabled) async {
-    state = state.copyWith(batterySaver: enabled);
+    // Lite mode includes battery saver; turning battery saver off
+    // therefore turns lite off too, so the two never contradict.
+    final liteOff = !enabled && state.liteMode;
+    state = state.copyWith(
+        batterySaver: enabled, liteMode: liteOff ? false : state.liteMode);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('battery_saver', enabled);
+    if (liteOff) {
+      await prefs.setBool('lite_mode', false);
+      if (_pollTimer != null) _startTelemetryPoll();
+    }
+  }
+
+  /// Wave 2.4.0 lite mode for weak phones. Turning it on also turns
+  /// battery saver on (lite is the stronger setting); turning it off
+  /// leaves battery saver as it is.
+  Future<void> setLiteMode(bool enabled) async {
+    state = state.copyWith(
+      liteMode: enabled,
+      batterySaver: enabled ? true : state.batterySaver,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('lite_mode', enabled);
+    if (enabled) await prefs.setBool('battery_saver', true);
+    if (_pollTimer != null) _startTelemetryPoll();
+  }
+
+  /// Wave 2.4.0 full anonymous mode. The switch only moves when the
+  /// engine confirms the applied state; a failure keeps the previous
+  /// state and explains itself in Persian. Nothing is faked locally.
+  Future<void> setAnonymousMode(bool enabled) async {
+    if (state.anonymousBusy) return;
+    final bridge = _bridge;
+    if (bridge is! Wave240Bridge) {
+      state = state.copyWith(
+        anonymousErrorFA: 'حالت ناشناس کامل در این نسخه در دسترس نیست.',
+      );
+      return;
+    }
+    state = state.copyWith(anonymousBusy: true, anonymousErrorFA: null);
+    try {
+      final applied = await (bridge as Wave240Bridge)
+          .setAnonymousMode(enabled)
+          .timeout(const Duration(seconds: 30));
+      state = state.copyWith(anonymousBusy: false, anonymousMode: applied);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('anonymous_mode', applied);
+    } catch (e) {
+      state = state.copyWith(
+        anonymousBusy: false,
+        anonymousErrorFA:
+            'تغییر حالت ناشناس به هسته نرسید و وضعیت قبلی ماند: ${_cleanError(e)}',
+      );
+    }
+  }
+
+  /// Wave 2.4.0 DNS/IP leak check, exactly as the engine measures it.
+  Future<void> runLeakCheck() async {
+    if (state.leakCheckRunning) return;
+    final bridge = _bridge;
+    if (bridge is! Wave240Bridge) {
+      state = state.copyWith(
+          leakCheckErrorFA: 'بررسی نشت در این نسخه در دسترس نیست.');
+      return;
+    }
+    state = state.copyWith(leakCheckRunning: true, leakCheckErrorFA: null);
+    try {
+      final result = await (bridge as Wave240Bridge)
+          .leakCheck()
+          .timeout(const Duration(seconds: 90));
+      state = state.copyWith(
+        leakCheckRunning: false,
+        leakCheckResult: result,
+        leakCheckErrorFA: result.errorFA.isEmpty ? null : result.errorFA,
+      );
+    } catch (e) {
+      state = state.copyWith(
+        leakCheckRunning: false,
+        leakCheckErrorFA: e is TimeoutException
+            ? 'بررسی نشت بیش از حد طول کشید؛ دوباره تلاش کنید.'
+            : 'بررسی نشت ناموفق بود: ${_cleanError(e)}',
+      );
+    }
+  }
+
+  /// Wave 2.4.0 kill-switch self-test, exactly as the engine reports.
+  Future<void> runKillSwitchSelfTest() async {
+    if (state.killSwitchSelfTestRunning) return;
+    final bridge = _bridge;
+    if (bridge is! Wave240Bridge) {
+      state = state.copyWith(
+          killSwitchSelfTestErrorFA:
+              'خودآزمایی کلید قطع در این نسخه در دسترس نیست.');
+      return;
+    }
+    state = state.copyWith(
+        killSwitchSelfTestRunning: true, killSwitchSelfTestErrorFA: null);
+    try {
+      final result = await (bridge as Wave240Bridge)
+          .killSwitchSelfTest()
+          .timeout(const Duration(seconds: 60));
+      state = state.copyWith(
+        killSwitchSelfTestRunning: false,
+        killSwitchSelfTestResult: result,
+      );
+    } catch (e) {
+      state = state.copyWith(
+        killSwitchSelfTestRunning: false,
+        killSwitchSelfTestErrorFA: e is TimeoutException
+            ? 'خودآزمایی کلید قطع بیش از حد طول کشید؛ دوباره تلاش کنید.'
+            : 'خودآزمایی کلید قطع ناموفق بود: ${_cleanError(e)}',
+      );
+    }
+  }
+
+  /// Wave 2.4.0 announcements: try the public repo, fall back to the
+  /// bundled list and label it. Throttled (6 h, 24 h in lite mode)
+  /// unless [force]; a failed fetch never invents an announcement.
+  Future<void> refreshAnnouncements({bool force = false}) async {
+    if (state.announcementRefreshing) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (!force) {
+      final last = prefs.getInt('last_announcement_check_ms') ?? 0;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - last <
+          backgroundCheckInterval(liteMode: state.liteMode).inMilliseconds) {
+        return;
+      }
+    }
+    state = state.copyWith(announcementRefreshing: true);
+    List<Announcement>? remote;
+    try {
+      remote = await _announcementFetcher();
+    } catch (_) {
+      remote = null;
+    }
+    await prefs.setInt(
+        'last_announcement_check_ms', DateTime.now().millisecondsSinceEpoch);
+    if (remote != null && remote.isNotEmpty) {
+      state = state.copyWith(
+        announcements: remote,
+        announcementSource: AnnouncementSource.remote,
+        announcementFetchFailed: false,
+        announcementRefreshing: false,
+      );
+    } else {
+      state = state.copyWith(
+        announcementFetchFailed: true,
+        announcementRefreshing: false,
+      );
+    }
+  }
+
+  Future<void> dismissAnnouncement(String id) async {
+    state = state.copyWith(dismissedAnnouncementId: id);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('dismissed_announcement_id', id);
+  }
+
+  /// Wave 2.4.0: hide this better-server suggestion for the cooldown.
+  Future<void> dismissBetterServer(BetterServerSuggestion suggestion) async {
+    final nowUnix = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    state = state.copyWith(
+      betterServerDismissedKey: suggestion.key,
+      betterServerDismissedAtUnix: nowUnix,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('better_server_dismissed_key', suggestion.key);
+    await prefs.setInt('better_server_dismissed_at_unix', nowUnix);
+  }
+
+  /// Wave 2.4.0: switch to the suggested country (reconnects through
+  /// the normal path, exactly like picking the country by hand).
+  Future<void> switchToBetterServer(BetterServerSuggestion suggestion) =>
+      selectCountry(suggestion.country);
+
+  /// Wave 2.4.0 settings backup export: settings only, no personal
+  /// server credential, no token, no app-lock flag.
+  String exportSettingsBackup() {
+    return SettingsBackup(
+      theme: state.themeMode.name,
+      language: state.language.code,
+      tunnelMode: state.tunnelMode.wireValue,
+      engineMode: state.engineMode.wireValue,
+      countryCode: state.country.code,
+      batterySaver: state.batterySaver,
+      killSwitch: state.killSwitch,
+      autoConnectOnBoot: state.autoConnectOnBoot,
+      autoReconnect: state.autoReconnect,
+      anonymousMode: state.anonymousMode,
+      liteMode: state.liteMode,
+      splitTunnel: state.splitTunnel,
+    ).encode();
+  }
+
+  /// Wave 2.4.0 settings backup import. Returns a Persian error or
+  /// null. Validation is all-or-nothing: a bad file changes nothing.
+  /// Country/engine-mode apply on the next connect (no silent
+  /// reconnect); anonymous mode is pushed to the engine first and a
+  /// failure there aborts the whole import.
+  Future<String?> importSettingsBackup(String raw) async {
+    final (backup, error) = SettingsBackup.decode(raw);
+    if (backup == null) return error;
+    if (backup.anonymousMode != state.anonymousMode) {
+      await setAnonymousMode(backup.anonymousMode);
+      if (state.anonymousMode != backup.anonymousMode) {
+        return state.anonymousErrorFA ??
+            'حالت ناشناس پشتیبان به هسته نرسید؛ هیچ تنظیم دیگری هم عوض نشد.';
+      }
+    }
+    final theme = ThemeMode.values.firstWhere((t) => t.name == backup.theme);
+    final tunnel = TunnelModeOption.values
+        .firstWhere((t) => t.wireValue == backup.tunnelMode);
+    final engine = EngineModeOption.values
+        .firstWhere((m) => m.wireValue == backup.engineMode);
+    CountryChoice country = CountryChoice.auto;
+    if (backup.countryCode != CountryChoice.autoCode) {
+      country = state.countries.firstWhere(
+        (c) => c.code == backup.countryCode,
+        orElse: () => CountryChoice(
+            code: backup.countryCode, nameFA: backup.countryCode, flag: ''),
+      );
+    }
+    state = state.copyWith(
+      themeMode: theme,
+      language: AppLanguage.fromCode(backup.language),
+      tunnelMode: tunnel,
+      engineMode: engine,
+      country: country,
+      batterySaver: backup.liteMode ? true : backup.batterySaver,
+      killSwitch: backup.killSwitch,
+      autoConnectOnBoot: backup.autoConnectOnBoot,
+      autoReconnect: backup.autoReconnect,
+      liteMode: backup.liteMode,
+      splitTunnel: backup.splitTunnel,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('theme_mode', theme.index);
+    await prefs.setString('app_language', backup.language);
+    await prefs.setInt('tunnel_mode', tunnel.index);
+    await prefs.setBool(
+        'battery_saver', backup.liteMode ? true : backup.batterySaver);
+    await prefs.setBool('kill_switch', backup.killSwitch);
+    await prefs.setBool('auto_connect_boot', backup.autoConnectOnBoot);
+    await prefs.setBool('auto_reconnect_network', backup.autoReconnect);
+    await prefs.setBool('lite_mode', backup.liteMode);
+    await prefs.setString(
+        'split_tunnel_json', jsonEncode(backup.splitTunnel.toJson()));
+    final bridge = _bridge;
+    if (bridge is AutoConnectBridge) {
+      unawaited((bridge as AutoConnectBridge)
+          .setAutoConnectOnBoot(backup.autoConnectOnBoot));
+      unawaited(
+          (bridge as AutoConnectBridge).setAutoReconnect(backup.autoReconnect));
+    }
+    if (bridge is UserFeaturesBridge) {
+      try {
+        await (bridge as UserFeaturesBridge).setSplitTunnel(backup.splitTunnel);
+      } catch (e) {
+        return 'تنظیمات برگردانده شد، ولی تقسیم تونل به هسته نرسید: ${_cleanError(e)}';
+      }
+    }
+    if (_pollTimer != null) _startTelemetryPoll();
+    return null;
   }
 
   /// Desktop TUN kill switch; applied on the next connect.
@@ -789,6 +1357,7 @@ class VpnController extends StateNotifier<MlzAppState> {
         errorMessageFA:
             'اتصال در زمان مورد انتظار برقرار نشد؛ چند لحظه بعد دوباره تلاش کنید.',
       );
+      _publishWidget(VpnConnectionState.error);
     }
     // The engine triggers the IP test as soon as it reports connected. Give it
     // a moment so the refreshed report can show the real exit instead of a
@@ -856,6 +1425,54 @@ class VpnController extends StateNotifier<MlzAppState> {
       final snap = await _bridge.getStatus();
       _applySnapshot(snap);
     } catch (_) {}
+  }
+
+  /// Pulls a fresh status snapshot (operator profile, countries) when a
+  /// screen that shows them opens. Failures keep the previous values.
+  Future<void> refreshEngineStatus() => _refreshStatusSnapshot();
+
+  /// Wave 2.2.0 real speed test through the tunnel. Refuses honestly
+  /// while disconnected: measuring the direct line and calling it the
+  /// VPN speed would be a lie. Partial results (some metrics not
+  /// measured) are stored as-is; the model labels them honestly.
+  Future<void> runSpeedTest() async {
+    if (state.speedTestRunning) return;
+    if (state.connState != VpnConnectionState.connected) {
+      state = state.copyWith(
+        speedTestErrorFA:
+            'تست سرعت از مسیر تونل انجام می‌شود؛ اول وصل شوید، بعد تست را اجرا کنید.',
+      );
+      return;
+    }
+    final bridge = _bridge;
+    if (bridge is! SpeedTestBridge) {
+      state = state.copyWith(
+        speedTestErrorFA: 'تست سرعت در این نسخه در دسترس نیست.',
+      );
+      return;
+    }
+    state = state.copyWith(speedTestRunning: true, speedTestErrorFA: null);
+    try {
+      final result = await (bridge as SpeedTestBridge)
+          .runSpeedTest()
+          .timeout(const Duration(seconds: 100));
+      state = state.copyWith(
+        speedTestRunning: false,
+        speedTestResult: result,
+        speedTestErrorFA: result.ok
+            ? null
+            : (result.errorFA.isNotEmpty
+                ? result.errorFA
+                : 'تست سرعت کامل نشد؛ دوباره تلاش کنید.'),
+      );
+    } catch (e) {
+      state = state.copyWith(
+        speedTestRunning: false,
+        speedTestErrorFA: e is TimeoutException
+            ? 'تست سرعت بیش از حد طول کشید؛ دوباره تلاش کنید.'
+            : 'تست سرعت ناموفق بود: ${_cleanError(e)}',
+      );
+    }
   }
 
   Future<void> toggleLanSharing(
@@ -1007,9 +1624,58 @@ class VpnController extends StateNotifier<MlzAppState> {
       state = state.copyWith(personalServers: servers);
     } catch (_) {}
     try {
-      final usage = await uf.usageSummary();
-      if (usage != null) state = state.copyWith(usage: usage);
+      final usage = await uf.usageSummary(days: state.usageDays);
+      if (usage != null && usage.days.length == state.usageDays) {
+        state = state.copyWith(usage: usage);
+      } else if (usage != null && state.usage == null) {
+        state = state.copyWith(
+          usage: usage,
+          usageDays: normalizeUsageDays(usage.days.length),
+        );
+      }
     } catch (_) {}
+  }
+
+  /// Wave 2.3.0: switch the usage chart between 7 and 30 days. The
+  /// selector only moves when the engine really returned that many
+  /// days; on failure the previous range stays on screen and says so,
+  /// instead of relabelling 7 days of data as 30.
+  Future<void> setUsageDays(int days) async {
+    final wanted = normalizeUsageDays(days);
+    if (wanted == state.usageDays && state.usage != null) return;
+    final bridge = _bridge;
+    if (bridge is! UserFeaturesBridge) {
+      state = state.copyWith(
+        usageRangeErrorFA:
+            'آمار مصرف در این نسخه در دسترس نیست؛ همان بازهٔ قبلی نمایش داده می‌شود.',
+      );
+      return;
+    }
+    state = state.copyWith(usageRangeLoading: true, usageRangeErrorFA: null);
+    try {
+      final usage =
+          await (bridge as UserFeaturesBridge).usageSummary(days: wanted);
+      if (usage == null || usage.days.length != wanted) {
+        state = state.copyWith(
+          usageRangeLoading: false,
+          usageRangeErrorFA:
+              'موتور بازهٔ $wanted روزه را برنگرداند؛ همان دادهٔ ${state.usageDays} روزهٔ قبلی نمایش داده می‌شود و عددی ساخته نشده است.',
+        );
+        return;
+      }
+      state = state.copyWith(
+        usage: usage,
+        usageDays: wanted,
+        usageRangeLoading: false,
+        usageRangeErrorFA: null,
+      );
+    } catch (_) {
+      state = state.copyWith(
+        usageRangeLoading: false,
+        usageRangeErrorFA:
+            'خواندن آمار $wanted روزه ممکن نشد؛ همان دادهٔ ${state.usageDays} روزهٔ قبلی نمایش داده می‌شود.',
+      );
+    }
   }
 
   Future<bool> addPersonalServer({
@@ -1114,4 +1780,9 @@ String? protocolStatusFromSnapshot(Map<String, dynamic> snap) {
         : 'اتصال چندمسیره فعال است؛ مسیر دوم: $secondary';
   }
   return null;
+}
+
+String? _nonEmptyOrNull(Object? raw) {
+  final text = raw is String ? raw.trim() : '';
+  return text.isEmpty ? null : text;
 }

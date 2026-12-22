@@ -240,6 +240,23 @@ class UsageSession {
       );
 }
 
+/// Wave 2.3.0 selectable usage ranges. The engine accepts any day
+/// count (capped at 90); the UI offers exactly these two.
+const List<int> usageRangeOptions = [7, 30];
+
+/// Anything outside [usageRangeOptions] falls back to the 7-day range
+/// the app has always shown — never an invented range.
+int normalizeUsageDays(int days) => usageRangeOptions.contains(days) ? days : 7;
+
+/// Whether an engine snapshot's usage block may replace the shown one.
+/// Snapshots always carry the 7-day summary, so while the user is
+/// looking at 30 days it must not silently shrink the chart back.
+bool snapshotUsageMatchesRange({
+  required int selectedDays,
+  required int snapshotDays,
+}) =>
+    snapshotDays == normalizeUsageDays(selectedDays);
+
 class UsageSummary {
   final List<UsageDay> days;
   final List<UsageSession> recentSessions;
@@ -263,6 +280,27 @@ class UsageSummary {
 
   int get maxDayBytes =>
       days.fold(0, (m, d) => d.totalBytes > m ? d.totalBytes : m);
+
+  /// Recorded totals over exactly the days in this summary (the range
+  /// the user selected). Days without data contribute their real zero;
+  /// nothing is estimated. Live session bytes are added by the caller,
+  /// like the today counters already do.
+  int get rangeDownloadBytes => days.fold(0, (sum, d) => sum + d.downloadBytes);
+  int get rangeUploadBytes => days.fold(0, (sum, d) => sum + d.uploadBytes);
+  int get rangeDaysWithData => days.where((d) => d.hasData).length;
+
+  /// Keeps this summary's day range/sessions but refreshes the live
+  /// counters from a snapshot summary (which is always 7-day). Used so
+  /// the 30-day chart stays put while today/current numbers stay live.
+  UsageSummary withLiveCounters(UsageSummary live) => UsageSummary(
+        days: days,
+        recentSessions: recentSessions,
+        todayUploadBytes: live.todayUploadBytes,
+        todayDownloadBytes: live.todayDownloadBytes,
+        totalSessions: live.totalSessions,
+        currentUploadBytes: live.currentUploadBytes,
+        currentDownloadBytes: live.currentDownloadBytes,
+      );
 
   factory UsageSummary.fromJson(Map<String, dynamic> j) => UsageSummary(
         days: ((j['days'] as List<dynamic>?) ?? const [])

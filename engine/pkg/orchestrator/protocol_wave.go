@@ -50,10 +50,18 @@ func (o *Orchestrator) waveInit() {
 }
 
 // SetOperatorHint records the carrier/operator name when the platform can
-// provide it (Android TelephonyManager). Empty keeps network-only learning.
+// provide it (Android TelephonyManager). Wave 2.2.0: known Iranian
+// operators are stored under their canonical ID so the per-operator
+// profile and learning survive carrier-name spelling differences; an
+// unknown name is kept raw for honest display. Empty keeps network-only
+// learning. The hint never leaves the device.
 func (o *Orchestrator) SetOperatorHint(operator string) {
+	raw := strings.TrimSpace(operator)
+	if op := resilience.NormalizeOperator(raw); op.Known {
+		raw = op.ID
+	}
 	o.wave.mu.Lock()
-	o.wave.operator = strings.TrimSpace(operator)
+	o.wave.operator = raw
 	o.wave.mu.Unlock()
 }
 
@@ -104,7 +112,14 @@ func (o *Orchestrator) prepareWaveNodes(req ConnectRequest, nodes []model.Node) 
 	if _, err := rand.Read(rb[:]); err == nil {
 		seed ^= binary.LittleEndian.Uint64(rb[:])
 	}
+	// Wave 2.2.0: the operator profile supplies the starting hints for
+	// this carrier; an explicit user profile layers on top (flags only
+	// ever turn on, never silently off).
+	_, opProfile := o.operatorInfo()
 	if profile, ok := resilience.ProfileForMode(req.EngineMode); ok {
+		profile.FragmentTLS = profile.FragmentTLS || opProfile.FragmentTLS
+		profile.RotateUTLS = profile.RotateUTLS || opProfile.RotateUTLS
+		profile.PreferDoQ = profile.PreferDoQ || opProfile.PreferDoQ
 		kept = resilience.ApplyProfileHints(kept, profile, seed, prevFP)
 		o.wave.mu.Lock()
 		o.wave.lastFP = cores.RotateUTLSFingerprint(seed, prevFP)
@@ -115,25 +130,60 @@ func (o *Orchestrator) prepareWaveNodes(req ConnectRequest, nodes []model.Node) 
 		o.wave.mu.Lock()
 		o.wave.lastFP = cores.RotateUTLSFingerprint(seed, prevFP)
 		o.wave.mu.Unlock()
+	} else if opProfile.FragmentTLS || opProfile.RotateUTLS || opProfile.PreferDoQ {
+		profile := resilience.ProtocolProfile{
+			FragmentTLS: opProfile.FragmentTLS,
+			RotateUTLS:  opProfile.RotateUTLS,
+			PreferDoQ:   opProfile.PreferDoQ,
+		}
+		kept = resilience.ApplyProfileHints(kept, profile, seed, prevFP)
+		o.wave.mu.Lock()
+		o.wave.lastFP = cores.RotateUTLSFingerprint(seed, prevFP)
+		o.wave.mu.Unlock()
 	}
 	return kept
 }
 
 // waveLearningInputs returns the selector bonus/burned maps for ranking.
+// Wave 2.2.0: the operator profile's starting family bonus is merged
+// under the on-device learned bonus, so real outcomes on this carrier
+// override the defaults as samples accumulate. The merged bonus stays
+// inside the ranking's documented [-0.3, 0.3] band.
 func (o *Orchestrator) waveLearningInputs() (map[string]float64, map[string]bool) {
-	if o.wave.learning == nil {
-		return nil, nil
+	op, profile := o.operatorInfo()
+	bonus := map[string]float64{}
+	for family, v := range profile.FamilyBonus {
+		bonus[family] = v
 	}
-	op, key := o.operatorHint(), o.NetworkKey()
-	return o.wave.learning.Bonus(op, key), o.wave.learning.Burned(op, key)
+	if o.wave.learning == nil {
+		return bonus, nil
+	}
+	key := o.NetworkKey()
+	for family, v := range o.wave.learning.Bonus(op.ID, key) {
+		bonus[family] += v
+	}
+	for family, v := range bonus {
+		if v > 0.3 {
+			bonus[family] = 0.3
+		} else if v < -0.3 {
+			bonus[family] = -0.3
+		}
+	}
+	return bonus, o.wave.learning.Burned(op.ID, key)
 }
 
 // recordWaveLearning folds a real connect outcome into the selector.
 func (o *Orchestrator) recordWaveLearning(node model.Node, ok bool) {
-	if o.wave.learning == nil {
+	if o.wave.learning == nil || o.AnonymousMode() { // wave 2.4.0: no learning in no-log mode
 		return
 	}
-	o.wave.learning.Record(o.operatorHint(), o.NetworkKey(), probe.ProtocolFamily(node), ok)
+	op, _ := o.operatorInfo()
+	key := o.NetworkKey()
+	o.wave.learning.Record(op.ID, key, probe.ProtocolFamily(node), ok)
+	// Wave 2.2.0: learn per server too, so the exact server that worked
+	// on this operator is preferred next time (and a repeatedly failing
+	// one sinks) without affecting other operators.
+	o.wave.learning.RecordNode(op.ID, key, probe.NodeKey(node), ok)
 	_ = o.wave.learning.Save()
 }
 
