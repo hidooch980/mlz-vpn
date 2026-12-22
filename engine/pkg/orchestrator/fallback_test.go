@@ -266,7 +266,9 @@ func TestDefaultChainPerPlatform(t *testing.T) {
 	if o := New(Config{DisableFallback: true}, nil); len(o.fallbacks) != 0 {
 		t.Fatal("DisableFallback must leave the chain empty")
 	}
-	if o := New(Config{AndroidLibDir: "/data/lib"}, nil); len(o.fallbacks) != 1 {
+	// Wave 2.1.0: with native-library sidecars bundled, Android gets the
+	// full WARP -> Psiphon -> Tor chain (fail-closed at Resolve time).
+	if o := New(Config{AndroidLibDir: "/data/lib"}, nil); len(o.fallbacks) != 3 {
 		t.Fatalf("android orchestrator chain = %v", kinds(o.fallbacks))
 	}
 }

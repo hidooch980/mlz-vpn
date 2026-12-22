@@ -76,6 +76,19 @@ func DefaultFallbackBinaries() FallbackBinaries {
 	}
 }
 
+// AndroidFallbackBinaries locates fallback sidecars shipped as native
+// libraries in the APK (wave 2.1.0): Android only executes binaries from
+// nativeLibraryDir, so they ship as libmlz_*.so. Digests are injected at
+// AAR build time exactly like Windows; without a digest nothing runs.
+func AndroidFallbackBinaries(nativeLibDir string) FallbackBinaries {
+	return FallbackBinaries{
+		Dir:      nativeLibDir,
+		Psiphon:  PinnedBinary{File: "libmlz_psiphon.so", SHA256: pinnedPsiphonSHA256},
+		Tor:      PinnedBinary{File: "libmlz_tor.so", SHA256: pinnedTorSHA256},
+		Lyrebird: PinnedBinary{File: "libmlz_lyrebird.so", SHA256: pinnedLyrebirdSHA256},
+	}
+}
+
 // Resolve returns the absolute path of a bundled sidecar after checking it is
 // a regular file whose SHA-256 matches the pinned digest.
 func (b FallbackBinaries) Resolve(p PinnedBinary) (string, error) {

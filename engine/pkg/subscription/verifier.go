@@ -21,6 +21,13 @@ const (
 	MaxFeedTTL                  = 24 * time.Hour
 	FeedFutureSkew              = 10 * time.Minute
 	FeedExpiryGrace             = 4 * time.Hour
+	// FeedStaleAfter marks a signed feed as stale for UI/reporting (wave
+	// 2.1.0). A stale feed is still used, honestly labelled, instead of
+	// silently dropping to the tiny embedded seeds.
+	FeedStaleAfter = time.Hour
+	// MaxFeedAge is the hard limit: a signed feed older than this is
+	// refused even as a degraded fallback (same bound as the disk cache).
+	MaxFeedAge = 72 * time.Hour
 )
 
 var (
@@ -33,9 +40,12 @@ var (
 	ErrFeedRollback     = errors.New("signed feed sequence rolled back")
 )
 
-// ValidateFeedFreshness rejects implausible clocks and expired signed payloads.
-// The four-hour grace absorbs GitHub Actions scheduler outages and first-launch
-// delays while still refusing a day-old feed that could be replayed indefinitely.
+// ValidateFeedFreshness rejects implausible clocks and truly expired signed
+// payloads. Wave 2.1.0: a feed past its TTL+grace is accepted as degraded
+// (stale, labelled in the UI, every node still Real-Delay tested) up to
+// MaxFeedAge. Before this, a feed older than ~4h was refused outright and
+// the app silently fell back to five old embedded seeds with no error shown
+// — exactly what happened on Iranian carriers on 2026-12-21.
 func ValidateFeedFreshness(payload *model.FeedPayload, now time.Time) error {
 	if payload == nil {
 		return errors.New("nil feed payload")
@@ -49,11 +59,16 @@ func ValidateFeedFreshness(payload *model.FeedPayload, now time.Time) error {
 	if payload.GeneratedAt.After(now.Add(FeedFutureSkew)) {
 		return ErrFeedFromFuture
 	}
-	expires := payload.GeneratedAt.Add(time.Duration(payload.TTLSeconds)*time.Second + FeedExpiryGrace)
-	if now.After(expires) {
+	if now.Sub(payload.GeneratedAt) > MaxFeedAge {
 		return ErrFeedExpired
 	}
 	return nil
+}
+
+// IsFeedStale reports whether a signed feed is older than FeedStaleAfter.
+func IsFeedStale(payload *model.FeedPayload, now time.Time) bool {
+	return payload == nil || payload.GeneratedAt.IsZero() ||
+		now.Sub(payload.GeneratedAt) > FeedStaleAfter
 }
 
 type canonicalFeed struct {

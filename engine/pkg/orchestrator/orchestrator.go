@@ -109,9 +109,14 @@ type StatusSnapshot struct {
 	ActiveRegion   string                  `json:"active_region"`
 	Stats          model.TrafficStats      `json:"stats"`
 	LastSyncUnix   int64                   `json:"last_sync_unix"`
-	LastIPTest     *model.IPTestResult     `json:"last_ip_test,omitempty"`
-	LAN            lan.ShareInfo           `json:"lan"`
-	ErrorMessageFA string                  `json:"error_message_fa,omitempty"`
+	// Wave 2.1.0 honest feed state: a stale feed is labelled, not hidden.
+	FeedStale         bool                `json:"feed_stale,omitempty"`
+	FeedAgeSeconds    int64               `json:"feed_age_seconds,omitempty"`
+	FeedSource        string              `json:"feed_source,omitempty"`
+	FeedGeneratedUnix int64               `json:"feed_generated_unix,omitempty"`
+	LastIPTest        *model.IPTestResult `json:"last_ip_test,omitempty"`
+	LAN               lan.ShareInfo       `json:"lan"`
+	ErrorMessageFA    string              `json:"error_message_fa,omitempty"`
 	// KillSwitch is the setting of the current session; KillSwitchActive is
 	// true while the block-all lockdown core is holding traffic.
 	KillSwitch       bool `json:"kill_switch"`
@@ -247,6 +252,9 @@ func New(cfg Config, runner CoreRunner) *Orchestrator {
 	o.userInit() // wave 1.3.0
 	if !cfg.DisableFallback {
 		bins := cores.DefaultFallbackBinaries()
+		if cfg.AndroidLibDir != "" {
+			bins = cores.AndroidFallbackBinaries(cfg.AndroidLibDir)
+		}
 		if cfg.FallbackBinaries != nil {
 			bins = *cfg.FallbackBinaries
 		}
@@ -255,9 +263,10 @@ func New(cfg Config, runner CoreRunner) *Orchestrator {
 			stateDir = filepath.Join(os.TempDir(), "mlz-vpn")
 		}
 		o.fallbacks = fallback.DefaultChain(fallback.ChainConfig{
-			StateDir: filepath.Join(stateDir, "fallback"),
-			Android:  runtime.GOOS == "android" || cfg.AndroidLibDir != "",
-			Binaries: bins,
+			StateDir:        filepath.Join(stateDir, "fallback"),
+			Android:         runtime.GOOS == "android" || cfg.AndroidLibDir != "",
+			AndroidSidecars: cfg.AndroidLibDir != "",
+			Binaries:        bins,
 		})
 	}
 	return o
@@ -280,6 +289,7 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 	defer o.mu.RUnlock()
 
 	cached, lastSync := o.fetcher.CachedNodes()
+	feedStatus := o.fetcher.FeedStatus(time.Now())
 	lastSyncUnix := int64(0)
 	if !lastSync.IsZero() {
 		lastSyncUnix = lastSync.Unix()
@@ -310,6 +320,15 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 		ActiveRegion:   region,
 		Stats:          o.stats,
 		LastSyncUnix:   lastSyncUnix,
+		FeedStale:      feedStatus.Stale,
+		FeedAgeSeconds: feedStatus.AgeSeconds,
+		FeedSource:     feedStatus.Source,
+		FeedGeneratedUnix: func() int64 {
+			if feedStatus.GeneratedAt.IsZero() {
+				return 0
+			}
+			return feedStatus.GeneratedAt.Unix()
+		}(),
 		LastIPTest:     o.lastIPTest,
 		LAN:            o.lanInfo,
 		ErrorMessageFA: o.errorMsgFA,

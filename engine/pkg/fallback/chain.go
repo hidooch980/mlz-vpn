@@ -37,16 +37,18 @@ var Order = []model.CoreKind{model.CoreWARP, model.CorePsiphon, model.CoreTor}
 // ChainConfig selects and configures the default transports.
 type ChainConfig struct {
 	StateDir string
-	// Android limits the chain to WARP: libbox ships WireGuard, while the
-	// Psiphon and Tor sidecars are Windows executables (see docs).
-	Android  bool
-	Binaries cores.FallbackBinaries
+	// Android: WARP always; Psiphon/Tor join the chain only when their
+	// native-library binaries are bundled in the APK (wave 2.1.0) —
+	// Resolve() stays fail-closed without a pinned digest.
+	Android         bool
+	AndroidSidecars bool
+	Binaries        cores.FallbackBinaries
 }
 
 // DefaultChain returns the transports for this platform in Order.
 func DefaultChain(cfg ChainConfig) []Transport {
 	chain := []Transport{&warpTransport{stateDir: filepath.Join(cfg.StateDir, "warp")}}
-	if cfg.Android {
+	if cfg.Android && !cfg.AndroidSidecars {
 		return chain
 	}
 	tor := &torTransport{cfg: cfg}

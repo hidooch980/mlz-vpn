@@ -68,6 +68,45 @@ type Fetcher struct {
 	cachedFeed   *model.FeedPayload
 	cachedNodes  []model.Node
 	activeClient *http.Client
+	// Wave 2.1.0 honest feed status for UI and diagnostics reports.
+	source  string // "network" | "cache" | "seeds"
+	lastErr error
+}
+
+// FeedStatus is the honest, user-visible state of the signed feed.
+type FeedStatus struct {
+	Source      string // network | cache | seeds
+	GeneratedAt time.Time
+	AgeSeconds  int64
+	Stale       bool
+	NodeCount   int
+	LastError   string
+}
+
+// FeedStatus returns the current feed state; a stale feed is labelled,
+// never hidden.
+func (f *Fetcher) FeedStatus(now time.Time) FeedStatus {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	st := FeedStatus{Source: f.source, NodeCount: len(f.cachedNodes)}
+	if st.Source == "" {
+		st.Source = "seeds"
+		st.NodeCount = len(f.cfg.EmbeddedSeeds)
+	}
+	if f.cachedFeed != nil {
+		st.GeneratedAt = f.cachedFeed.GeneratedAt
+		st.AgeSeconds = int64(now.Sub(f.cachedFeed.GeneratedAt).Seconds())
+		if st.AgeSeconds < 0 {
+			st.AgeSeconds = 0
+		}
+		st.Stale = IsFeedStale(f.cachedFeed, now)
+	} else {
+		st.Stale = true
+	}
+	if f.lastErr != nil {
+		st.LastError = f.lastErr.Error()
+	}
+	return st
 }
 
 // NewFetcher constructs a 5-minute signed feed fetcher.
@@ -121,6 +160,7 @@ func (f *Fetcher) loadCachedFeed(now time.Time) {
 	}
 	f.cachedFeed = &payload
 	f.cachedNodes = nodes
+	f.source = "cache"
 	if payload.Sequence > f.lastSequence {
 		f.lastSequence = payload.Sequence
 	}
@@ -157,90 +197,108 @@ func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, 
 
 	client := f.clientForPort(localHTTPProxyPort)
 	var lastErr error
-	for _, mirrorURL := range f.cfg.FeedURLs {
-		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, mirrorURL, nil)
-		if reqErr != nil {
-			lastErr = reqErr
-			continue
+	// Wave 2.1.0: two passes over all mirrors with backoff, so one
+	// transient carrier/DNS failure does not strand the app on old nodes.
+	for pass := 0; pass < 2; pass++ {
+		if pass > 0 {
+			select {
+			case <-ctx.Done():
+				return false, ctx.Err()
+			case <-time.After(feedRetryBackoff):
+			}
 		}
-		resp, doErr := client.Do(req)
-		if doErr != nil {
-			lastErr = doErr
-			continue
-		}
+		for _, mirrorURL := range f.cfg.FeedURLs {
+			req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, mirrorURL, nil)
+			if reqErr != nil {
+				lastErr = reqErr
+				continue
+			}
+			resp, doErr := client.Do(req)
+			if doErr != nil {
+				lastErr = doErr
+				continue
+			}
 
-		if resp.StatusCode != http.StatusOK {
+			if resp.StatusCode != http.StatusOK {
+				resp.Body.Close()
+				lastErr = fmt.Errorf("mirror %s HTTP %d", mirrorURL, resp.StatusCode)
+				continue
+			}
+
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+			newETag := resp.Header.Get("ETag")
 			resp.Body.Close()
-			lastErr = fmt.Errorf("mirror %s HTTP %d", mirrorURL, resp.StatusCode)
-			continue
-		}
+			if readErr != nil {
+				lastErr = readErr
+				continue
+			}
 
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-		newETag := resp.Header.Get("ETag")
-		resp.Body.Close()
-		if readErr != nil {
-			lastErr = readErr
-			continue
-		}
+			var payload model.FeedPayload
+			if jsonErr := json.Unmarshal(body, &payload); jsonErr != nil {
+				lastErr = jsonErr
+				continue
+			}
 
-		var payload model.FeedPayload
-		if jsonErr := json.Unmarshal(body, &payload); jsonErr != nil {
-			lastErr = jsonErr
-			continue
-		}
+			// Fail closed: an unsigned feed is never accepted, even if configuration
+			// accidentally omits the pinned Ed25519 public key.
+			if sigErr := VerifyFeedSignatureAny(f.cfg.trustedKeys(), &payload); sigErr != nil {
+				lastErr = sigErr
+				continue
+			}
+			if freshErr := ValidateFeedFreshness(&payload, time.Now()); freshErr != nil {
+				lastErr = freshErr
+				continue
+			}
 
-		// Fail closed: an unsigned feed is never accepted, even if configuration
-		// accidentally omits the pinned Ed25519 public key.
-		if sigErr := VerifyFeedSignatureAny(f.cfg.trustedKeys(), &payload); sigErr != nil {
-			lastErr = sigErr
-			continue
-		}
-		if freshErr := ValidateFeedFreshness(&payload, time.Now()); freshErr != nil {
-			lastErr = freshErr
-			continue
-		}
-
-		f.mu.Lock()
-		if f.lastSequence > 0 && payload.Sequence < f.lastSequence {
+			f.mu.Lock()
+			if f.lastSequence > 0 && payload.Sequence < f.lastSequence {
+				f.mu.Unlock()
+				lastErr = fmt.Errorf("%w: got %d, have %d", ErrFeedRollback, payload.Sequence, f.lastSequence)
+				continue
+			}
+			if payload.Sequence == f.lastSequence && len(f.cachedNodes) > 0 {
+				// Not modified: the same signed feed we already hold.
+				f.lastFetched = time.Now()
+				f.lastETag = newETag
+				f.mu.Unlock()
+				return false, nil
+			}
 			f.mu.Unlock()
-			lastErr = fmt.Errorf("%w: got %d, have %d", ErrFeedRollback, payload.Sequence, f.lastSequence)
-			continue
-		}
-		if payload.Sequence == f.lastSequence && len(f.cachedNodes) > 0 {
-			// Not modified: the same signed feed we already hold.
-			f.lastFetched = time.Now()
+
+			nodes := convertFeedNodes(payload.Nodes)
+			if len(nodes) == 0 {
+				lastErr = errors.New("verified feed contained 0 valid nodes")
+				continue
+			}
+
+			f.mu.Lock()
+			f.cachedFeed = &payload
+			f.cachedNodes = nodes
+			f.source = "network"
+			f.lastErr = nil
 			f.lastETag = newETag
+			f.lastSequence = payload.Sequence
+			f.lastFetched = time.Now()
+			statePath := f.cfg.StatePath
+			cachePath := f.cfg.CachePath
 			f.mu.Unlock()
-			return false, nil
+			if statePath != "" {
+				_ = writeSequence(statePath, payload.Sequence)
+			}
+			if cachePath != "" {
+				_ = writeFileAtomic(cachePath, body)
+			}
+			return true, nil
 		}
-		f.mu.Unlock()
-
-		nodes := convertFeedNodes(payload.Nodes)
-		if len(nodes) == 0 {
-			lastErr = errors.New("verified feed contained 0 valid nodes")
-			continue
-		}
-
-		f.mu.Lock()
-		f.cachedFeed = &payload
-		f.cachedNodes = nodes
-		f.lastETag = newETag
-		f.lastSequence = payload.Sequence
-		f.lastFetched = time.Now()
-		statePath := f.cfg.StatePath
-		cachePath := f.cfg.CachePath
-		f.mu.Unlock()
-		if statePath != "" {
-			_ = writeSequence(statePath, payload.Sequence)
-		}
-		if cachePath != "" {
-			_ = writeFileAtomic(cachePath, body)
-		}
-		return true, nil
 	}
-
+	f.mu.Lock()
+	f.lastErr = lastErr
+	f.mu.Unlock()
 	return false, lastErr
 }
+
+// feedRetryBackoff is a var so tests can shrink it.
+var feedRetryBackoff = 2 * time.Second
 
 func writeFileAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

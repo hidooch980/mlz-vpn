@@ -25,8 +25,8 @@ import (
 
 // version and buildNumber are overridden at build time with -ldflags -X.
 var (
-	version     = "2.0.0"
-	buildNumber = "200"
+	version     = "2.1.0"
+	buildNumber = "210"
 
 	// The feed has its own Ed25519 identity. Update manifests are signed
 	// keylessly (Sigstore) by the GitHub Actions release workflow, so there
@@ -50,6 +50,10 @@ var (
 	feedURLs = []string{
 		"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
 		"https://cdn.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
+		// Wave 2.1.0 extra public mirrors; signature verified on all.
+		"https://gcore.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
+		"https://fastly.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
+		"https://cdn.statically.io/gh/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
 	}
 
 	// independentFeedMirrorURLs / independentManifestMirrorURLs are the
