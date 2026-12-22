@@ -18,8 +18,13 @@ name: Sync Signed Feed (tested strong subscriptions)
 # no proxy core; it re-checks the selected-node artifact, signs and pushes.
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    # Wave 2.1.0: denser, offset schedules so one dropped GitHub schedule
+    # cannot strand the feed for hours (2026-12-21 incident). The
+    # feed-freshness guard workflow is the second line of defence.
+    - cron: '*/15 * * * *'
+    - cron: '7,37 * * * *'
     - cron: '17 */3 * * *'
+    - cron: '47 */3 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -66,7 +71,7 @@ jobs:
           mode=quick
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             mode="${{ inputs.mode }}"
-          elif [ "${{ github.event.schedule }}" = "17 */3 * * *" ]; then
+          elif [ "${{ github.event.schedule }}" = "17 */3 * * *" ] || [ "${{ github.event.schedule }}" = "47 */3 * * *" ]; then
             mode=full
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"

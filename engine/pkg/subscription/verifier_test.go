@@ -67,9 +67,22 @@ func TestValidateFeedFreshnessGrace(t *testing.T) {
 		t.Fatalf("a two-hour scheduler delay must remain usable: %v", err)
 	}
 
+	// Wave 2.1.0: a six-hour-old signed feed is accepted as degraded
+	// (stale-labelled) instead of silently dropping to embedded seeds.
 	payload.GeneratedAt = now.Add(-6 * time.Hour)
+	if err := ValidateFeedFreshness(payload, now); err != nil {
+		t.Fatalf("a six-hour-old feed must remain usable as degraded: %v", err)
+	}
+	if !IsFeedStale(payload, now) {
+		t.Fatal("a six-hour-old feed must be labelled stale")
+	}
+	payload.GeneratedAt = now.Add(-30 * time.Minute)
+	if IsFeedStale(payload, now) {
+		t.Fatal("a 30-minute-old feed must not be labelled stale")
+	}
+	payload.GeneratedAt = now.Add(-73 * time.Hour)
 	if err := ValidateFeedFreshness(payload, now); err == nil {
-		t.Fatal("expected a six-hour-old feed to be rejected")
+		t.Fatal("expected a feed older than MaxFeedAge to be rejected")
 	}
 
 	payload.GeneratedAt = now.Add(20 * time.Minute)

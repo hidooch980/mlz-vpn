@@ -84,7 +84,7 @@ func TestFetcherRejectsRollbackAndExpiredFeed(t *testing.T) {
 		t.Fatal("rollback must not discard the accepted feed")
 	}
 
-	body = signedFeed(t, priv, 11, now.Add(-6*time.Hour), 300)
+	body = signedFeed(t, priv, 11, now.Add(-73*time.Hour), 300)
 	if _, err := f.SyncIfDue(context.Background(), true, false, 0); err == nil {
 		t.Fatal("expected expired feed rejection")
 	}
@@ -160,13 +160,13 @@ func TestFetcherFailedSyncWaitsForRefreshInterval(t *testing.T) {
 			t.Fatalf("non-forced sync inside the refresh window should be skipped, got %v", err)
 		}
 	}
-	if hits != 1 {
-		t.Fatalf("expected 1 mirror request after a failure, got %d", hits)
+	if hits != 2 {
+		t.Fatalf("expected 2 mirror requests (retry pass) after a failure, got %d", hits)
 	}
 	if _, err := f.SyncIfDue(context.Background(), true, false, 0); err == nil {
 		t.Fatal("forced sync must still hit the mirror")
 	}
-	if hits != 2 {
+	if hits != 4 {
 		t.Fatalf("expected forced sync to retry, hits=%d", hits)
 	}
 }

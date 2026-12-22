@@ -49,8 +49,8 @@ func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, p
 	runner := newAndroidRunner(cacheDir, tunFD, protector, networkJSON)
 	activeRunner = runner
 	orch = orchestrator.New(orchestrator.Config{
-		CurrentBuild:   200,
-		CurrentVersion: "2.0.0",
+		CurrentBuild:   210,
+		CurrentVersion: "2.1.0",
 		CacheDir:       cacheDir,
 		RuleSetDir:     ruleSetDir,
 		AndroidLibDir:  nativeLibDir,
@@ -304,6 +304,9 @@ var releaseManifestURLs = []string{
 var feedURLs = []string{
 	"https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
 	"https://cdn.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
+	"https://gcore.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
+	"https://fastly.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
+	"https://cdn.statically.io/gh/hidooch980/mlz-vpn/main/feeds/feed.v1.json",
 }
 
 // independentFeedMirrorURLs / independentManifestMirrorURLs are the

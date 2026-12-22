@@ -1,0 +1,68 @@
+# Wave 2.1.0 feed freshness guard.
+#
+# On 2026-12-21 the scheduled feed sync simply did not run for ~8 hours
+# (GitHub schedules are best-effort) and the app could not connect on any
+# Iranian carrier. This guard runs on offset schedules, and when the
+# signed feed is older than one hour it re-triggers the sync workflow and
+# opens/updates an issue so the staleness is visible, never silent.
+name: Feed Freshness Guard
+
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+  issues: write
+
+concurrency:
+  group: feed-freshness-guard
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Check feed age, re-trigger sync if stale
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Measure feed age
+        id: age
+        run: |
+          generated=$(python3 -c "import json;print(json.load(open('feeds/feed.v1.json'))['generated_at'])")
+          echo "Feed generated_at: $generated"
+          age=$(( $(date -u +%s) - $(date -u -d "$generated" +%s) ))
+          echo "Feed age seconds: $age"
+          echo "age=$age" >> "$GITHUB_OUTPUT"
+          if [ "$age" -gt 3600 ]; then
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Re-trigger feed sync
+        if: steps.age.outputs.stale == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run sync-feed-and-rules.yml --ref main -f mode=full
+          echo "Feed sync re-triggered (feed age ${{ steps.age.outputs.age }}s)."
+
+      - name: Open or update staleness issue
+        if: steps.age.outputs.stale == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="فید سرورها کهنه شده است (Feed stale)"
+          existing=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number // empty')
+          body="فید امضاشده بیش از یک ساعت کهنه است (سن: ${{ steps.age.outputs.age }} ثانیه). ساخت فید خودکار دوباره راه افتاد؛ اگر این هشدار تکرار شد، اجرای Sync Signed Feed را بررسی کنید."
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

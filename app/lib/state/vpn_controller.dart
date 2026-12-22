@@ -66,6 +66,9 @@ class MlzAppState {
   /// multipath pair info from the engine snapshot.
   final String? protocolStatusFA;
   final bool multipath;
+  final bool feedStale;
+  final int feedAgeSeconds;
+  final String? feedSource;
   final String? secondaryNodeName;
 
   /// Wave 1.3.0 user features.
@@ -126,6 +129,9 @@ class MlzAppState {
     this.fallbackStatusFA,
     this.protocolStatusFA,
     this.multipath = false,
+    this.feedStale = false,
+    this.feedAgeSeconds = 0,
+    this.feedSource,
     this.secondaryNodeName,
     this.language = AppLanguage.fa,
     this.splitTunnel = SplitTunnelSettings.off,
@@ -175,6 +181,9 @@ class MlzAppState {
     Object? fallbackStatusFA = _unset,
     Object? protocolStatusFA = _unset,
     bool? multipath,
+    bool? feedStale,
+    int? feedAgeSeconds,
+    Object? feedSource = _unset,
     Object? secondaryNodeName = _unset,
     AppLanguage? language,
     SplitTunnelSettings? splitTunnel,
@@ -233,6 +242,11 @@ class MlzAppState {
           ? this.protocolStatusFA
           : protocolStatusFA as String?,
       multipath: multipath ?? this.multipath,
+      feedStale: feedStale ?? this.feedStale,
+      feedAgeSeconds: feedAgeSeconds ?? this.feedAgeSeconds,
+      feedSource: identical(feedSource, _unset)
+          ? this.feedSource
+          : feedSource as String?,
       secondaryNodeName: identical(secondaryNodeName, _unset)
           ? this.secondaryNodeName
           : secondaryNodeName as String?,
@@ -584,6 +598,9 @@ class VpnController extends StateNotifier<MlzAppState> {
           : null,
       protocolStatusFA: protocolStatusFromSnapshot(snap),
       multipath: snap['multipath'] == true,
+      feedStale: snap['feed_stale'] == true,
+      feedAgeSeconds: (snap['feed_age_seconds'] as num?)?.toInt() ?? 0,
+      feedSource: (snap['feed_source'] as String?)?.trim(),
       secondaryNodeName: (snap['secondary_node_name'] as String?)?.trim(),
       personalServers: snap['personal_servers'] == null
           ? null

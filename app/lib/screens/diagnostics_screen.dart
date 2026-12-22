@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -135,12 +137,44 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                       ],
                     ),
                     const SizedBox(height: 18),
+                    if (state.feedStale && !busy) ...[
+                      _ErrorBanner(
+                          message:
+                              'فید سرورها کهنه است (حدود ${(state.feedAgeSeconds / 3600).toStringAsFixed(1)} ساعت)؛ برنامه با همان سرورها و مسیر اضطراری تلاش می‌کند و فید تازه خودکار می‌رسد.',
+                          c: c),
+                      const SizedBox(height: 12),
+                    ],
                     if (state.errorMessageFA != null && !busy) ...[
                       _ErrorBanner(
                           message: 'آخرین خطای اتصال: ${state.errorMessageFA!}',
                           c: c),
                       const SizedBox(height: 12),
                     ],
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final text = buildShareableDiagnosticsReport(
+                          appVersion: state.appVersion,
+                          connectionState: state.connState.name,
+                          feedStale: state.feedStale,
+                          feedAgeSeconds: state.feedAgeSeconds,
+                          feedSource: state.feedSource,
+                          errorFA: state.errorMessageFA,
+                          fallbackStatusFA: state.fallbackStatusFA,
+                          report: report,
+                        );
+                        await Clipboard.setData(ClipboardData(text: text));
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text(
+                                    'گزارش عیب‌یابی کپی شد؛ بدون اطلاعات شخصی و کانفیگ سرور.')),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.copy_rounded),
+                      label: const Text('کپی گزارش عیب‌یابی'),
+                    ),
+                    const SizedBox(height: 12),
                     if (report == null && busy)
                       _ScanningPanel(stages: _stages, stageIndex: _stage, c: c)
                     else if (report == null)

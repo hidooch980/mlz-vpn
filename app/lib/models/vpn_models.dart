@@ -447,3 +447,39 @@ class AppUpdateInfo {
     this.assetKey = '',
   });
 }
+
+/// Wave 2.1.0 one-tap shareable diagnostics report. Contains no personal
+/// data, no server configs and no credentials — only stages, feed age and
+/// error labels, so the user can paste it anywhere safely.
+String buildShareableDiagnosticsReport({
+  required String appVersion,
+  required String connectionState,
+  required bool feedStale,
+  required int feedAgeSeconds,
+  String? feedSource,
+  String? errorFA,
+  String? fallbackStatusFA,
+  DiagnosticsReportModel? report,
+}) {
+  final b = StringBuffer()
+    ..writeln('گزارش عیب‌یابی MLZ VPN')
+    ..writeln('نسخه برنامه: $appVersion')
+    ..writeln('وضعیت اتصال: $connectionState')
+    ..writeln(
+        'فید سرورها: ${feedStale ? 'کهنه' : 'تازه'}، سن ${(feedAgeSeconds / 60).round()} دقیقه، منبع ${feedSource ?? 'نامشخص'}');
+  if (errorFA != null && errorFA.isNotEmpty) {
+    b.writeln('آخرین خطا: $errorFA');
+  }
+  if (fallbackStatusFA != null && fallbackStatusFA.isNotEmpty) {
+    b.writeln('مسیر اضطراری: $fallbackStatusFA');
+  }
+  if (report != null) {
+    b
+      ..writeln('امتیاز سلامت: ${report.healthScore} (${report.healthLabelFA})')
+      ..writeln(report.headlineFA);
+    for (final step in report.steps) {
+      b.writeln('- ${step.titleFA}: ${step.status} — ${step.detailFA}');
+    }
+  }
+  return b.toString().trim();
+}
