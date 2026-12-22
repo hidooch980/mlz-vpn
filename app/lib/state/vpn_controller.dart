@@ -71,6 +71,8 @@ class MlzAppState {
   final bool multipath;
   final bool feedStale;
   final int feedAgeSeconds;
+  final bool feedUrgent;
+  final int feedNextRetrySeconds;
   final String? feedSource;
   final String? secondaryNodeName;
 
@@ -190,6 +192,8 @@ class MlzAppState {
     this.multipath = false,
     this.feedStale = false,
     this.feedAgeSeconds = 0,
+    this.feedUrgent = false,
+    this.feedNextRetrySeconds = 0,
     this.feedSource,
     this.secondaryNodeName,
     this.language = AppLanguage.fa,
@@ -268,6 +272,8 @@ class MlzAppState {
     bool? multipath,
     bool? feedStale,
     int? feedAgeSeconds,
+    bool? feedUrgent,
+    int? feedNextRetrySeconds,
     Object? feedSource = _unset,
     Object? secondaryNodeName = _unset,
     AppLanguage? language,
@@ -355,6 +361,8 @@ class MlzAppState {
       multipath: multipath ?? this.multipath,
       feedStale: feedStale ?? this.feedStale,
       feedAgeSeconds: feedAgeSeconds ?? this.feedAgeSeconds,
+      feedUrgent: feedUrgent ?? this.feedUrgent,
+      feedNextRetrySeconds: feedNextRetrySeconds ?? this.feedNextRetrySeconds,
       feedSource: identical(feedSource, _unset)
           ? this.feedSource
           : feedSource as String?,
@@ -869,6 +877,9 @@ class VpnController extends StateNotifier<MlzAppState> {
       multipath: snap['multipath'] == true,
       feedStale: snap['feed_stale'] == true,
       feedAgeSeconds: (snap['feed_age_seconds'] as num?)?.toInt() ?? 0,
+      feedUrgent: snap['feed_urgent'] == true,
+      feedNextRetrySeconds:
+          (snap['feed_next_retry_seconds'] as num?)?.toInt() ?? 0,
       feedSource: (snap['feed_source'] as String?)?.trim(),
       secondaryNodeName: (snap['secondary_node_name'] as String?)?.trim(),
       personalServers: snap['personal_servers'] == null

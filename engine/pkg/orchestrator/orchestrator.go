@@ -110,13 +110,18 @@ type StatusSnapshot struct {
 	Stats          model.TrafficStats      `json:"stats"`
 	LastSyncUnix   int64                   `json:"last_sync_unix"`
 	// Wave 2.1.0 honest feed state: a stale feed is labelled, not hidden.
-	FeedStale         bool                `json:"feed_stale,omitempty"`
-	FeedAgeSeconds    int64               `json:"feed_age_seconds,omitempty"`
-	FeedSource        string              `json:"feed_source,omitempty"`
-	FeedGeneratedUnix int64               `json:"feed_generated_unix,omitempty"`
-	LastIPTest        *model.IPTestResult `json:"last_ip_test,omitempty"`
-	LAN               lan.ShareInfo       `json:"lan"`
-	ErrorMessageFA    string              `json:"error_message_fa,omitempty"`
+	FeedStale         bool   `json:"feed_stale,omitempty"`
+	FeedAgeSeconds    int64  `json:"feed_age_seconds,omitempty"`
+	FeedSource        string `json:"feed_source,omitempty"`
+	FeedGeneratedUnix int64  `json:"feed_generated_unix,omitempty"`
+	// feed-smart: urgent retry state so the UI can say when the next
+	// automatic mirror attempt happens instead of looking stuck.
+	FeedUrgent           bool                `json:"feed_urgent,omitempty"`
+	FeedNextRetrySeconds int64               `json:"feed_next_retry_seconds,omitempty"`
+	FeedSyncFailures     int                 `json:"feed_sync_failures,omitempty"`
+	LastIPTest           *model.IPTestResult `json:"last_ip_test,omitempty"`
+	LAN                  lan.ShareInfo       `json:"lan"`
+	ErrorMessageFA       string              `json:"error_message_fa,omitempty"`
 	// KillSwitch is the setting of the current session; KillSwitchActive is
 	// true while the block-all lockdown core is holding traffic.
 	KillSwitch       bool `json:"kill_switch"`
@@ -354,9 +359,12 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 			}
 			return feedStatus.GeneratedAt.Unix()
 		}(),
-		LastIPTest:     o.lastIPTest,
-		LAN:            o.lanInfo,
-		ErrorMessageFA: o.errorMsgFA,
+		FeedUrgent:           feedStatus.Urgent,
+		FeedNextRetrySeconds: feedStatus.NextRetryInSeconds,
+		FeedSyncFailures:     feedStatus.ConsecutiveFailures,
+		LastIPTest:           o.lastIPTest,
+		LAN:                  o.lanInfo,
+		ErrorMessageFA:       o.errorMsgFA,
 
 		KillSwitch:       o.killSwitch,
 		KillSwitchActive: o.lockdownActive,
@@ -659,6 +667,11 @@ func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
 		return nil
 	} else if len(o.fallbacks) > 0 {
 		feedMsgFA += " مسیرهای اضطراری (WARP، سایفون و Tor) هم وصل نشدند: " + trimConnectionError(fbErr.Error())
+	}
+	// feed-smart: never fail silently — name the feed age and point at
+	// the one-tap diagnostics report when the feed is stale.
+	if note := o.feedStaleNoteFA(); note != "" {
+		feedMsgFA += " " + note
 	}
 	o.failWith(feedMsgFA)
 	return feedErr
@@ -1680,6 +1693,17 @@ func trimConnectionError(raw string) string {
 		return string(runes[:160]) + "…"
 	}
 	return raw
+}
+
+// feedStaleNoteFA explains a stale feed in the failure message and
+// suggests the diagnostics report; empty when the feed is fresh.
+func (o *Orchestrator) feedStaleNoteFA() string {
+	st := o.fetcher.FeedStatus(time.Now())
+	if (!st.Stale && !st.Urgent) || st.AgeSeconds <= 0 {
+		return ""
+	}
+	age := fmt.Sprintf("%d دقیقه", st.AgeSeconds/60)
+	return "فید سرورها کهنه است (سن: " + age + ") و برنامه خودکار از آینه‌ها دوباره می‌گیرد؛ اگر وصل نشد، از بخش عیب‌یابی گزارش را کپی و ارسال کنید."
 }
 
 func (o *Orchestrator) failWith(msgFA string) {

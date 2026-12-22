@@ -25,6 +25,10 @@ const (
 	// 2.1.0). A stale feed is still used, honestly labelled, instead of
 	// silently dropping to the tiny embedded seeds.
 	FeedStaleAfter = time.Hour
+	// FeedUrgentAfter (feed-smart): past this age the client retries the
+	// mirrors on a short backoff instead of the normal refresh interval,
+	// and merges the embedded bootstrap seeds into the candidate pool.
+	FeedUrgentAfter = 45 * time.Minute
 	// MaxFeedAge is the hard limit: a signed feed older than this is
 	// refused even as a degraded fallback (same bound as the disk cache).
 	MaxFeedAge = 72 * time.Hour

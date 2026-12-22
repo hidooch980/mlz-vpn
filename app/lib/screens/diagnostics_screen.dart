@@ -144,7 +144,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                     if (state.feedStale && !busy) ...[
                       _ErrorBanner(
                           message:
-                              'فید سرورها کهنه است (حدود ${(state.feedAgeSeconds / 3600).toStringAsFixed(1)} ساعت)؛ برنامه با همان سرورها و مسیر اضطراری تلاش می‌کند و فید تازه خودکار می‌رسد.',
+                              'فید سرورها کهنه است (حدود ${(state.feedAgeSeconds / 3600).toStringAsFixed(1)} ساعت)؛ برنامه با سرورهای شروع و مسیر اضطراری ادامه می‌دهد و از همه آینه‌ها خودکار دوباره می‌گیرد${state.feedNextRetrySeconds > 0 ? ' (تلاش بعدی تا ${state.feedNextRetrySeconds} ثانیه دیگر)' : ''}.',
                           c: c),
                       const SizedBox(height: 12),
                     ],
