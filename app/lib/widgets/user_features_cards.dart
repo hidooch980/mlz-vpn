@@ -255,6 +255,26 @@ class PersonalServersCard extends ConsumerWidget {
                   : const Icon(Icons.speed_rounded, size: 17),
               label: Text(strings.testServers),
             ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.qr_code_2_rounded, size: 17, color: c.warning),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'اشتراک سرور شخصی با QR ممکن نیست: هسته اعتبار سرور '
+                    'شخصی را هرگز به رابط برنامه برنمی‌گرداند، پس QR واقعی '
+                    'نمی‌شود ساخت و QR جعلی هم ساخته نمی‌شود. اگر کانفیگ '
+                    'اصلی را دستی برای کسی می‌فرستید، بدانید حاوی اعتبار '
+                    'سرور شماست و فقط به آدم مطمئن بدهید. QR لینک دانلود '
+                    'در کارت «معرفی به دوست» هست.',
+                    style: TextStyle(
+                        color: c.textMuted, fontSize: 11.5, height: 1.75),
+                  ),
+                ),
+              ],
+            ),
             if (state.personalTestResults.isNotEmpty) ...[
               const SizedBox(height: 10),
               for (final r in state.personalTestResults)
@@ -402,6 +422,41 @@ class UsageCard extends ConsumerWidget {
           SectionHeader(
               title: strings.usageTitle, subtitle: strings.usageSubtitle),
           const SizedBox(height: 14),
+          // Wave 2.3.0: 7/30-day range. The selected segment always
+          // matches the data actually shown (controller only moves it
+          // when the engine returned that many days).
+          Row(
+            children: [
+              SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 7, label: Text('۷ روزه')),
+                  ButtonSegment(value: 30, label: Text('۳۰ روزه')),
+                ],
+                selected: {state.usageDays},
+                onSelectionChanged: state.usageRangeLoading
+                    ? null
+                    : (s) => ref
+                        .read(vpnControllerProvider.notifier)
+                        .setUsageDays(s.first),
+              ),
+              if (state.usageRangeLoading) ...[
+                const SizedBox(width: 12),
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ],
+            ],
+          ),
+          if (state.usageRangeErrorFA != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              state.usageRangeErrorFA!,
+              style: TextStyle(color: c.textMuted, fontSize: 12, height: 1.7),
+            ),
+          ],
+          const SizedBox(height: 14),
           if (usage == null || !usage.hasAnyData)
             Text(
               'هنوز دادهٔ مصرفی ثبت نشده است؛ بعد از اولین اتصال، حجم واقعی روزانه اینجا نمودار می‌شود.',
@@ -432,7 +487,42 @@ class UsageCard extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: _usageStat(
+                    c,
+                    'مجموع ${state.usageDays} روز • ${strings.download}',
+                    formatBytesFA(
+                        usage.rangeDownloadBytes + usage.currentDownloadBytes),
+                  ),
+                ),
+                Expanded(
+                  child: _usageStat(
+                    c,
+                    'مجموع ${state.usageDays} روز • ${strings.upload}',
+                    formatBytesFA(
+                        usage.rangeUploadBytes + usage.currentUploadBytes),
+                  ),
+                ),
+                Expanded(
+                  child: _usageStat(
+                    c,
+                    'روز دارای داده',
+                    '${usage.rangeDaysWithData} از ${usage.days.length}',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
             UsageDailyChart(days: usage.days, noDataLabel: strings.noData),
+            if (usage.days.any((d) => !d.hasData)) ...[
+              const SizedBox(height: 6),
+              Text(
+                'ستون‌های خالی یعنی برای آن روز دادهٔ ثبت‌شده‌ای نیست؛ عددی برایشان ساخته نمی‌شود.',
+                style: TextStyle(color: c.textMuted, fontSize: 11, height: 1.7),
+              ),
+            ],
             if (usage.recentSessions.isNotEmpty) ...[
               const SizedBox(height: 14),
               Text('جلسه‌های اخیر',
@@ -506,54 +596,76 @@ class UsageDailyChart extends StatelessWidget {
     final c = context.mlz;
     final maxBytes =
         days.fold(0, (m, d) => d.totalBytes > m ? d.totalBytes : m);
+    // 30 bars cannot each carry a value + date label; dense mode keeps
+    // the tallest day's value and every fifth date. No-data days stay
+    // empty slots (explained under the chart), never fake bars.
+    final dense = days.length > 14;
     return SizedBox(
       height: 132,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          for (final day in days)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    if (day.hasData)
-                      Text(formatBytesFA(day.totalBytes),
-                          textDirection: TextDirection.ltr,
-                          style: TextStyle(color: c.textMuted, fontSize: 9))
-                    else
-                      Text(noDataLabel,
-                          style: TextStyle(color: c.textMuted, fontSize: 9)),
-                    const SizedBox(height: 4),
-                    Container(
-                      height: day.hasData && maxBytes > 0
-                          ? (72 * day.totalBytes / maxBytes).clamp(4, 72)
-                          : 4,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(6),
-                        gradient: day.hasData
-                            ? LinearGradient(
-                                begin: Alignment.bottomCenter,
-                                end: Alignment.topCenter,
-                                colors: [c.brandPrimary, c.auroraTeal],
-                              )
-                            : null,
-                        color: day.hasData
-                            ? null
-                            : c.borderHairline.withValues(alpha: 0.5),
+          for (var i = 0; i < days.length; i++)
+            Builder(builder: (context) {
+              final day = days[i];
+              final showValue =
+                  day.hasData && (!dense || day.totalBytes == maxBytes);
+              final showDate = !dense || i % 5 == 0 || i == days.length - 1;
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (showValue)
+                        Text(formatBytesFA(day.totalBytes),
+                            textDirection: TextDirection.ltr,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.visible,
+                            style: TextStyle(color: c.textMuted, fontSize: 9))
+                      else if (!dense && !day.hasData)
+                        Text(noDataLabel,
+                            style: TextStyle(color: c.textMuted, fontSize: 9))
+                      else
+                        const Text(' ', style: TextStyle(fontSize: 9)),
+                      const SizedBox(height: 4),
+                      Container(
+                        height: day.hasData && maxBytes > 0
+                            ? (72 * day.totalBytes / maxBytes).clamp(4, 72)
+                            : 4,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(6),
+                          gradient: day.hasData
+                              ? LinearGradient(
+                                  begin: Alignment.bottomCenter,
+                                  end: Alignment.topCenter,
+                                  colors: [c.brandPrimary, c.auroraTeal],
+                                )
+                              : null,
+                          color: day.hasData
+                              ? null
+                              : c.borderHairline.withValues(alpha: 0.5),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      day.date.length >= 10 ? day.date.substring(5) : day.date,
-                      textDirection: TextDirection.ltr,
-                      style: TextStyle(color: c.textMuted, fontSize: 9.5),
-                    ),
-                  ],
+                      const SizedBox(height: 6),
+                      Text(
+                        showDate
+                            ? (day.date.length >= 10
+                                ? day.date.substring(5)
+                                : day.date)
+                            : ' ',
+                        textDirection: TextDirection.ltr,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.visible,
+                        style: TextStyle(color: c.textMuted, fontSize: 9.5),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            }),
         ],
       ),
     );

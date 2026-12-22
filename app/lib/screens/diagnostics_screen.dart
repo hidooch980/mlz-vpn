@@ -42,7 +42,11 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ref.read(vpnControllerProvider.notifier).runDiagnostics();
+      final ctrl = ref.read(vpnControllerProvider.notifier);
+      // Operator profile lives in the status snapshot; pull it fresh so
+      // the card is right even before the diagnostics run finishes.
+      ctrl.refreshEngineStatus();
+      ctrl.runDiagnostics();
     });
     _stageTimer = Timer.periodic(const Duration(milliseconds: 1400), (_) {
       if (!mounted) return;
@@ -175,6 +179,14 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                       label: const Text('کپی گزارش عیب‌یابی'),
                     ),
                     const SizedBox(height: 12),
+                    _SpeedTestCard(state: state, c: c, ctrl: ctrl),
+                    const SizedBox(height: 12),
+                    if (state.shutdownPlanFA != null) ...[
+                      _ShutdownPlanCard(planFA: state.shutdownPlanFA!, c: c),
+                      const SizedBox(height: 12),
+                    ],
+                    _OperatorProfileCard(operator: state.operatorStatus, c: c),
+                    const SizedBox(height: 12),
                     if (report == null && busy)
                       _ScanningPanel(stages: _stages, stageIndex: _stage, c: c)
                     else if (report == null)
@@ -198,6 +210,12 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                         autoWatch: _autoWatch,
                         onAutoWatch: _toggleAutoWatch,
                       ),
+                    // Wave 2.4.0 checks below the main report so the
+                    // health score stays the first thing on screen.
+                    const SizedBox(height: 12),
+                    _LeakCheckCard(state: state, c: c, ctrl: ctrl),
+                    const SizedBox(height: 12),
+                    _KillSwitchSelfTestCard(state: state, c: c, ctrl: ctrl),
                   ],
                 ),
               ),
@@ -214,6 +232,658 @@ Color _scoreColor(int score, MlzColors c) {
   if (score >= 75) return c.brandPrimary;
   if (score >= 55) return c.warning;
   return c.error;
+}
+
+/// Wave 2.2.0 real speed test through the tunnel: start button, running
+/// state, and download/upload/ping/jitter with honest «اندازه‌گیری نشد»
+/// for any part the engine could not measure.
+class _SpeedTestCard extends StatelessWidget {
+  final MlzAppState state;
+  final MlzColors c;
+  final VpnController ctrl;
+
+  const _SpeedTestCard(
+      {required this.state, required this.c, required this.ctrl});
+
+  @override
+  Widget build(BuildContext context) {
+    final connected = state.connState == VpnConnectionState.connected;
+    final running = state.speedTestRunning;
+    final result = state.speedTestResult;
+    return SpatialGlassCard(
+      padding: const EdgeInsets.all(18),
+      accent: c.auroraTeal,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: 'تست سرعت واقعی',
+            subtitle:
+                'دانلود، آپلود و پینگ از مسیر تونل؛ ممکن است تا حدود ۴۰ ثانیه طول بکشد',
+            trailing: running
+                ? StatusPill(
+                    label: 'در حال اندازه‌گیری',
+                    color: c.warning,
+                    pulsing: true,
+                  )
+                : null,
+          ),
+          const SizedBox(height: 14),
+          if (!connected && !running) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, size: 17, color: c.textMuted),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'اول وصل شوید؛ تست سرعت از مسیر تونل انجام می‌شود تا سرعت واقعی اتصال امن سنجیده شود، نه سرعت خط مستقیم.',
+                    style: TextStyle(
+                        color: c.textMuted, fontSize: 11.5, height: 1.7),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (running) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(MlzRadii.chip),
+              child: LinearProgressIndicator(
+                minHeight: 5,
+                color: c.auroraTeal,
+                backgroundColor: c.borderHairline,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'در حال اندازه‌گیری سرعت از مسیر تونل... در طول تست اتصال را قطع نکنید.',
+              style: TextStyle(
+                  color: c.auroraTeal,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  height: 1.6),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (result != null) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: _metric(
+                    icon: Icons.download_rounded,
+                    label: 'دانلود',
+                    value: result.downloadLabelFA,
+                    measured: result.downloadMeasured,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _metric(
+                    icon: Icons.upload_rounded,
+                    label: 'آپلود',
+                    value: result.uploadLabelFA,
+                    measured: result.uploadMeasured,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _metric(
+                    icon: Icons.network_ping_rounded,
+                    label: 'پینگ',
+                    value: result.pingLabelFA,
+                    measured: result.pingMeasured,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _metric(
+                    icon: Icons.graphic_eq_rounded,
+                    label: 'جیتر (نوسان پینگ)',
+                    value: result.jitterLabelFA,
+                    measured: result.pingMeasured,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Icon(Icons.dns_outlined, size: 14, color: c.textMuted),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'سرور تست: ${result.serverLabelFA}',
+                    style: TextStyle(color: c.textMuted, fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Icon(Icons.schedule_rounded, size: 14, color: c.textMuted),
+                const SizedBox(width: 6),
+                Text(
+                  'زمان اندازه‌گیری: ${result.measuredAtLabelFA}',
+                  style: TextStyle(color: c.textMuted, fontSize: 11.5),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (state.speedTestErrorFA != null) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.error_outline_rounded, size: 17, color: c.error),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    state.speedTestErrorFA!,
+                    style:
+                        TextStyle(color: c.error, fontSize: 11.5, height: 1.7),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          FilledButton.icon(
+            onPressed: (connected && !running) ? ctrl.runSpeedTest : null,
+            icon: const Icon(Icons.speed_rounded, size: 18),
+            label: Text(running
+                ? 'در حال اندازه‌گیری...'
+                : result == null
+                    ? 'شروع تست سرعت'
+                    : 'اجرای دوبارهٔ تست سرعت'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _metric({
+    required IconData icon,
+    required String label,
+    required String value,
+    required bool measured,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+      decoration: BoxDecoration(
+        color: c.elevatedSurface.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(MlzRadii.medium),
+        border: Border.all(color: c.borderHairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon,
+                  size: 15, color: measured ? c.auroraTeal : c.textMuted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: c.textMuted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: TextStyle(
+              color: measured ? c.textPrimary : c.textMuted,
+              fontSize: measured ? 15 : 13,
+              fontWeight: FontWeight.w900,
+              height: 1.4,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Wave 2.4.0 current shutdown plan from the engine snapshot, shown
+/// verbatim when the engine reports one.
+class _ShutdownPlanCard extends StatelessWidget {
+  final String planFA;
+  final MlzColors c;
+  const _ShutdownPlanCard({required this.planFA, required this.c});
+
+  @override
+  Widget build(BuildContext context) {
+    return SpatialGlassCard(
+      padding: const EdgeInsets.all(18),
+      accent: c.warning,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SectionHeader(
+            title: 'برنامهٔ قطعی جاری',
+            subtitle: 'مسیری که هسته هنگام قطعی یا فیلترینگ شدید دنبال می‌کند',
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              IconBadge(icon: Icons.route_rounded, color: c.warning, size: 42),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Text(
+                  planFA,
+                  style: TextStyle(
+                      color: c.textPrimary, fontSize: 12.5, height: 1.8),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Wave 2.4.0 DNS/IP leak check: button + the engine's measured
+/// result, shown honestly (not connected / not measured / leak).
+class _LeakCheckCard extends StatelessWidget {
+  final MlzAppState state;
+  final MlzColors c;
+  final VpnController ctrl;
+  const _LeakCheckCard(
+      {required this.state, required this.c, required this.ctrl});
+
+  @override
+  Widget build(BuildContext context) {
+    final running = state.leakCheckRunning;
+    final result = state.leakCheckResult;
+    final connected = state.connState == VpnConnectionState.connected;
+    return SpatialGlassCard(
+      padding: const EdgeInsets.all(18),
+      accent: c.auroraTeal,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: 'بررسی نشت DNS/IP',
+            subtitle:
+                'آی‌پی خروج و مسیر DNS از داخل تونل سنجیده می‌شود تا نشتی پنهان نماند',
+            trailing: running
+                ? StatusPill(
+                    label: 'در حال بررسی', color: c.warning, pulsing: true)
+                : null,
+          ),
+          const SizedBox(height: 14),
+          if (!connected && result == null && !running) ...[
+            Text(
+              'برای نتیجهٔ واقعی اول وصل شوید؛ بررسی در حالت قطع فقط می‌گوید تونلی در کار نیست.',
+              style: TextStyle(color: c.textMuted, fontSize: 11.5, height: 1.7),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (result != null) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                IconBadge(
+                  icon: result.clean
+                      ? Icons.verified_user_rounded
+                      : Icons.warning_amber_rounded,
+                  color: result.clean ? c.connectedGlow : c.warning,
+                  size: 42,
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        result.clean
+                            ? 'نشتی دیده نشد'
+                            : !result.connected
+                                ? 'تونل وصل نیست'
+                                : 'نتیجه نیاز به توجه دارد',
+                        style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                            height: 1.45),
+                      ),
+                      const SizedBox(height: 4),
+                      Text('آی‌پی خروج: ${result.exitIpLabelFA}',
+                          textDirection: TextDirection.rtl,
+                          style: TextStyle(
+                              color: c.textMuted, fontSize: 12, height: 1.7)),
+                      if (result.ipDetailFA.isNotEmpty)
+                        Text(result.ipDetailFA,
+                            style: TextStyle(
+                                color: c.textMuted,
+                                fontSize: 11.5,
+                                height: 1.7)),
+                      const SizedBox(height: 6),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                              result.dnsOk
+                                  ? Icons.check_circle_rounded
+                                  : Icons.cancel_rounded,
+                              size: 16,
+                              color: result.dnsOk ? c.connectedGlow : c.error),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              result.dnsDetailFA.isNotEmpty
+                                  ? result.dnsDetailFA
+                                  : result.dnsOk
+                                      ? 'DNS از مسیر امن می‌رود.'
+                                      : 'وضعیت DNS سالم گزارش نشد.',
+                              style: TextStyle(
+                                  color: c.textMuted,
+                                  fontSize: 11.5,
+                                  height: 1.7),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text('زمان بررسی: ${result.checkedAtLabelFA}',
+                          style: TextStyle(color: c.textMuted, fontSize: 11)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (state.leakCheckErrorFA != null) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.error_outline_rounded, size: 17, color: c.error),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(state.leakCheckErrorFA!,
+                      style: TextStyle(
+                          color: c.error, fontSize: 11.5, height: 1.7)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          FilledButton.icon(
+            onPressed: running ? null : ctrl.runLeakCheck,
+            icon: const Icon(Icons.shield_rounded, size: 18),
+            label: Text(running
+                ? 'در حال بررسی نشت...'
+                : result == null
+                    ? 'بررسی نشت DNS/IP'
+                    : 'بررسی دوبارهٔ نشت'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Wave 2.4.0 kill-switch self-test: the engine's own verdict,
+/// including an honest "not supported here".
+class _KillSwitchSelfTestCard extends StatelessWidget {
+  final MlzAppState state;
+  final MlzColors c;
+  final VpnController ctrl;
+  const _KillSwitchSelfTestCard(
+      {required this.state, required this.c, required this.ctrl});
+
+  @override
+  Widget build(BuildContext context) {
+    final running = state.killSwitchSelfTestRunning;
+    final result = state.killSwitchSelfTestResult;
+    return SpatialGlassCard(
+      padding: const EdgeInsets.all(18),
+      accent: c.error,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: 'خودآزمایی کلید قطع (Kill Switch)',
+            subtitle:
+                'هسته خودش می‌سنجد که اگر تونل ناگهان بیفتد، اینترنت تا اتصال دوباره مسدود می‌ماند یا نه',
+            trailing: running
+                ? StatusPill(
+                    label: 'در حال خودآزمایی', color: c.warning, pulsing: true)
+                : null,
+          ),
+          const SizedBox(height: 14),
+          if (result != null) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                IconBadge(
+                  icon: result.passed
+                      ? Icons.verified_rounded
+                      : Icons.info_outline_rounded,
+                  color: result.passed ? c.connectedGlow : c.warning,
+                  size: 42,
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        result.passed
+                            ? 'کلید قطع سالم است'
+                            : !result.supported
+                                ? 'در این حالت پشتیبانی نمی‌شود'
+                                : 'خودآزمایی موفق نبود',
+                        style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                            height: 1.45),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        result.detailFA.isNotEmpty
+                            ? result.detailFA
+                            : 'هسته جزئیات بیشتری گزارش نکرد.',
+                        style: TextStyle(
+                            color: c.textMuted, fontSize: 11.5, height: 1.7),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (state.killSwitchSelfTestErrorFA != null) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.error_outline_rounded, size: 17, color: c.error),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(state.killSwitchSelfTestErrorFA!,
+                      style: TextStyle(
+                          color: c.error, fontSize: 11.5, height: 1.7)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          FilledButton.icon(
+            onPressed: running ? null : ctrl.runKillSwitchSelfTest,
+            icon: const Icon(Icons.block_rounded, size: 18),
+            label: Text(running
+                ? 'در حال خودآزمایی...'
+                : result == null
+                    ? 'اجرای خودآزمایی کلید قطع'
+                    : 'اجرای دوبارهٔ خودآزمایی'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Wave 2.2.0 operator profile: detected operator, what its profile
+/// means, and the best protocol family learned on this network. The
+/// learning stays on this device; nothing is sent out.
+class _OperatorProfileCard extends StatelessWidget {
+  final OperatorStatusModel operator;
+  final MlzColors c;
+
+  const _OperatorProfileCard({required this.operator, required this.c});
+
+  @override
+  Widget build(BuildContext context) {
+    final known = operator.isKnown;
+    return SpatialGlassCard(
+      padding: const EdgeInsets.all(18),
+      accent: c.brandPrimary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SectionHeader(
+            title: 'پروفایل اپراتور',
+            subtitle: 'تشخیص شبکه و یادگیری بهترین پروتکل روی همین دستگاه',
+          ),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              IconBadge(
+                icon: Icons.signal_cellular_alt_rounded,
+                color: known ? c.connectedGlow : c.warning,
+                size: 42,
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      operator.titleLabelFA,
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w900,
+                        height: 1.45,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      operator.profileLabelFA,
+                      style: TextStyle(
+                          color: c.textMuted, fontSize: 11.5, height: 1.7),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              StatusPill(
+                label: known ? 'تشخیص داده شد' : 'نامشخص',
+                color: known ? c.connectedGlow : c.warning,
+                icon: known ? Icons.check_rounded : Icons.help_outline_rounded,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+            decoration: BoxDecoration(
+              color: c.elevatedSurface.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(MlzRadii.medium),
+              border: Border.all(color: c.borderHairline),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.psychology_outlined,
+                    size: 17,
+                    color: operator.hasLearned ? c.brandPrimary : c.textMuted),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'بهترین پروتکل یادگرفته‌شده روی این شبکه',
+                        style: TextStyle(
+                            color: c.textMuted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        operator.learnedLabelFA,
+                        style: TextStyle(
+                          color:
+                              operator.hasLearned ? c.textPrimary : c.textMuted,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          height: 1.6,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (operator.autoReconnectCount > 0) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Icon(Icons.autorenew_rounded, size: 15, color: c.textMuted),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    'وصل مجدد خودکار: ${operator.autoReconnectCount} بار • '
+                    '${operator.lastAutoReconnectLabelFA()}',
+                    style: TextStyle(
+                        color: c.textMuted, fontSize: 11.5, height: 1.6),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.lock_outline_rounded,
+                  size: 15, color: c.connectedGlow),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'این یادگیری فقط روی همین دستگاه می‌ماند و هیچ داده‌ای از آن به بیرون فرستاده نمی‌شود.',
+                  style: TextStyle(
+                      color: c.textMuted, fontSize: 11.5, height: 1.7),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ReportBody extends StatelessWidget {

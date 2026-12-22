@@ -38,6 +38,10 @@ type PriorityInput struct {
 	// network right now; they are demoted below every healthy family
 	// (automatic rotation) but stay above insecure-TLS nodes.
 	BurnedFamilies map[string]bool
+	// NodeBonus is the learned per-server adjustment for this
+	// operator/network (wave 2.2.0), keyed by NodeKey, in [-0.2, 0.2].
+	// It only ever comes from real connect outcomes on this device.
+	NodeBonus map[string]float64
 }
 
 // Priority tiers: lower is tried first regardless of score.
@@ -265,7 +269,7 @@ func Prioritize(results []ProbeResult, in PriorityInput) []ProbeResult {
 	for i := range out {
 		n := out[i].Node
 		success := in.History.successRate(n)
-		score := blendScore(n, out[i].RealDelayMS, success, qualityForMode(in.Mode, out[i].Quality), in, regionRank) - in.History.failurePenalty(n, now) + in.FamilyBonus[ProtocolFamily(n)]
+		score := blendScore(n, out[i].RealDelayMS, success, qualityForMode(in.Mode, out[i].Quality), in, regionRank) - in.History.failurePenalty(n, now) + in.FamilyBonus[ProtocolFamily(n)] + in.NodeBonus[NodeKey(n)]
 		score = math.Round(score*1e6) / 1e6
 		out[i].SuccessRate = success
 		out[i].FinalScore = score

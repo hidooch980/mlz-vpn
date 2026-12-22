@@ -226,3 +226,19 @@ func clamp01(v float64) float64 {
 		return v
 	}
 }
+
+// Clear wipes every recorded endpoint history from memory and disk
+// (wave 2.4.0 anonymous mode). The history stays usable afterwards.
+func (h *History) Clear() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.nodes = map[string]NodeStats{}
+	path := h.path
+	h.mu.Unlock()
+	if path != "" {
+		_ = os.Remove(path)
+		_ = os.Remove(path + ".tmp")
+	}
+}

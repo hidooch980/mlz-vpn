@@ -235,6 +235,9 @@ func (o *Orchestrator) UsageSummary(days int) usage.Summary {
 // unfinished session (failover) is finalized first.
 func (o *Orchestrator) startUsageSession(node *model.Node) {
 	o.finishUsageSession()
+	if o.AnonymousMode() { // wave 2.4.0: no usage accounting in no-log mode
+		return
+	}
 	var b [8]byte
 	id := ""
 	if _, err := rand.Read(b[:]); err == nil {
@@ -258,6 +261,9 @@ func (o *Orchestrator) startUsageSession(node *model.Node) {
 // stream's 1 s cadence) into the live session and checkpoints to disk
 // every 30 s so a crash does not lose the day's totals.
 func (o *Orchestrator) recordUsageBytes(upBPS, downBPS int64) {
+	if o.AnonymousMode() { // wave 2.4.0
+		return
+	}
 	o.user.mu.Lock()
 	if o.user.sessionStart.IsZero() {
 		o.user.mu.Unlock()
@@ -276,7 +282,7 @@ func (o *Orchestrator) recordUsageBytes(upBPS, downBPS int64) {
 		sess = o.sessionSnapshotLocked()
 	}
 	o.user.mu.Unlock()
-	if checkpoint {
+	if checkpoint && !o.AnonymousMode() {
 		o.user.usage.Record(sess)
 	}
 }
@@ -305,5 +311,7 @@ func (o *Orchestrator) finishUsageSession() {
 	o.user.sessionID = ""
 	o.user.sessionUp, o.user.sessionDown = 0, 0
 	o.user.mu.Unlock()
-	o.user.usage.Record(sess)
+	if !o.AnonymousMode() { // wave 2.4.0: anonymous sessions are dropped, not stored
+		o.user.usage.Record(sess)
+	}
 }

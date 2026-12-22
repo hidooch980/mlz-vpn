@@ -112,3 +112,113 @@ func TestOrderingWaveClasses(t *testing.T) {
 		t.Fatalf("intranet must keep only DNS tunnel: %v", got)
 	}
 }
+
+func TestNodeLearningSeparateFromFamily(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "learning.json")
+	s := NewLearningStore(path)
+
+	// Unseen node is neutral.
+	if got := s.NodeBonus("mci", "net1", "node-a"); got != 0 {
+		t.Fatalf("unseen node bonus = %v, want 0", got)
+	}
+	// Repeated success earns a positive bonus, failure a negative one,
+	// both bounded by [-0.2, 0.2].
+	for i := 0; i < 5; i++ {
+		s.RecordNode("mci", "net1", "node-a", true)
+		s.RecordNode("mci", "net1", "node-b", false)
+	}
+	if got := s.NodeBonus("mci", "net1", "node-a"); got <= 0 || got > 0.2 {
+		t.Fatalf("proven node bonus = %v, want (0, 0.2]", got)
+	}
+	if got := s.NodeBonus("mci", "net1", "node-b"); got >= 0 || got < -0.2 {
+		t.Fatalf("failing node bonus = %v, want [-0.2, 0)", got)
+	}
+	// Node learning is per operator/network like family learning.
+	if got := s.NodeBonus("irancell", "net1", "node-a"); got != 0 {
+		t.Fatalf("node bonus leaked across operators: %v", got)
+	}
+	if got := s.NodeBonus("mci", "net2", "node-a"); got != 0 {
+		t.Fatalf("node bonus leaked across networks: %v", got)
+	}
+
+	// Node records must not pollute the family scans: no "node:..."
+	// family in Bonus, and a repeatedly failing node must not burn a
+	// family.
+	for family := range s.Bonus("mci", "net1") {
+		t.Fatalf("node record leaked into family Bonus as %q", family)
+	}
+	for family := range s.Burned("mci", "net1") {
+		t.Fatalf("node record leaked into family Burned as %q", family)
+	}
+	// Family learning still works alongside node records.
+	s.Record("mci", "net1", "reality", true)
+	if got := s.Bonus("mci", "net1")["reality"]; got <= 0 {
+		t.Fatalf("family bonus after node records = %v, want > 0", got)
+	}
+	if _, leaked := s.Bonus("mci", "net1")["node:node-a"]; leaked {
+		t.Fatal("node key must never appear as a family")
+	}
+
+	// Empty node id records nothing.
+	s.RecordNode("mci", "net1", "  ", true)
+	if got := s.NodeBonus("mci", "net1", ""); got != 0 {
+		t.Fatalf("empty node id bonus = %v, want 0", got)
+	}
+
+	// Node learning persists through Save/reload like family learning.
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := NewLearningStore(path)
+	if got, want := reloaded.NodeBonus("mci", "net1", "node-a"), s.NodeBonus("mci", "net1", "node-a"); got != want {
+		t.Fatalf("node bonus must persist: reloaded %v, want %v", got, want)
+	}
+	if got := reloaded.NodeBonus("mci", "net1", "node-b"); got >= 0 {
+		t.Fatalf("failing node bonus must persist, got %v", got)
+	}
+}
+
+func TestBestFamily(t *testing.T) {
+	s := NewLearningStore("")
+	if _, ok := s.BestFamily("mci", "net1"); ok {
+		t.Fatal("no samples must mean no best family")
+	}
+	// One sample is not enough, however lucky.
+	s.Record("mci", "net1", "reality", true)
+	if _, ok := s.BestFamily("mci", "net1"); ok {
+		t.Fatal("a single sample must not crown a best family")
+	}
+	// Node records never count as a family, even with many samples.
+	for i := 0; i < 5; i++ {
+		s.RecordNode("mci", "net1", "node-a", true)
+	}
+	if _, ok := s.BestFamily("mci", "net1"); ok {
+		t.Fatal("node records must not produce a best family")
+	}
+	// Reality proves itself; hysteria2 keeps failing.
+	s.Record("mci", "net1", "reality", true)
+	s.Record("mci", "net1", "reality", true)
+	for i := 0; i < 3; i++ {
+		s.Record("mci", "net1", "hysteria2", false)
+	}
+	best, ok := s.BestFamily("mci", "net1")
+	if !ok || best != "reality" {
+		t.Fatalf("BestFamily = %q, %v; want reality, true", best, ok)
+	}
+	// Per operator/network isolation.
+	if _, ok := s.BestFamily("tci", "net1"); ok {
+		t.Fatal("best family leaked across operators")
+	}
+	if _, ok := s.BestFamily("mci", "net2"); ok {
+		t.Fatal("best family leaked across networks")
+	}
+	// A nil store answers safely.
+	var nilStore *LearningStore
+	if _, ok := nilStore.BestFamily("mci", "net1"); ok {
+		t.Fatal("nil store must have no best family")
+	}
+	if got := nilStore.NodeBonus("mci", "net1", "node-a"); got != 0 {
+		t.Fatalf("nil store node bonus = %v, want 0", got)
+	}
+	nilStore.RecordNode("mci", "net1", "node-a", true) // must not panic
+}

@@ -8,6 +8,8 @@ import '../state/vpn_controller.dart';
 import '../theme/mlz_theme.dart';
 import '../widgets/settings_sheets.dart';
 import '../widgets/user_features_cards.dart';
+import '../widgets/wave240_cards.dart';
+import 'tutorial_screen.dart';
 
 /// Settings, grouped the way people think about it: appearance, network &
 /// safety, then the smart tools. Every control keeps its original behaviour.
@@ -189,6 +191,41 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 Divider(height: 1, color: c.borderHairline),
                 _switchRow(
                   c,
+                  icon: Icons.visibility_off_rounded,
+                  iconColor: c.auroraViolet,
+                  title: 'حالت ناشناس کامل (بدون لاگ)',
+                  subtitle:
+                      'یادگیری بهترین پروتکل، تاریخچهٔ اتصال و آمار مصرف ثبت نمی‌شوند و داده‌های قبلی پاک می‌شوند؛ اتصال ممکن است کمی کندتر بهترین مسیر را پیدا کند',
+                  value: state.anonymousMode,
+                  onChanged: state.anonymousBusy ? null : ctrl.setAnonymousMode,
+                ),
+                if (state.anonymousBusy)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text('در حال اعمال حالت ناشناس در هسته...',
+                        style: TextStyle(color: c.textMuted, fontSize: 11.5)),
+                  ),
+                if (state.anonymousErrorFA != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(state.anonymousErrorFA!,
+                        style: TextStyle(
+                            color: c.error, fontSize: 11.5, height: 1.7)),
+                  ),
+                Divider(height: 1, color: c.borderHairline),
+                _switchRow(
+                  c,
+                  icon: Icons.speed_rounded,
+                  iconColor: c.auroraTeal,
+                  title: 'نسخه سبک (گوشی‌های ضعیف)',
+                  subtitle:
+                      'انیمیشن و جلوه‌های تصویری کمتر و بررسی پس‌زمینهٔ کمتر؛ صرفه‌جویی باتری را هم روشن می‌کند (پیش‌فرض خاموش)',
+                  value: state.liteMode,
+                  onChanged: ctrl.setLiteMode,
+                ),
+                Divider(height: 1, color: c.borderHairline),
+                _switchRow(
+                  c,
                   icon: Icons.power_settings_new_rounded,
                   iconColor: c.connectedGlow,
                   title: 'اتصال خودکار هنگام روشن‌شدن',
@@ -229,6 +266,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const PersonalServersCard(),
           const SizedBox(height: 12),
           const UsageCard(),
+          const SizedBox(height: 12),
+          const AnnouncementCard(),
+          const SizedBox(height: 12),
+          const InviteFriendCard(),
+          const SizedBox(height: 12),
+          const SettingsBackupCard(),
           const SizedBox(height: 12),
 
           // ── Server health (wave 1.1.0) ──────────────────────────────
@@ -329,6 +372,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   title: 'عیب‌یابی هوشمند و خودترمیمی',
                   subtitle: '۹ بررسی خودکار و رفع مشکلات با یک لمس',
                   onTap: () => openDiagnosticsSheet(context, state, ctrl),
+                ),
+                const SizedBox(height: 10),
+                _actionTile(
+                  c,
+                  icon: Icons.school_rounded,
+                  iconColor: c.connectedGlow,
+                  title: 'آموزش گام‌به‌گام فارسی',
+                  subtitle: 'وصل‌شدن، انتخاب کشور، قطعی اینترنت و عیب‌یابی',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                        builder: (_) => const TutorialScreen()),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 _actionTile(
@@ -467,7 +522,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     required String title,
     required String subtitle,
     required bool value,
-    required ValueChanged<bool> onChanged,
+    required ValueChanged<bool>? onChanged,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),

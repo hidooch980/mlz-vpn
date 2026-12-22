@@ -44,7 +44,7 @@ class MlzTileService : TileService() {
         if (MlzVpnService.isRunning || MlzVpnService.isStarting) {
             val stop = Intent(this, MlzVpnService::class.java).apply { action = MlzVpnService.ACTION_STOP }
             startService(stop)
-            MlzWidgetState.publish(this, MlzWidgetState.STATE_DISCONNECTED)
+            MlzWidgetState.publish(this, MlzWidgetState.STATE_DISCONNECTED, "")
             refreshTile()
             return
         }
@@ -67,7 +67,7 @@ class MlzTileService : TileService() {
         }
         // Do not claim an active tunnel here: MlzVpnService fails closed if the
         // native core is missing, and onStartListening will reflect the truth.
-        MlzWidgetState.publish(this, MlzWidgetState.STATE_CONNECTING)
+        MlzWidgetState.publish(this, MlzWidgetState.STATE_CONNECTING, "")
         refreshTile()
     }
 

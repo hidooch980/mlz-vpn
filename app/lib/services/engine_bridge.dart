@@ -1,6 +1,7 @@
 import 'dart:io';
 import '../models/user_features.dart';
 import '../models/vpn_models.dart';
+import '../models/wave240.dart';
 import 'engine_bridge_android.dart';
 import 'engine_bridge_windows.dart';
 
@@ -54,6 +55,37 @@ abstract class AutoConnectBridge {
   /// Push the auto-reconnect-after-network-change preference to the engine
   /// (and, on Android, to the native store the service reads at start).
   Future<void> setAutoReconnect(bool enabled);
+}
+
+/// Optional wave 2.3.0 capability: publish the connection state to the
+/// Android home widget / Quick Settings tile. The VpnService publishes
+/// start/connected/error/stop itself, but only the app sees the engine
+/// snapshot transitions in between (healing, engine gone), so the
+/// controller forwards those. Kept off [EngineBridge] so existing
+/// fakes keep compiling.
+abstract class WidgetStateBridge {
+  /// [nodeName] null keeps the stored server name, '' clears it.
+  Future<void> publishWidgetState(String wireState, {String? nodeName});
+}
+
+/// Optional wave 2.2.0 capability: real speed test through the tunnel.
+/// Kept off [EngineBridge] so existing fakes keep compiling; the
+/// controller checks for it dynamically. May take up to ~40 seconds.
+abstract class SpeedTestBridge {
+  Future<SpeedTestResultModel> runSpeedTest();
+}
+
+/// Optional wave 2.4.0 capability: full anonymous mode (no logs),
+/// DNS/IP leak check and kill-switch self-test. Kept off
+/// [EngineBridge] so existing fakes keep compiling; the controller
+/// checks for it dynamically and refuses honestly when absent.
+abstract class Wave240Bridge {
+  /// Returns the enabled state the engine actually applied.
+  Future<bool> setAnonymousMode(bool enabled);
+
+  Future<LeakCheckResultModel> leakCheck();
+
+  Future<KillSwitchSelfTestModel> killSwitchSelfTest();
 }
 
 /// Optional wave 1.3.0 capability: split tunneling, personal servers and

@@ -86,3 +86,10 @@ footer.site {
 }
 footer.site a { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+.feed-facts {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px; margin: 16px 0;
+}
+.feed-fact { padding: 14px 18px; display: flex; flex-direction: column; gap: 2px; }
+.feed-fact-label { color: var(--muted); font-size: 0.85rem; }
+.feed-fact strong { font-size: 1.02rem; }

@@ -322,6 +322,19 @@ class AuroraBackground extends StatelessWidget {
     final c = context.mlz;
     final glow = accent ?? c.brandPrimary;
     final dark = c.isDark;
+    // Wave 2.4.0 lite mode: plain canvas gradient, no halos/star grid.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [c.canvas, c.canvasDeep],
+          ),
+        ),
+        child: child,
+      );
+    }
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -441,64 +454,74 @@ class SpatialGlassCard extends StatelessWidget {
     final radius = BorderRadius.circular(borderRadius);
     final edge = borderColorOverride ??
         (accent != null ? accent!.withValues(alpha: 0.45) : c.borderHairline);
+    // Wave 2.4.0 lite mode: no backdrop blur or soft shadows, which
+    // are the expensive parts on weak GPUs.
+    final lite = MediaQuery.disableAnimationsOf(context);
 
     return Container(
       decoration: BoxDecoration(
         borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: c.shadow,
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-          if (accent != null)
-            BoxShadow(
-              color: accent!.withValues(alpha: c.isDark ? 0.16 : 0.10),
-              blurRadius: 30,
-              spreadRadius: -6,
-              offset: const Offset(0, 6),
-            ),
-        ],
+        boxShadow: lite
+            ? null
+            : [
+                BoxShadow(
+                  color: c.shadow,
+                  blurRadius: 24,
+                  offset: const Offset(0, 10),
+                ),
+                if (accent != null)
+                  BoxShadow(
+                    color: accent!.withValues(alpha: c.isDark ? 0.16 : 0.10),
+                    blurRadius: 30,
+                    spreadRadius: -6,
+                    offset: const Offset(0, 6),
+                  ),
+              ],
       ),
       child: ClipRRect(
         borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic,
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              border: Border.all(color: edge, width: 1),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color.alphaBlend(
-                      c.specularHighlight
-                          .withValues(alpha: c.isDark ? 0.10 : 0.35),
-                      c.glassCard),
-                  c.glassCard,
-                ],
-              ),
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: onTap == null
-                  ? Padding(padding: padding, child: child)
-                  : InkWell(
-                      onTap: onTap,
-                      borderRadius: radius,
-                      splashColor:
-                          (accent ?? c.brandPrimary).withValues(alpha: 0.10),
-                      highlightColor:
-                          (accent ?? c.brandPrimary).withValues(alpha: 0.05),
-                      child: Padding(padding: padding, child: child),
-                    ),
-            ),
-          ),
+        child: _glassInner(context, c, radius, edge, lite),
+      ),
+    );
+  }
+
+  Widget _glassInner(BuildContext context, MlzColors c, BorderRadius radius,
+      Color edge, bool lite) {
+    final inner = AnimatedContainer(
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: edge, width: 1),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color.alphaBlend(
+                c.specularHighlight.withValues(alpha: c.isDark ? 0.10 : 0.35),
+                c.glassCard),
+            c.glassCard,
+          ],
         ),
       ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: onTap == null
+            ? Padding(padding: padding, child: child)
+            : InkWell(
+                onTap: onTap,
+                borderRadius: radius,
+                splashColor: (accent ?? c.brandPrimary).withValues(alpha: 0.10),
+                highlightColor:
+                    (accent ?? c.brandPrimary).withValues(alpha: 0.05),
+                child: Padding(padding: padding, child: child),
+              ),
+      ),
+    );
+    if (lite) return inner;
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+      child: inner,
     );
   }
 }

@@ -67,6 +67,7 @@ class MlzVpnApp extends ConsumerWidget {
     final themeMode =
         ref.watch(vpnControllerProvider.select((s) => s.themeMode));
     final language = ref.watch(vpnControllerProvider.select((s) => s.language));
+    final liteMode = ref.watch(vpnControllerProvider.select((s) => s.liteMode));
 
     return MaterialApp(
       title: 'MLZ VPN',
@@ -85,9 +86,16 @@ class MlzVpnApp extends ConsumerWidget {
       theme: MlzTheme.light(),
       darkTheme: MlzTheme.dark(),
       builder: (context, child) {
-        return Directionality(
-          textDirection: language.direction,
-          child: child ?? const SizedBox.shrink(),
+        // Wave 2.4.0 lite mode: disableAnimations also switches the
+        // Aurora backdrop and glass blur to their cheap forms.
+        final media = MediaQuery.of(context);
+        return MediaQuery(
+          data: media.copyWith(
+              disableAnimations: liteMode || media.disableAnimations),
+          child: Directionality(
+            textDirection: language.direction,
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
       home: const MainShell(),

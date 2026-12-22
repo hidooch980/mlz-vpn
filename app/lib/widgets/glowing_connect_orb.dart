@@ -13,11 +13,16 @@ class GlowingConnectOrb extends StatefulWidget {
   final int connectedSeconds;
   final VoidCallback onTap;
 
+  /// Wave 2.4.0 lite mode: no breathing halo or turning orbit (the
+  /// connecting arc still turns so progress stays visible).
+  final bool reducedMotion;
+
   const GlowingConnectOrb({
     super.key,
     required this.state,
     required this.connectedSeconds,
     required this.onTap,
+    this.reducedMotion = false,
   });
 
   @override
@@ -54,11 +59,14 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
   @override
   void didUpdateWidget(covariant GlowingConnectOrb oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.state != widget.state) _syncAnimations();
+    if (oldWidget.state != widget.state ||
+        oldWidget.reducedMotion != widget.reducedMotion) {
+      _syncAnimations();
+    }
   }
 
   void _syncAnimations() {
-    if (_connected) {
+    if (_connected && !widget.reducedMotion) {
       if (!_breath.isAnimating) _breath.repeat(reverse: true);
     } else {
       _breath.stop();
@@ -72,7 +80,7 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
     }
     // The orbit only turns while the tunnel is alive or searching; at rest
     // the dashed ring is still, which also lets the UI fully settle.
-    if (_connected || _busy) {
+    if ((_connected || _busy) && !widget.reducedMotion) {
       if (!_orbit.isAnimating) _orbit.repeat();
     } else {
       _orbit.stop();

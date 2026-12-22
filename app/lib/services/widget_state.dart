@@ -23,6 +23,85 @@ enum WidgetTileState {
   error,
 }
 
+/// Wire name stored by the Kotlin side (MlzWidgetState.STATE_*).
+String widgetWireState(VpnConnectionState state) => switch (state) {
+      VpnConnectionState.connected => 'connected',
+      VpnConnectionState.connecting => 'connecting',
+      VpnConnectionState.healing => 'healing',
+      VpnConnectionState.error => 'error',
+      VpnConnectionState.disconnected => 'disconnected',
+    };
+
+/// Inverse of [widgetWireState]; unknown values are disconnected, never
+/// a protected claim.
+VpnConnectionState widgetStateFromWire(String? raw) => switch (raw) {
+      'connected' => VpnConnectionState.connected,
+      'connecting' => VpnConnectionState.connecting,
+      'healing' => VpnConnectionState.healing,
+      'error' => VpnConnectionState.error,
+      _ => VpnConnectionState.disconnected,
+    };
+
+/// Wave 2.3.0: what the widget/tile must show given the stored state and
+/// the live service flags. Mirrors MlzWidgetState.currentState exactly.
+///
+/// - A starting service is "connecting" whatever was stored before.
+/// - A running service trusts the stored state: the engine can be
+///   healing, failed or gone while the VpnService process is still up,
+///   and showing "connected and safe" then would be a lie. Only a
+///   stored "connecting" (the brief race before the connected publish)
+///   resolves to connected, because isRunning is set only after the
+///   core confirmed the tunnel.
+/// - With no live service (killed process, reboot, force-stop) a stored
+///   connected/connecting/healing is stale and resolves to
+///   disconnected; a stored error stays visible until the next attempt.
+VpnConnectionState resolveWidgetState({
+  required VpnConnectionState stored,
+  required bool serviceRunning,
+  required bool serviceStarting,
+}) {
+  if (serviceStarting) return VpnConnectionState.connecting;
+  if (serviceRunning) {
+    return stored == VpnConnectionState.connecting
+        ? VpnConnectionState.connected
+        : stored;
+  }
+  return switch (stored) {
+    VpnConnectionState.connected ||
+    VpnConnectionState.connecting ||
+    VpnConnectionState.healing =>
+      VpnConnectionState.disconnected,
+    VpnConnectionState.error => VpnConnectionState.error,
+    VpnConnectionState.disconnected => VpnConnectionState.disconnected,
+  };
+}
+
+/// Server-name line on the widget. The active server stays visible
+/// while connected and while the tunnel is healing (the status line
+/// says it is not protected yet); a disconnected/error widget must not
+/// imply a live server, so it falls back to the app name.
+String widgetNodeLabelFA(VpnConnectionState state, String? nodeName) {
+  final node = nodeName?.trim() ?? '';
+  final showNode = state == VpnConnectionState.connected ||
+      state == VpnConnectionState.healing;
+  return showNode && node.isNotEmpty ? node : 'MLZ VPN';
+}
+
+/// The 1-second telemetry poll republishes only on a real transition,
+/// so the widget/tile are not spammed with broadcasts. A null
+/// [nextNode] means "keep the stored name" and never counts as a
+/// change by itself; an empty string clears it (disconnect).
+bool shouldPublishWidgetState({
+  required VpnConnectionState? previousState,
+  required String? previousNode,
+  required VpnConnectionState nextState,
+  required String? nextNode,
+}) {
+  if (previousState != nextState) return true;
+  if (nextNode == null) return false;
+  return (previousNode ?? '') != nextNode.trim();
+}
+
 WidgetTileState widgetStateFor(VpnConnectionState state) => switch (state) {
       VpnConnectionState.connected => WidgetTileState.active,
       VpnConnectionState.connecting ||
@@ -60,7 +139,9 @@ String notificationTextFA(VpnConnectionState state, {String? nodeName}) {
     VpnConnectionState.disconnected => 'MLZ VPN قطع است',
   };
   final node = nodeName?.trim() ?? '';
-  if (state == VpnConnectionState.connected && node.isNotEmpty) {
+  if ((state == VpnConnectionState.connected ||
+          state == VpnConnectionState.healing) &&
+      node.isNotEmpty) {
     return '$base • $node';
   }
   return base;

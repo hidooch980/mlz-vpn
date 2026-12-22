@@ -213,3 +213,19 @@ func (s *Store) saveLocked() {
 	_ = os.Chmod(tmp, 0o600)
 	_ = os.Rename(tmp, s.path)
 }
+
+// Clear wipes every recorded session from memory and disk (wave 2.4.0
+// anonymous mode). The store stays usable afterwards.
+func (s *Store) Clear() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.sessions = nil
+	path := s.path
+	s.mu.Unlock()
+	if path != "" {
+		_ = os.Remove(path)
+		_ = os.Remove(path + ".tmp")
+	}
+}
