@@ -30,6 +30,7 @@ type liveness struct {
 
 	monitorCancel context.CancelFunc
 	monitorGen    int
+	lastSlowSwap  time.Time // wave 2.6.0 hysteresis cooldown
 
 	// Test seams; nil means the real implementation.
 	check    func(ctx context.Context) error
@@ -259,6 +260,7 @@ func (o *Orchestrator) stopHealthMonitor() {
 
 func (o *Orchestrator) runHealthMonitor(ctx context.Context, gen int, req ConnectRequest, active model.Node) {
 	failures := 0
+	slowStreak := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -266,15 +268,43 @@ func (o *Orchestrator) runHealthMonitor(ctx context.Context, gen int, req Connec
 		case <-time.After(o.healthInterval()):
 		}
 		cctx, cancel := context.WithTimeout(ctx, probe.ActiveHealthTimeout)
-		err := o.checkActive(cctx)
+		delayMS, err := o.checkActiveDelay(cctx)
 		cancel()
 		if ctx.Err() != nil {
 			return
 		}
 		if err == nil {
 			failures = 0
+			// Wave 2.6.0: real-delay slow-server auto-switch with
+			// hysteresis. Only a measured, clearly faster candidate
+			// and an elapsed cooldown trigger a swap.
+			if delayMS > slowDelayThresholdMS {
+				slowStreak++
+			} else {
+				slowStreak = 0
+			}
+			o.live.mu.Lock()
+			sinceSwap := time.Since(o.live.lastSlowSwap)
+			if o.live.lastSlowSwap.IsZero() {
+				sinceSwap = slowSwapCooldown
+			}
+			o.live.mu.Unlock()
+			if slowSwapDecision(slowStreak, delayMS, o.bestMeasuredCandidateDelay(probe.NodeKey(active)), sinceSwap) {
+				o.live.mu.Lock()
+				current := o.live.monitorGen == gen
+				if current {
+					o.live.lastSlowSwap = time.Now()
+				}
+				o.live.mu.Unlock()
+				if !current {
+					return
+				}
+				o.failoverFrom(ctx, req, active)
+				return
+			}
 			continue
 		}
+		slowStreak = 0
 		failures++
 		if failures < probe.HealthFailuresBeforeFailover {
 			continue
@@ -292,8 +322,15 @@ func (o *Orchestrator) runHealthMonitor(ctx context.Context, gen int, req Connec
 }
 
 func (o *Orchestrator) checkActive(ctx context.Context) error {
+	_, err := o.checkActiveDelay(ctx)
+	return err
+}
+
+// checkActiveDelay is checkActive plus the real measured delay (ms)
+// through the tunnel; 0 when unmeasured or failed.
+func (o *Orchestrator) checkActiveDelay(ctx context.Context) (int, error) {
 	if o.live.check != nil {
-		return o.live.check(ctx)
+		return 0, o.live.check(ctx)
 	}
 	o.mu.RLock()
 	secret := o.clashSecret
@@ -301,11 +338,11 @@ func (o *Orchestrator) checkActive(ctx context.Context) error {
 	o.mu.RUnlock()
 	client := cores.NewClashClient(fmt.Sprintf("http://127.0.0.1:%d", port), secret)
 	timeout := probe.ActiveHealthTimeout
-	if _, err := client.TestDelay(ctx, "proxy-out", probe.DefaultProbeURL, timeout); err == nil {
-		return nil
+	if ms, err := client.TestDelay(ctx, "proxy-out", probe.DefaultProbeURL, timeout); err == nil {
+		return ms, nil
 	}
-	_, err := client.TestDelay(ctx, "proxy-out", probe.FallbackProbeURL, timeout)
-	return err
+	ms, err := client.TestDelay(ctx, "proxy-out", probe.FallbackProbeURL, timeout)
+	return ms, err
 }
 
 // failoverFrom reconnects after the active server failed its health checks;
