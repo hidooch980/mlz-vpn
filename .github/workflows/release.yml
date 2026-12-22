@@ -66,7 +66,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.x'
+          go-version: '1.27.x'
 
       # feed-smart: bootstrap seeds are refilled from the same-day signed
       # feed before compiling, so the installer never ships stale seeds.
@@ -313,7 +313,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.x'
+          go-version: '1.27.x'
 
       # feed-smart: bootstrap seeds are refilled from the same-day signed
       # feed before compiling, so the installer never ships stale seeds.
@@ -414,7 +414,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.x'
+          go-version: '1.27.x'
 
       # feed-smart: bootstrap seeds are refilled from the same-day signed
       # feed before compiling, so the installer never ships stale seeds.
@@ -488,7 +488,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.x'
+          go-version: '1.27.x'
 
       # feed-smart: bootstrap seeds are refilled from the same-day signed
       # feed before compiling, so the installer never ships stale seeds.
@@ -661,11 +661,10 @@ jobs:
               'released_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
               'changelog_fa': [
                   first_line,
-                  'زیرساخت سرور اختصاصی MLZ آماده است: برچسب، اولویت رتبه‌بندی و گزارش سلامت در کلاینت و فید؛ تا وقتی سرور واقعی بالا نیاید هیچ سرور اختصاصی ادعا نمی‌شود',
-                  'امضای نصاب ویندوز خودکار شد: اگر گواهی امضا پیکربندی شده باشد امضا و راستی‌آزمایی می‌شود، وگرنه صادقانه بدون امضا با SHA-256 منتشر می‌شود',
-                  f"ارتقای Go 1.26 و sing-box {os.environ['SING_BOX_VERSION']} و tray_manager/window_manager تازه با تست کامل",
-                  'وب‌سایت رسمی فارسی با دانلود مستقیم و راهنمای نصب',
-                  f"موتور ترکیبی sing-box {os.environ['SING_BOX_VERSION']} و Xray-core {os.environ['XRAY_VERSION']}",
+                  'منابع سرور برتر تازه به خط ساخت فید اضافه شدند و فیلترها سخت‌تر شدند: رد ‎.ir‎ و رمز ضعیف و no-TLS، سقف سهم هر منبع و تست HTTPS چنددوره‌ای',
+                  'اصلاح وصل‌نشدن بی‌خطای اندروید: بودجهٔ کلی اتصال، پیام فارسی تایم‌اوت، همگام‌سازی وضعیت در شروع و بازگشت به برنامه و ذخیرهٔ ماندگار آخرین خطا',
+                  f"ارتقای Go 1.27.5 و sigstore-go 1.4.2؛ موتور ترکیبی sing-box {os.environ['SING_BOX_VERSION']} و Xray-core {os.environ['XRAY_VERSION']}",
+                  'MLZ VPN رایگان است و رایگان می‌ماند',
               ],
               'assets': assets,
           }
