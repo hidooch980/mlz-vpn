@@ -53,7 +53,13 @@ class AndroidEngineBridge
   static const Map<String, Duration> _timeouts = {
     'getStatus': Duration(seconds: 6),
     'health': Duration(seconds: 6),
-    'connect': Duration(seconds: 30),
+    // Wave 2.5.0: the Android connect call returns as soon as the
+    // service is launched, so this timeout covers the VPN permission
+    // dialog phase, not the search itself. 30 s punished a user who
+    // read the system dialog slowly and then showed a false failure
+    // while the service kept connecting; the controller also
+    // reconciles by polling if this ever does time out.
+    'connect': Duration(seconds: 150),
     'disconnect': Duration(seconds: 15),
     'testIpHealth': Duration(seconds: 35),
     'runDiagnostics': Duration(minutes: 2),
@@ -70,6 +76,7 @@ class AndroidEngineBridge
 
   static const Map<String, String> _platformCodes = {
     'VPN_DENIED': 'vpn_denied',
+    'CONNECT_IN_PROGRESS': 'connect_in_progress',
     'CORE_UNAVAILABLE': 'core_unavailable',
     'ENGINE_ERROR': 'engine_error',
   };

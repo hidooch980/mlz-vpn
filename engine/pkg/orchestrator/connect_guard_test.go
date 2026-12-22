@@ -154,8 +154,10 @@ func TestConnectDeadlineReportsTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
 	err := o.Connect(ctx, tunReq())
-	if !errors.Is(err, ErrConnectAborted) {
-		t.Fatalf("expected aborted, got %v", err)
+	// Wave 2.5.0: timeout is distinct from a user abort so the UI shows
+	// the Persian reason instead of a silent "disconnected".
+	if !errors.Is(err, ErrConnectTimeout) || errors.Is(err, ErrConnectAborted) {
+		t.Fatalf("expected connect timeout (not abort), got %v", err)
 	}
 	snap := o.Snapshot()
 	if snap.State != model.StateError || snap.ErrorMessageFA == "" {

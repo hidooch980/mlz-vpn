@@ -70,10 +70,17 @@ func (c Config) withDefaults() Config {
 	if c.BatchSize <= 0 {
 		c.BatchSize = DefaultBatchSize
 	}
-	if c.Attempts <= 0 {
+	// Wave 2.5.0 research filter: a published node must pass 2-3 real
+	// HTTPS rounds through the tunnel (generate_204 over a fresh
+	// connection each time), never a single lucky probe. Clamp any
+	// caller configuration into that band.
+	if c.Attempts < 2 {
 		c.Attempts = DefaultAttempts
 	}
-	if c.MinSuccess <= 0 || c.MinSuccess > c.Attempts {
+	if c.Attempts > 3 {
+		c.Attempts = 3
+	}
+	if c.MinSuccess < 2 || c.MinSuccess > c.Attempts {
 		c.MinSuccess = min(DefaultMinSuccess, c.Attempts)
 	}
 	if c.ProbeURL == "" {

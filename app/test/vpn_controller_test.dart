@@ -159,6 +159,46 @@ void main() {
     expect(ctrl.current.errorMessageFA, contains('قطع اتصال'));
   });
 
+  // Wave 2.5.0: startup/resume reconciliation adopts the engine's real
+  // state instead of showing a false idle "disconnected".
+  test('sync adopts a connecting engine and polls to connected', () async {
+    final (ctrl, bridge) = await make();
+    bridge.statusQueue.add({'state': 'connecting'});
+    await ctrl.syncStatusFromEngine();
+    expect(ctrl.current.connState, VpnConnectionState.connecting);
+    bridge.statusQueue.add({'state': 'connected'});
+    await ctrl.pollOnce();
+    expect(ctrl.current.connState, VpnConnectionState.connected);
+  });
+
+  test('sync surfaces a persisted failure instead of silent idle', () async {
+    final (ctrl, bridge) = await make();
+    bridge.statusQueue.add(<String, dynamic>{
+      'state': 'disconnected',
+      'error_message_fa': 'زمان اتصال به پایان رسید؛ دوباره تلاش کنید.'
+    });
+    await ctrl.syncStatusFromEngine();
+    expect(ctrl.current.connState, VpnConnectionState.error);
+    expect(ctrl.current.errorMessageFA, contains('زمان اتصال'));
+  });
+
+  // Wave 2.5.0: a bridge timeout on the permission-dialog phase must
+  // reconcile by polling, not flash a false failure over a live attempt.
+  test('connect timeout reconciles by polling the real status', () async {
+    final (ctrl, bridge) = await make();
+    final connecting = ctrl.toggleConnection();
+    await Future<void>.delayed(Duration.zero);
+    bridge.statusQueue.add({'state': 'connecting'});
+    bridge.connectCompleter!
+        .completeError(EngineApiException.of(EngineApiException.codeTimeout));
+    await connecting;
+    expect(ctrl.current.connState, VpnConnectionState.connecting);
+    expect(ctrl.current.errorMessageFA, isNull);
+    bridge.statusQueue.add({'state': 'connected'});
+    await ctrl.pollOnce();
+    expect(ctrl.current.connState, VpnConnectionState.connected);
+  });
+
   test('overlapping polls are skipped', () async {
     final (ctrl, bridge) = await make();
     final a = ctrl.pollOnce();

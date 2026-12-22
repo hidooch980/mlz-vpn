@@ -69,7 +69,7 @@ object MlzSplitTunnel {
         when (mode(context)) {
             MODE_ONLY -> {
                 if (selected.isEmpty()) {
-                    disallow(builder, own)
+                    disallowOwnOrThrow(context, builder)
                     return
                 }
                 for (pkg in selected) {
@@ -83,10 +83,10 @@ object MlzSplitTunnel {
                 // be mixed with addAllowedApplication.
             }
             MODE_BYPASS -> {
-                disallow(builder, own)
+                disallowOwnOrThrow(context, builder)
                 for (pkg in selected) disallow(builder, pkg)
             }
-            else -> disallow(builder, own)
+            else -> disallowOwnOrThrow(context, builder)
         }
     }
 
@@ -94,6 +94,22 @@ object MlzSplitTunnel {
         try {
             builder.addDisallowedApplication(pkg)
         } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Wave 2.5.0 fail-closed: if our own package cannot be disallowed,
+     * the core's sockets would loop into the TUN and blackhole. That
+     * must abort the start with a Persian error, never proceed silently.
+     */
+    private fun disallowOwnOrThrow(context: Context, builder: VpnService.Builder) {
+        try {
+            builder.addDisallowedApplication(context.packageName)
+        } catch (e: Throwable) {
+            throw IllegalStateException(
+                "حذف خود برنامه از تونل ناموفق بود؛ برای جلوگیری از حلقهٔ ترافیک اتصال انجام نشد.",
+                e
+            )
         }
     }
 }

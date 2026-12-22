@@ -41,6 +41,15 @@ func connectResultJSON(snap orchestrator.StatusSnapshot, err error) string {
 	}
 	switch {
 	case err == nil:
+	case errors.Is(err, orchestrator.ErrConnectTimeout):
+		// Wave 2.5.0: a budget timeout is a visible failure with its
+		// Persian reason, never a silent abort.
+		msg := snap.ErrorMessageFA
+		if msg == "" {
+			msg = "زمان اتصال به پایان رسید؛ دوباره تلاش کنید."
+		}
+		m["error"] = msg
+		m["code"] = "connect_timeout"
 	case errors.Is(err, orchestrator.ErrConnectAborted):
 		m["aborted"] = true
 	default:

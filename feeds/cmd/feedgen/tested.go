@@ -143,9 +143,8 @@ func runTested(tc testedConfig, legacySources string) ([]model.Node, error) {
 		Concurrency: tc.concurrency,
 	}, candidates)
 	selected := subtest.SelectPerCountry(results, tc.perCountry)
-	if len(selected) > tc.maxNodes {
-		selected = selected[:tc.maxNodes]
-	}
+	// Global protocol/operator share caps + size cap (wave 2.5.0).
+	selected = subtest.CapFeedShare(selected, tc.maxNodes)
 
 	degraded := len(selected) < tc.minNodes
 	report := buildReport(tc, cst, len(seed), rst, results, selected)
@@ -296,8 +295,8 @@ func printSummary(w io.Writer, rep testReport) {
 	}
 	fmt.Fprintf(w, "- sources: %d ok / %d\n- parsed: %d, duplicates: %d, unsupported: %d\n",
 		ok, len(rep.Collect.Sources), rep.Collect.Parsed, rep.Collect.Duplicates, rep.Collect.Unsupported)
-	fmt.Fprintf(w, "- dropped: insecure TLS %d, .ir entry host %d, clear-text %d, same operator over cap %d\n",
-		rep.Collect.Insecure, rep.Collect.IRDomain, rep.Collect.NoTLS, rep.Collect.SameIdent)
+	fmt.Fprintf(w, "- dropped: insecure TLS %d, .ir host/SNI %d, clear-text %d, same operator over cap %d, weak crypto %d, private/reserved host %d, same entry host over cap %d, same source over cap %d\n",
+		rep.Collect.Insecure, rep.Collect.IRDomain, rep.Collect.NoTLS, rep.Collect.SameIdent, rep.Collect.WeakCrypto, rep.Collect.PrivateHost, rep.Collect.SameHost, rep.Collect.SameSource)
 	fmt.Fprintf(w, "- seed (previous feed): %d, tested: %d, passed (<= %d ms budget): %d, elapsed: %s\n",
 		rep.SeedNodes, rep.Run.Tested, rep.BudgetMS, rep.Run.Passed, rep.Run.Elapsed.Round(time.Second))
 	stages := make([]string, 0, len(rep.Failures))

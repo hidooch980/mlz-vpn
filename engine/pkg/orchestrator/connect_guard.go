@@ -9,8 +9,16 @@ import (
 )
 
 // ErrConnectAborted is returned when a connect attempt was cancelled by
-// Disconnect, by a newer Connect, or by the caller's context.
+// Disconnect or by a newer Connect (the user's own action).
 var ErrConnectAborted = errors.New("connect aborted")
+
+// ErrConnectTimeout is returned when the caller's overall connect budget
+// expired (wave 2.5.0). It is deliberately distinct from ErrConnectAborted:
+// a timeout is a failure the user must see («زمان اتصال به پایان رسید»),
+// while a user cancel is silent. Before this split the timeout was joined
+// into ErrConnectAborted and the Android UI showed plain "disconnected"
+// with no error after minutes of searching.
+var ErrConnectTimeout = errors.New("connect timeout")
 
 // connectGuard serializes connection attempts. Without it a double tap, an
 // auto-heal and a user connect could start cores concurrently, and a
@@ -92,20 +100,24 @@ func (o *Orchestrator) abortConnect(parent context.Context, seq uint64, cause er
 	o.stopFallback()
 	o.clearSystemProxyIfApplied()
 
+	timedOut := errors.Is(parent.Err(), context.DeadlineExceeded)
 	o.mu.Lock()
 	if o.guard.seq == seq {
 		o.activeNode = nil
 		o.stats.UploadBPS = 0
 		o.stats.DownloadBPS = 0
-		if errors.Is(parent.Err(), context.DeadlineExceeded) {
+		if timedOut {
 			o.state = model.StateError
-			o.errorMsgFA = "زمان اتصال به پایان رسید؛ دوباره تلاش کنید."
+			o.errorMsgFA = "زمان اتصال به پایان رسید؛ سرور سالمی در مهلت مقرر پیدا نشد. دوباره تلاش کنید."
 		} else {
 			o.state = model.StateDisconnected
 			o.errorMsgFA = ""
 		}
 	}
 	o.mu.Unlock()
+	if timedOut {
+		return errors.Join(ErrConnectTimeout, cause)
+	}
 	return errors.Join(ErrConnectAborted, cause)
 }
 

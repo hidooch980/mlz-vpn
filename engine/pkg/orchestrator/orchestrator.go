@@ -445,18 +445,27 @@ func (o *Orchestrator) rankForConnect(ctx context.Context, nodes []model.Node, m
 	now := time.Now()
 	delays := make(map[string]int, len(all))
 	anonymous := o.AnonymousMode() // wave 2.4.0: ranking uses in-hand results, records nothing
+	healthResults := make([]probe.ProbeResult, 0, len(all))
 	for _, r := range all {
 		ok := r.Err == nil && r.RealDelayMS > 0
-		if !anonymous {
+		// Wave 2.5.0: on Android the ranking probe is TCP-only, so a
+		// UDP node (Hysteria2/TUIC) "failing" it proves nothing.
+		// Never learn it as a failure or a dead health entry; its
+		// real test is the connect loop's end-to-end verification.
+		udpUnmeasured := !ok && probe.IsUDPProtocol(r.Node)
+		if !anonymous && !udpUnmeasured {
 			o.history.RecordProbe(r.Node, ok, r.RealDelayMS)
 		}
 		if ok {
 			delays[probe.NodeKey(r.Node)] = r.RealDelayMS
-		} else {
+		} else if !udpUnmeasured {
 			delays[probe.NodeKey(r.Node)] = 0
 		}
+		if !udpUnmeasured {
+			healthResults = append(healthResults, r)
+		}
 	}
-	o.recordHealth(all, delays, now)
+	o.recordHealth(healthResults, delays, now)
 
 	conditions := probe.InferNetworkConditions(all, &udpOK)
 	familyBonus, burned := o.waveLearningInputs() // wave 1.2.0 smart selector + 2.2.0 operator profile
@@ -612,7 +621,7 @@ func (o *Orchestrator) SyncFeed(ctx context.Context, force bool) (bool, error) {
 }
 
 // connect selects the optimal node using Real Delay, starts Xray/Sidecars if needed,
-// and launches sing-box as the master TUN/DNS router. Up to eight distinct
+// and launches sing-box as the master TUN/DNS router. Up to sixteen distinct
 // top-ranked nodes are attempted; a node is only accepted after the core
 // health check passes. When no feed server works (or the feed is empty), the
 // emergency chain WARP -> Psiphon -> Tor is tried automatically.
@@ -710,7 +719,9 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	dialer := o.dialer
 	o.mu.RUnlock()
 
-	ranked := o.rankForConnect(ctx, nodes, req.EngineMode, req.Country, dialer)
+	rankCtx, rankCancel := context.WithTimeout(ctx, 35*time.Second)
+	ranked := o.rankForConnect(rankCtx, nodes, req.EngineMode, req.Country, dialer)
+	rankCancel()
 	if len(ranked) == 0 {
 		// Automatic self-healing attempt before failing.
 		o.mu.Lock()
@@ -719,7 +730,9 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		_, healAction := diagnostics.RunDiagnostics(ctx, o.prober)
 		healMode := o.resilientEngineMode(healAction.RecommendedMode)
 		if healMode != "" && healMode != req.EngineMode {
-			ranked = o.rankForConnect(ctx, nodes, healMode, req.Country, dialer)
+			healCtx, healCancel := context.WithTimeout(ctx, 20*time.Second)
+			ranked = o.rankForConnect(healCtx, nodes, healMode, req.Country, dialer)
+			healCancel()
 		}
 		if len(ranked) == 0 {
 			// resilience hook: fall through to the DNS tunnel last resort when one is configured.
@@ -764,7 +777,13 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		}
 		o.stopCores()
 	}
-	attempts := shortlistConnectionAttempts(ranked, 8)
+	// Wave 2.5.0: try more candidates (16, protocol-diverse) inside the
+	// overall connect budget instead of giving up after 8 similar nodes.
+	attempts := shortlistConnectionAttempts(ranked, 16)
+	// Wave 2.5.0: UDP candidates the TCP-only Android ranking could
+	// not measure get reserved slots in the attempt loop (health-check
+	// gated like every candidate), instead of being silently dropped.
+	attempts = reserveUDPCandidates(attempts, nodes, ranked, 16)
 	// Wave 2.4.0: in whitelist/intranet the shutdown sidecars
 	// (dnstt/slipstream/conjure) are tried ahead of the ordinary
 	// untested sidecars.
@@ -782,18 +801,38 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		attempts = kept
 	}
 	var lastErr error
+	failures := map[connectFailureCategory]int{}
+	tried := 0
 	for i := range attempts {
+		// Budget discipline (wave 2.5.0): stop starting new candidates
+		// when the overall deadline is near, reserving time for the
+		// emergency fallback chain instead of searching forever.
+		if deadline, ok := ctx.Deadline(); ok && i > 0 {
+			reserve := 5 * time.Second
+			if len(o.fallbacks) > 0 {
+				reserve = 25 * time.Second
+			}
+			if time.Until(deadline) < reserve {
+				break
+			}
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		tried++
 		candidate := attempts[i]
 		o.waveAttemptSetup(req, ranked, candidate.Node) // wave 1.2.0 multipath pair
 		if err := o.startCoresForNode(ctx, candidate.Node, req); err != nil {
 			lastErr = err
+			failures[classifyConnectError("start", err)]++
 			o.recordConnectOutcome(candidate.Node, false, 0) // wave 2.4.0: anonymous-aware
 			o.stopCores()
 			continue
 		}
-		delay, err := o.verifyTunnel(ctx, 6*time.Second)
+		delay, err := o.verifyTunnel(ctx, attemptVerifyTimeout(ctx, len(attempts)-i))
 		if err != nil {
 			lastErr = err
+			failures[classifyConnectError("verify", err)]++
 			o.recordConnectOutcome(candidate.Node, false, 0)
 			o.stopCores()
 			continue
@@ -811,9 +850,12 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 			return chosen, "", nil
 		}
 	}
-	msg := fmt.Sprintf("هیچ‌کدام از %d مسیر برتر اتصال سالم برقرار نکردند؛ ممکن است سرورها در شبکهٔ شما مسدود یا خاموش باشند. فید را تازه کنید یا حالت هسته/کشور را تغییر دهید.", len(attempts))
-	if lastErr != nil && !strings.Contains(strings.ToLower(lastErr.Error()), "health check") {
-		msg = "راه‌اندازی هستهٔ اتصال ناموفق بود: " + trimConnectionError(lastErr.Error())
+	msg := fmt.Sprintf("هیچ‌کدام از %d مسیر برتر اتصال سالم برقرار نکردند؛ ممکن است سرورها در شبکهٔ شما مسدود یا خاموش باشند. فید را تازه کنید یا حالت هسته/کشور را تغییر دهید.", tried)
+	if summary := connectFailureSummaryFA(failures); summary != "" {
+		msg += " " + summary
+	}
+	if fa := persianCoreErrorFA(lastErr); fa != "" {
+		msg += " آخرین خطا: " + fa
 	}
 	if lastErr == nil {
 		lastErr = errors.New("failed to start any candidate node")
@@ -1659,22 +1701,70 @@ func (o *Orchestrator) DownloadAppUpdate(ctx context.Context, assetKey string) (
 // dead server.
 func shortlistConnectionAttempts(ranked []probe.ProbeResult, limit int) []probe.ProbeResult {
 	if limit <= 0 {
-		limit = 8
+		limit = 16
 	}
-	out := make([]probe.ProbeResult, 0, limit)
-	seen := make(map[string]struct{}, limit)
+	// Dedupe endpoints first, preserving ranked order.
+	unique := make([]probe.ProbeResult, 0, len(ranked))
+	seen := make(map[string]struct{}, len(ranked))
 	for _, candidate := range ranked {
 		endpoint := fmt.Sprintf("%s:%d", candidate.Node.Address, candidate.Node.Port)
 		if _, ok := seen[endpoint]; ok {
 			continue
 		}
 		seen[endpoint] = struct{}{}
-		out = append(out, candidate)
-		if len(out) == limit {
+		unique = append(unique, candidate)
+	}
+	if len(unique) <= limit {
+		return unique
+	}
+	// Wave 2.5.0 protocol diversity: the best candidate of every protocol
+	// family goes first (Reality, XHTTP, CDN-TLS, Hysteria2/TUIC, ...),
+	// then the rest fill in ranked order. Eight near-identical Reality
+	// nodes dying to one SNI block must not consume the whole budget
+	// while a working XHTTP/UDP candidate sits at rank 9.
+	out := make([]probe.ProbeResult, 0, limit)
+	taken := make([]bool, len(unique))
+	seenFamily := map[string]bool{}
+	for i, candidate := range unique {
+		if len(out) >= limit {
 			break
 		}
+		fam := probe.ProtocolFamily(candidate.Node)
+		if seenFamily[fam] {
+			continue
+		}
+		seenFamily[fam] = true
+		taken[i] = true
+		out = append(out, candidate)
+	}
+	for i, candidate := range unique {
+		if len(out) >= limit {
+			break
+		}
+		if taken[i] {
+			continue
+		}
+		out = append(out, candidate)
 	}
 	return out
+}
+
+// attemptVerifyTimeout sizes one candidate's health check from the
+// remaining overall budget: 6 s when time is plentiful, shrinking toward
+// 3 s so later diverse candidates still get their turn (wave 2.5.0).
+func attemptVerifyTimeout(ctx context.Context, remainingAttempts int) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok || remainingAttempts <= 0 {
+		return 6 * time.Second
+	}
+	share := time.Until(deadline) / time.Duration(remainingAttempts)
+	if share > 6*time.Second {
+		return 6 * time.Second
+	}
+	if share < 3*time.Second {
+		return 3 * time.Second
+	}
+	return share
 }
 
 func trimConnectionError(raw string) string {
@@ -1725,4 +1815,54 @@ func (o *Orchestrator) UpdateTrafficStats(upBPS, downBPS, upTotal, downTotal int
 		o.stats.DownloadTotal = downTotal
 	}
 	o.mu.Unlock()
+}
+
+// reserveUDPCandidates ensures up to 3 UDP-protocol candidates (Hysteria2,
+// TUIC) that ranking could not measure are present in the attempt list,
+// within the overall limit. Ranked UDP nodes already present count
+// toward the reserve; extra UDP nodes replace the tail of the list so
+// the connect budget is unchanged. Only sing-box-runnable nodes qualify
+// (Android ships only that dataplane; desktop Xray nodes rank normally).
+func reserveUDPCandidates(attempts []probe.ProbeResult, nodes []model.Node, ranked []probe.ProbeResult, limit int) []probe.ProbeResult {
+	const reserve = 3
+	have := 0
+	inAttempts := map[string]bool{}
+	for _, a := range attempts {
+		inAttempts[endpointKey(a.Node)] = true
+		if probe.IsUDPProtocol(a.Node) {
+			have++
+		}
+	}
+	if have >= reserve {
+		return attempts
+	}
+	var extra []probe.ProbeResult
+	for _, n := range nodes {
+		if have+len(extra) >= reserve {
+			break
+		}
+		if !probe.IsUDPProtocol(n) || inAttempts[endpointKey(n)] {
+			continue
+		}
+		if n.Engine != "" && n.Engine != model.CoreSingBox {
+			continue
+		}
+		extra = append(extra, probe.ProbeResult{Node: n})
+		inAttempts[endpointKey(n)] = true
+	}
+	if len(extra) == 0 {
+		return attempts
+	}
+	// Insert after the first few ranked attempts: proven TCP candidates
+	// still go first, UDP gets its chance before the budget reserve
+	// cuts the loop, and the total stays within limit.
+	head := min(4, len(attempts))
+	out := make([]probe.ProbeResult, 0, limit)
+	out = append(out, attempts[:head]...)
+	out = append(out, extra...)
+	out = append(out, attempts[head:]...)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
 }

@@ -32,7 +32,16 @@ var (
 	orch         *orchestrator.Orchestrator
 	bgCancel     context.CancelFunc
 	activeRunner orchestrator.CoreRunner
+	// connectInFlight rejects a second simultaneous Connect (wave 2.5.0)
+	// instead of letting it cancel/race the attempt already running.
+	connectInFlight bool
 )
+
+// connectBudget is the hard overall budget for one Android connect
+// attempt (feed sync + probing + candidate attempts + fallback reserve).
+// Before wave 2.5.0 Connect ran on context.Background() and could search
+// for over six minutes with no error ever reaching the UI.
+const connectBudget = 110 * time.Second
 
 // Init initializes the shared Android Go engine inside MlzVpnService and
 // returns a JSON status string (including an error when initialization fails).
@@ -49,8 +58,8 @@ func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, p
 	runner := newAndroidRunner(cacheDir, tunFD, protector, networkJSON)
 	activeRunner = runner
 	orch = orchestrator.New(orchestrator.Config{
-		CurrentBuild:   240,
-		CurrentVersion: "2.4.0",
+		CurrentBuild:   250,
+		CurrentVersion: "2.5.0",
 		CacheDir:       cacheDir,
 		RuleSetDir:     ruleSetDir,
 		AndroidLibDir:  nativeLibDir,
@@ -128,11 +137,26 @@ func Connect(engineMode, countryCode string, batterySaver bool) (out string) {
 		return errNotInitializedJSON
 	}
 
+	mu.Lock()
+	if connectInFlight {
+		mu.Unlock()
+		return errorJSON("connect_in_progress", "اتصال دیگری در حال انجام است؛ صبر کنید تا تمام شود یا آن را قطع کنید.")
+	}
+	connectInFlight = true
+	mu.Unlock()
+	defer func() {
+		mu.Lock()
+		connectInFlight = false
+		mu.Unlock()
+	}()
+
 	country := model.CountryPreference{Auto: countryCode == "" || countryCode == "auto", Code: countryCode}
 	if engineMode == "" {
 		engineMode = string(model.EngineModeAuto)
 	}
-	err := o.Connect(context.Background(), orchestrator.ConnectRequest{
+	ctx, cancel := context.WithTimeout(context.Background(), connectBudget)
+	defer cancel()
+	err := o.Connect(ctx, orchestrator.ConnectRequest{
 		TunnelMode:   model.TunnelModeTUN,
 		EngineMode:   model.EngineMode(engineMode),
 		Country:      country,

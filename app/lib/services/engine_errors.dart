@@ -49,6 +49,10 @@ class EngineApiException implements Exception {
         'هسته هنوز راه‌اندازی نشده است؛ ابتدا اتصال را برقرار کنید.',
     'unauthorized':
         'نشست برنامه با هسته منقضی شده است؛ برنامه را دوباره باز کنید.',
+    'connect_in_progress':
+        'اتصال دیگری در حال انجام است؛ صبر کنید تا تمام شود یا آن را قطع کنید.',
+    'connect_timeout':
+        'زمان اتصال به پایان رسید؛ سرور سالمی در مهلت مقرر پیدا نشد. دوباره تلاش کنید.',
   };
 
   static bool _isPersian(String s) => RegExp(r'[\u0600-\u06FF]').hasMatch(s);

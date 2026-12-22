@@ -213,3 +213,21 @@ func TestHealthIntervalThrottling(t *testing.T) {
 		t.Fatal("default budgets must be 10 s")
 	}
 }
+
+// Wave 2.5.0: the TCP-only Android re-test must not mark UDP nodes dead;
+// they stay candidates for the real connect loop.
+func TestRetestTCPFallbackSkipsUDP(t *testing.T) {
+	o := New(Config{CacheDir: t.TempDir(), DisableHealthCheck: true}, &stubRunner{})
+	hy2 := model.Node{Protocol: "hysteria2", Address: "127.0.0.1", Port: 9}
+	tuic := model.Node{Protocol: "tuic", Address: "127.0.0.1", Port: 10}
+	tested, dead := o.RetestNewNodes(context.Background(), []model.Node{hy2, tuic})
+	if tested != 0 || dead != 0 {
+		t.Fatalf("UDP nodes must not be TCP-tested: tested=%d dead=%d", tested, dead)
+	}
+	if o.live.isDead(hy2, time.Now()) || o.live.isDead(tuic, time.Now()) {
+		t.Fatal("UDP nodes marked dead by TCP fallback")
+	}
+	if kept := o.live.filterDead([]model.Node{hy2, tuic}); len(kept) != 2 {
+		t.Fatalf("UDP nodes filtered as dead: %d kept", len(kept))
+	}
+}

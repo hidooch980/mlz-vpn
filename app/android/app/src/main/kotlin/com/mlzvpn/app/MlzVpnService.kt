@@ -79,6 +79,7 @@ class MlzVpnService : VpnService() {
         stopRequested = false
         // A new attempt must not show the previous attempt's failure.
         lastError = null
+        MlzWidgetState.storeLastError(this, null)
         ensureNotificationChannel()
         MlzWidgetState.publish(this, MlzWidgetState.STATE_CONNECTING, "")
         startForeground(
@@ -160,6 +161,7 @@ class MlzVpnService : VpnService() {
 
                 isRunning = true
                 lastError = null
+                MlzWidgetState.storeLastError(this, null)
                 val nodeName = status.optString("active_node_name")
                 MlzWidgetState.publish(
                     this, MlzWidgetState.STATE_CONNECTED, nodeName
@@ -185,6 +187,8 @@ class MlzVpnService : VpnService() {
         isRunning = false
         isStarting = false
         lastError = message
+        // Persisted (wave 2.5.0): visible after process death too.
+        MlzWidgetState.storeLastError(this, message)
         // Keep the stored server name: the error surface shows which
         // server failed, the status line says it is not connected.
         MlzWidgetState.publish(this, MlzWidgetState.STATE_ERROR)
