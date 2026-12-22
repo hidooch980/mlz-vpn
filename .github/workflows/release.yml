@@ -68,6 +68,15 @@ jobs:
         with:
           go-version: '1.26.x'
 
+      # feed-smart: bootstrap seeds are refilled from the same-day signed
+      # feed before compiling, so the installer never ships stale seeds.
+      # A stale feed keeps the previous seeds with a loud warning.
+      - name: Refresh bootstrap seeds from today's feed
+        shell: bash
+        run: |
+          cd feeds
+          go run ./cmd/seedgen -feed feed.v1.json -out ../engine/pkg/subscription/seeds.go ||             echo "::warning::seedgen kept previous seeds (feed too old or unusable)"
+
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: 'stable'
@@ -306,6 +315,15 @@ jobs:
         with:
           go-version: '1.26.x'
 
+      # feed-smart: bootstrap seeds are refilled from the same-day signed
+      # feed before compiling, so the installer never ships stale seeds.
+      # A stale feed keeps the previous seeds with a loud warning.
+      - name: Refresh bootstrap seeds from today's feed
+        shell: bash
+        run: |
+          cd feeds
+          go run ./cmd/seedgen -feed feed.v1.json -out ../engine/pkg/subscription/seeds.go ||             echo "::warning::seedgen kept previous seeds (feed too old or unusable)"
+
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
@@ -397,6 +415,15 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.x'
+
+      # feed-smart: bootstrap seeds are refilled from the same-day signed
+      # feed before compiling, so the installer never ships stale seeds.
+      # A stale feed keeps the previous seeds with a loud warning.
+      - name: Refresh bootstrap seeds from today's feed
+        shell: bash
+        run: |
+          cd feeds
+          go run ./cmd/seedgen -feed feed.v1.json -out ../engine/pkg/subscription/seeds.go ||             echo "::warning::seedgen kept previous seeds (feed too old or unusable)"
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: 'stable'
@@ -462,6 +489,15 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.x'
+
+      # feed-smart: bootstrap seeds are refilled from the same-day signed
+      # feed before compiling, so the installer never ships stale seeds.
+      # A stale feed keeps the previous seeds with a loud warning.
+      - name: Refresh bootstrap seeds from today's feed
+        shell: bash
+        run: |
+          cd feeds
+          go run ./cmd/seedgen -feed feed.v1.json -out ../engine/pkg/subscription/seeds.go ||             echo "::warning::seedgen kept previous seeds (feed too old or unusable)"
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: 'stable'

@@ -1,15 +1,30 @@
-# Wave 2.1.0 feed freshness guard.
+# Feed freshness guard (feed-smart).
 #
-# On 2026-12-21 the scheduled feed sync simply did not run for ~8 hours
-# (GitHub schedules are best-effort) and the app could not connect on any
-# Iranian carrier. This guard runs on offset schedules, and when the
-# signed feed is older than one hour it re-triggers the sync workflow and
-# opens/updates an issue so the staleness is visible, never silent.
+# Why this exists: GitHub schedules are best-effort. On 2026-12-21 the
+# scheduled feed sync did not run for ~8 hours, and on 2026-12-22 the
+# feed was again ~5 hours stale even after this guard merged — the
+# guard's own schedule had not fired yet (new schedules can take a long
+# time to start, and any schedule can be dropped). So this guard does
+# not rely on its schedule alone:
+#   - dense offset schedules (every 10 minutes),
+#   - a push trigger on main (any non-feed change re-checks the feed),
+#   - 45-minute staleness threshold (was 1 hour),
+#   - dispatch with retries, skipped while a sync is already running
+#     (no loops, no pile-up),
+#   - the alert issue step runs with always() so a failed dispatch can
+#     never swallow the alert (that was a bug in the first version),
+#   - the issue auto-closes when the feed is fresh again.
+# The client is the last line of defence: it labels a stale feed,
+# retries all mirrors with backoff and merges bootstrap seeds.
 name: Feed Freshness Guard
 
 on:
   schedule:
-    - cron: '7,27,47 * * * *'
+    - cron: '3,13,23,33,43,53 * * * *'
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'feeds/feed.v1.json'
   workflow_dispatch:
 
 permissions:
@@ -39,30 +54,61 @@ jobs:
           age=$(( $(date -u +%s) - $(date -u -d "$generated" +%s) ))
           echo "Feed age seconds: $age"
           echo "age=$age" >> "$GITHUB_OUTPUT"
-          if [ "$age" -gt 3600 ]; then
+          if [ "$age" -gt 2700 ]; then
             echo "stale=true" >> "$GITHUB_OUTPUT"
           else
             echo "stale=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Re-trigger feed sync
+      - name: Re-trigger feed sync (unless already running)
+        id: dispatch
         if: steps.age.outputs.stale == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh workflow run sync-feed-and-rules.yml --ref main -f mode=full
-          echo "Feed sync re-triggered (feed age ${{ steps.age.outputs.age }}s)."
+          running=$(gh run list --workflow sync-feed-and-rules.yml --limit 5 \
+            --json status --jq '[.[] | select(.status=="in_progress" or .status=="queued")] | length')
+          if [ "$running" -gt 0 ]; then
+            echo "Feed sync already running/queued; not dispatching again."
+            echo "dispatched=already-running" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Older than 3 hours: full recollect. Otherwise quick re-test.
+          mode=quick
+          if [ "${{ steps.age.outputs.age }}" -gt 10800 ]; then mode=full; fi
+          for attempt in 1 2 3; do
+            if gh workflow run sync-feed-and-rules.yml --ref main -f mode=$mode; then
+              echo "Feed sync re-triggered (mode=$mode, feed age ${{ steps.age.outputs.age }}s)."
+              echo "dispatched=$mode" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Dispatch attempt $attempt failed; retrying in 20s."
+            sleep 20
+          done
+          echo "dispatched=failed" >> "$GITHUB_OUTPUT"
+          exit 1
 
       - name: Open or update staleness issue
-        if: steps.age.outputs.stale == 'true'
+        if: always() && steps.age.outputs.stale == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           title="فید سرورها کهنه شده است (Feed stale)"
           existing=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number // empty')
-          body="فید امضاشده بیش از یک ساعت کهنه است (سن: ${{ steps.age.outputs.age }} ثانیه). ساخت فید خودکار دوباره راه افتاد؛ اگر این هشدار تکرار شد، اجرای Sync Signed Feed را بررسی کنید."
+          body="فید امضاشده بیش از ۴۵ دقیقه کهنه است (سن: ${{ steps.age.outputs.age }} ثانیه، وضعیت راه‌اندازی خودکار: ${{ steps.dispatch.outputs.dispatched }}). اگر این هشدار تکرار شد، اجرای Sync Signed Feed را بررسی کنید."
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "$body"
           else
             gh issue create --title "$title" --body "$body"
+          fi
+
+      - name: Close staleness issue when fresh
+        if: steps.age.outputs.stale == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          title="فید سرورها کهنه شده است (Feed stale)"
+          existing=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue close "$existing" --comment "فید تازه شد (سن: ${{ steps.age.outputs.age }} ثانیه)؛ هشدار خودکار بسته شد."
           fi
