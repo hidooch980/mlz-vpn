@@ -21,8 +21,8 @@ work and is covered by the same license.
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| sing-box | v1.14.10 | GPL-3.0-or-later, with an additional clause on names and implied association | https://github.com/SagerNet/sing-box |
-| sigstore-go (keyless update-manifest verification) | v1.0.0 | Apache-2.0 | https://github.com/sigstore/sigstore-go |
+| sing-box | v1.14.11 | GPL-3.0-or-later, with an additional clause on names and implied association | https://github.com/SagerNet/sing-box |
+| sigstore-go (keyless update-manifest verification) | v1.4.2 | Apache-2.0 | https://github.com/sigstore/sigstore-go |
 
 ### sing-box additional clause
 
@@ -34,6 +34,19 @@ The sing-box license adds, after the standard GPL-3.0 text:
 MLZ VPN names sing-box only to state factually which core is in use, and does
 not claim endorsement by, or association with, the sing-box project.
 
+| utls (metacubex/utls) | v1.9.0-alpha.1 | BSD-3-Clause | https://github.com/metacubex/utls |
+| golang.org/x/crypto | v0.62.0 | BSD-3-Clause | https://github.com/golang/crypto |
+| golang.org/x/net | v0.65.0 | BSD-3-Clause | https://github.com/golang/net |
+
+## Binaries bundled in the Android release (from 2.6.0)
+
+| Binary | Version | License | Source |
+|---|---|---|---|
+| `libmlz_tor.so` / `libmlz_lyrebird.so` (per ABI) | Tor Expert Bundle 16.0.4 | BSD-3-Clause / BSD-2-Clause | https://gitlab.torproject.org/tpo/core/tor |
+| `libmlz_psiphon.so` (per ABI, built from pinned source) | psiphon-tunnel-core commit `515c9365` | GPL-3.0 | https://github.com/Psiphon-Labs/psiphon-tunnel-core |
+
+Linux/macOS releases bundle the same pinned sing-box/Xray cores as Windows.
+
 ## Binaries bundled in the Windows release
 
 These are shipped unmodified next to our executable. Each is a separate work;
@@ -43,11 +56,11 @@ whose SHA-256 does not match.
 
 | Binary | Version | License | Source |
 |---|---|---|---|
-| `sing-box.exe` | v1.14.10 | GPL-3.0-or-later (+ clause above) | https://github.com/SagerNet/sing-box |
+| `sing-box.exe` | v1.14.11 | GPL-3.0-or-later (+ clause above) | https://github.com/SagerNet/sing-box |
 | `xray.exe` | v26.11.9 | MPL-2.0 | https://github.com/XTLS/Xray-core |
 | `psiphon-tunnel-core.exe` | pinned commit `ef9ab04` of psiphon-tunnel-core-binaries | GPL-3.0 | https://github.com/Psiphon-Labs/psiphon-tunnel-core |
-| `tor.exe` | Tor Expert Bundle 16.0.3 | BSD-3-Clause | https://gitlab.torproject.org/tpo/core/tor |
-| `lyrebird.exe` | Tor Expert Bundle 16.0.3 | BSD-2-Clause | https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird |
+| `tor.exe` | Tor Expert Bundle 16.0.4 | BSD-3-Clause | https://gitlab.torproject.org/tpo/core/tor |
+| `lyrebird.exe` | Tor Expert Bundle 16.0.4 | BSD-2-Clause | https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird |
 | `dnstt-client.exe` | v1.20260501.0, built from the pinned module zip | MIT | https://www.bamsoftware.com/software/dnstt/ |
 
 ## Data files

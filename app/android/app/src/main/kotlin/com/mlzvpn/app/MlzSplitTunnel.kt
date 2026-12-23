@@ -72,11 +72,21 @@ object MlzSplitTunnel {
                     disallowOwnOrThrow(context, builder)
                     return
                 }
+                var allowed = 0
                 for (pkg in selected) {
                     try {
                         builder.addAllowedApplication(pkg)
+                        allowed++
                     } catch (_: Throwable) {
                     }
+                }
+                if (allowed == 0) {
+                    // Empty allowed set means NO restriction in Android:
+                    // every app (including MLZ itself) would enter the
+                    // TUN. Fail closed instead (wave 2.8.0).
+                    throw IllegalStateException(
+                        "هیچ‌کدام از برنامه‌های انتخاب‌شده برای تونل یافت نشد"
+                    )
                 }
                 // Note: with an allowed set, our own package is already
                 // outside the tunnel; addDisallowedApplication must not

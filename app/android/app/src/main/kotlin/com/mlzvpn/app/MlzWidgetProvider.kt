@@ -20,6 +20,20 @@ class MlzWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_TOGGLE = "com.mlzvpn.app.WIDGET_TOGGLE"
+        private const val EXTRA_TOKEN = "widget_token"
+
+        // The receiver must stay exported for APPWIDGET_UPDATE, so the
+        // toggle action carries a per-install random token only our own
+        // PendingIntent knows; other apps cannot forge it (wave 2.8.0).
+        fun token(context: Context): String {
+            val prefs = context.getSharedPreferences("mlz_widget", Context.MODE_PRIVATE)
+            var t = prefs.getString(EXTRA_TOKEN, null)
+            if (t.isNullOrEmpty()) {
+                t = java.util.UUID.randomUUID().toString()
+                prefs.edit().putString(EXTRA_TOKEN, t).apply()
+            }
+            return t
+        }
     }
 
     override fun onUpdate(
@@ -34,7 +48,9 @@ class MlzWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_TOGGLE) {
+        if (intent.action == ACTION_TOGGLE &&
+            intent.getStringExtra(EXTRA_TOKEN) == token(context)
+        ) {
             toggle(context)
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(
@@ -55,6 +71,7 @@ class MlzWidgetProvider : AppWidgetProvider() {
         )
         val toggleIntent = Intent(context, MlzWidgetProvider::class.java).apply {
             action = ACTION_TOGGLE
+            putExtra(EXTRA_TOKEN, token(context))
         }
         val pending = PendingIntent.getBroadcast(
             context, 0, toggleIntent,
@@ -70,7 +87,7 @@ class MlzWidgetProvider : AppWidgetProvider() {
             val stop = Intent(context, MlzVpnService::class.java).apply {
                 action = MlzVpnService.ACTION_STOP
             }
-            context.startService(stop)
+            try { context.startService(stop) } catch (_: Exception) { return }
             MlzWidgetState.publish(
                 context, MlzWidgetState.STATE_DISCONNECTED, ""
             )
@@ -89,10 +106,15 @@ class MlzWidgetProvider : AppWidgetProvider() {
             putExtra("country_code", MlzAutoConnect.lastCountryCode(context))
             putExtra("battery_saver", MlzAutoConnect.lastBatterySaver(context))
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(start)
-        } else {
-            context.startService(start)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(start)
+            } else {
+                context.startService(start)
+            }
+        } catch (_: Exception) {
+            MlzWidgetState.publish(context, MlzWidgetState.STATE_ERROR, "")
+            return
         }
         // Fresh attempt: clear the previous server name so the widget
         // never implies it is reconnecting to that server.

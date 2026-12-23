@@ -62,7 +62,7 @@ func (a *androidRunner) ensureServer() error {
 			WorkingPath:     cache,
 			TempPath:        cache,
 			FixAndroidStack: true,
-			AppVersion:      "2.7.0",
+			AppVersion:      "2.8.0",
 		}); err != nil {
 			androidSetupMu.Unlock()
 			return err
@@ -108,9 +108,10 @@ func (a *androidRunner) StartSingBox(ctx context.Context, config []byte) error {
 	}
 	// Wave 2.7.0: libbox start gets a hard 10s cap; a hung core must
 	// surface as a Persian-visible failure, not lock every later attempt.
+	server := a.server // capture: never read a.server from the goroutine
 	startErr := make(chan error, 1)
 	go func() {
-		startErr <- a.server.StartOrReloadService(string(config), &libbox.OverrideOptions{})
+		startErr <- server.StartOrReloadService(string(config), &libbox.OverrideOptions{})
 	}()
 	var err error
 	select {
@@ -121,6 +122,13 @@ func (a *androidRunner) StartSingBox(ctx context.Context, config []byte) error {
 		err = ctx.Err()
 	}
 	if err != nil {
+		// Wave 2.8.0: never tear down under a still-running start
+		// goroutine (orphan + race). Give it a bounded grace to return;
+		// a late success is closed by the teardown below.
+		select {
+		case <-startErr:
+		case <-time.After(30 * time.Second):
+		}
 		// A failed start can leave the command server and its previous service
 		// holding the mixed inbound port and cache file. Tear it down so a retry
 		// starts from a clean runtime instead of failing forever with EADDRINUSE.

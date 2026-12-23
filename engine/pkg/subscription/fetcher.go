@@ -56,6 +56,7 @@ const MaxCachedFeedAge = 72 * time.Hour
 // Fetcher maintains cached verified nodes and refreshes every 5 minutes (15 min in battery saver).
 type Fetcher struct {
 	mu           sync.RWMutex
+	syncMu       sync.Mutex // singleflight: one sync at a time (wave 2.8.0)
 	cfg          FeedSourceConfig
 	lastETag     string
 	lastSequence int64
@@ -215,6 +216,10 @@ func (f *Fetcher) CachedNodes() ([]model.Node, time.Time) {
 // it returns (false, nil) and refreshes the last-sync time. Only a strictly
 // lower sequence is treated as a rollback.
 func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, localHTTPProxyPort int) (updated bool, err error) {
+	// Singleflight: background sync, connect and manual sync must not
+	// race sequence checks or cache writes (wave 2.8.0).
+	f.syncMu.Lock()
+	defer f.syncMu.Unlock()
 	now := time.Now()
 	f.mu.Lock()
 	urgent := f.cachedFeed == nil || now.Sub(f.cachedFeed.GeneratedAt) > FeedUrgentAfter
@@ -265,7 +270,10 @@ func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, 
 				continue
 			}
 
-			body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
+			if readErr == nil && len(body) > 4<<20 {
+				readErr = errors.New("feed body exceeds 4MB limit")
+			}
 			newETag := resp.Header.Get("ETag")
 			resp.Body.Close()
 			if readErr != nil {
@@ -283,6 +291,10 @@ func (f *Fetcher) SyncIfDue(ctx context.Context, force bool, batterySaver bool, 
 			// accidentally omits the pinned Ed25519 public key.
 			if sigErr := VerifyFeedSignatureAny(f.cfg.trustedKeys(), &payload); sigErr != nil {
 				lastErr = sigErr
+				continue
+			}
+			if payload.Sequence <= 0 || payload.Sequence > time.Now().Unix()+86400 {
+				lastErr = fmt.Errorf("%w: implausible sequence %d", ErrFeedRollback, payload.Sequence)
 				continue
 			}
 			if freshErr := ValidateFeedFreshness(&payload, time.Now()); freshErr != nil {
@@ -352,8 +364,21 @@ func writeFileAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	fh, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := fh.Name()
+	defer os.Remove(tmp)
+	if err := fh.Chmod(0o600); err != nil {
+		fh.Close()
+		return err
+	}
+	if _, err := fh.Write(data); err != nil {
+		fh.Close()
+		return err
+	}
+	if err := fh.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
@@ -363,11 +388,7 @@ func writeSequence(path string, seq int64) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(strconv.FormatInt(seq, 10)), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return writeFileAtomic(path, []byte(strconv.FormatInt(seq, 10)))
 }
 
 func (f *Fetcher) clientForPort(proxyPort int) *http.Client {
@@ -386,19 +407,24 @@ func (f *Fetcher) clientForPort(proxyPort int) *http.Client {
 
 func convertFeedNodes(feedNodes []model.FeedNode) []model.Node {
 	out := make([]model.Node, 0, len(feedNodes))
+	seen := map[string]bool{}
 	for _, fn := range feedNodes {
+		if len(out) >= 500 {
+			break
+		}
 		parsed, err := parser.ParseURI(fn.ConfigURI)
 		if err != nil {
 			continue
 		}
+		// Engine/Protocol come from the parsed URI only; feed metadata
+		// must not reroute a candidate to the wrong core (wave 2.8.0).
+		key := parsed.Address + "/" + strconv.Itoa(parsed.Port) + "/" + parsed.Protocol
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		if fn.ID != "" {
 			parsed.ID = fn.ID
-		}
-		if fn.Engine != "" {
-			parsed.Engine = fn.Engine
-		}
-		if fn.Protocol != "" {
-			parsed.Protocol = fn.Protocol
 		}
 		if fn.Region != "" {
 			parsed.Region = fn.Region

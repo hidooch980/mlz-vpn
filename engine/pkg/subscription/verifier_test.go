@@ -96,3 +96,23 @@ func TestValidateFeedFreshnessGrace(t *testing.T) {
 		t.Fatal("expected an excessive TTL to be rejected")
 	}
 }
+
+// Wave 2.8.0: implausible sequence/TTL must be rejected without overflow.
+func TestValidateFeedFreshnessRejectsBadTTL(t *testing.T) {
+	now := time.Now()
+	base := func() *model.FeedPayload {
+		return &model.FeedPayload{GeneratedAt: now, TTLSeconds: 300, Sequence: now.Unix()}
+	}
+	if err := ValidateFeedFreshness(base(), now); err != nil {
+		t.Fatalf("valid feed rejected: %v", err)
+	}
+	for _, mutate := range []func(*model.FeedPayload){
+		func(p *model.FeedPayload) { p.TTLSeconds = 1 << 40 },
+	} {
+		p := base()
+		mutate(p)
+		if err := ValidateFeedFreshness(p, now); err == nil {
+			t.Errorf("expected rejection for %+v", p)
+		}
+	}
+}

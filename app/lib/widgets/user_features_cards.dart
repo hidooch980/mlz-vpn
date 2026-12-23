@@ -48,8 +48,8 @@ class _SplitTunnelCardState extends ConsumerState<SplitTunnelCard> {
     final hint = Platform.isAndroid
         ? 'نام پکیج، مثل org.telegram.messenger'
         : (Platform.isWindows
-            ? 'نام پردازه، مثل chrome.exe'
-            : 'نام پردازه، مثل chrome');
+              ? 'نام پردازه، مثل chrome.exe'
+              : 'نام پردازه، مثل chrome');
 
     return SpatialGlassCard(
       padding: const EdgeInsets.all(18),
@@ -57,7 +57,9 @@ class _SplitTunnelCardState extends ConsumerState<SplitTunnelCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SectionHeader(
-              title: strings.splitTitle, subtitle: strings.splitSubtitle),
+            title: strings.splitTitle,
+            subtitle: strings.splitSubtitle,
+          ),
           const SizedBox(height: 12),
           RadioGroup<SplitTunnelMode>(
             groupValue: split.mode,
@@ -71,8 +73,10 @@ class _SplitTunnelCardState extends ConsumerState<SplitTunnelCard> {
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     value: mode,
-                    title: Text(mode.labelFA,
-                        style: TextStyle(color: c.textPrimary, fontSize: 13)),
+                    title: Text(
+                      mode.labelFA,
+                      style: TextStyle(color: c.textPrimary, fontSize: 13),
+                    ),
                   ),
               ],
             ),
@@ -98,8 +102,10 @@ class _SplitTunnelCardState extends ConsumerState<SplitTunnelCard> {
           ),
           if (_error != null) ...[
             const SizedBox(height: 6),
-            Text(_error!,
-                style: TextStyle(color: c.error, fontSize: 12, height: 1.6)),
+            Text(
+              _error!,
+              style: TextStyle(color: c.error, fontSize: 12, height: 1.6),
+            ),
           ],
           if (split.apps.isEmpty)
             Padding(
@@ -158,8 +164,9 @@ class PersonalServersCard extends ConsumerWidget {
             children: [
               Expanded(
                 child: SectionHeader(
-                    title: strings.personalTitle,
-                    subtitle: strings.personalSubtitle),
+                  title: strings.personalTitle,
+                  subtitle: strings.personalSubtitle,
+                ),
               ),
               IconButton(
                 tooltip: strings.add,
@@ -184,11 +191,12 @@ class PersonalServersCard extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     IconBadge(
-                        icon: server.isSubscription
-                            ? Icons.rss_feed_rounded
-                            : Icons.dns_rounded,
-                        color: c.auroraViolet,
-                        size: 38),
+                      icon: server.isSubscription
+                          ? Icons.rss_feed_rounded
+                          : Icons.dns_rounded,
+                      color: c.auroraViolet,
+                      size: 38,
+                    ),
                     const SizedBox(width: 11),
                     Expanded(
                       child: Column(
@@ -197,27 +205,33 @@ class PersonalServersCard extends ConsumerWidget {
                           Row(
                             children: [
                               Flexible(
-                                child: Text(server.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                        color: c.textPrimary,
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w800)),
+                                child: Text(
+                                  server.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: c.textPrimary,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
                               ),
                               const SizedBox(width: 8),
                               StatusPill(
-                                  label: strings.personalLabel,
-                                  color: c.auroraViolet,
-                                  icon: Icons.person_rounded),
+                                label: strings.personalLabel,
+                                color: c.auroraViolet,
+                                icon: Icons.person_rounded,
+                              ),
                             ],
                           ),
                           const SizedBox(height: 2),
                           Text(
                             '${server.detail} • ${server.nodeCount} سرور',
                             textDirection: TextDirection.ltr,
-                            style:
-                                TextStyle(color: c.textMuted, fontSize: 11.5),
+                            style: TextStyle(
+                              color: c.textMuted,
+                              fontSize: 11.5,
+                            ),
                           ),
                         ],
                       ),
@@ -226,18 +240,27 @@ class PersonalServersCard extends ConsumerWidget {
                       tooltip: strings.edit,
                       onPressed: state.personalBusy
                           ? null
-                          : () => _showPersonalDialog(context, ref,
-                              existing: server),
-                      icon: Icon(Icons.edit_rounded,
-                          size: 19, color: c.textMuted),
+                          : () => _showPersonalDialog(
+                              context,
+                              ref,
+                              existing: server,
+                            ),
+                      icon: Icon(
+                        Icons.edit_rounded,
+                        size: 19,
+                        color: c.textMuted,
+                      ),
                     ),
                     IconButton(
                       tooltip: strings.delete,
                       onPressed: state.personalBusy
                           ? null
                           : () => ctrl.deletePersonalServer(server.id),
-                      icon: Icon(Icons.delete_outline_rounded,
-                          size: 19, color: c.error),
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 19,
+                        color: c.error,
+                      ),
                     ),
                   ],
                 ),
@@ -251,7 +274,8 @@ class PersonalServersCard extends ConsumerWidget {
                   ? const SizedBox(
                       width: 15,
                       height: 15,
-                      child: CircularProgressIndicator(strokeWidth: 2))
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
                   : const Icon(Icons.speed_rounded, size: 17),
               label: Text(strings.testServers),
             ),
@@ -270,7 +294,10 @@ class PersonalServersCard extends ConsumerWidget {
                     'سرور شماست و فقط به آدم مطمئن بدهید. QR لینک دانلود '
                     'در کارت «معرفی به دوست» هست.',
                     style: TextStyle(
-                        color: c.textMuted, fontSize: 11.5, height: 1.75),
+                      color: c.textMuted,
+                      fontSize: 11.5,
+                      height: 1.75,
+                    ),
                   ),
                 ),
               ],
@@ -283,22 +310,26 @@ class PersonalServersCard extends ConsumerWidget {
                   child: Row(
                     children: [
                       Icon(
-                          r.ok
-                              ? Icons.check_circle_rounded
-                              : Icons.cancel_rounded,
-                          size: 16,
-                          color: r.ok ? c.connectedGlow : c.error),
+                        r.ok
+                            ? Icons.check_circle_rounded
+                            : Icons.cancel_rounded,
+                        size: 16,
+                        color: r.ok ? c.connectedGlow : c.error,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text('${r.name} • ${r.detail}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style:
-                                TextStyle(color: c.textPrimary, fontSize: 12)),
+                        child: Text(
+                          '${r.name} • ${r.detail}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: c.textPrimary, fontSize: 12),
+                        ),
                       ),
-                      Text(r.delayLabelFA,
-                          textDirection: TextDirection.ltr,
-                          style: TextStyle(color: c.textMuted, fontSize: 12)),
+                      Text(
+                        r.delayLabelFA,
+                        textDirection: TextDirection.ltr,
+                        style: TextStyle(color: c.textMuted, fontSize: 12),
+                      ),
                     ],
                   ),
                 ),
@@ -309,8 +340,11 @@ class PersonalServersCard extends ConsumerWidget {
     );
   }
 
-  Future<void> _showPersonalDialog(BuildContext context, WidgetRef ref,
-      {PersonalServer? existing}) async {
+  Future<void> _showPersonalDialog(
+    BuildContext context,
+    WidgetRef ref, {
+    PersonalServer? existing,
+  }) async {
     final ctrl = ref.read(vpnControllerProvider.notifier);
     final strings = ref.read(vpnControllerProvider).strings;
     final nameController = TextEditingController(text: existing?.name ?? '');
@@ -323,7 +357,8 @@ class PersonalServersCard extends ConsumerWidget {
         return StatefulBuilder(
           builder: (dialogContext, setLocal) => AlertDialog(
             title: Text(
-                existing == null ? 'افزودن سرور شخصی' : 'ویرایش سرور شخصی'),
+              existing == null ? 'افزودن سرور شخصی' : 'ویرایش سرور شخصی',
+            ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -333,7 +368,9 @@ class PersonalServersCard extends ConsumerWidget {
                     segments: const [
                       ButtonSegment(value: 'config', label: Text('کانفیگ تکی')),
                       ButtonSegment(
-                          value: 'subscription', label: Text('لینک اشتراک')),
+                        value: 'subscription',
+                        label: Text('لینک اشتراک'),
+                      ),
                     ],
                     selected: {kind},
                     onSelectionChanged: (s) => setLocal(() => kind = s.first),
@@ -342,8 +379,9 @@ class PersonalServersCard extends ConsumerWidget {
                   TextField(
                     controller: nameController,
                     decoration: const InputDecoration(
-                        labelText: 'نام (اختیاری)',
-                        border: OutlineInputBorder()),
+                      labelText: 'نام (اختیاری)',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -351,7 +389,7 @@ class PersonalServersCard extends ConsumerWidget {
                     textDirection: TextDirection.ltr,
                     minLines: 2,
                     maxLines: 4,
-                    obscureText: false,
+                    obscureText: true,
                     decoration: InputDecoration(
                       labelText: kind == 'config'
                           ? 'کانفیگ (مثل vless://…)'
@@ -384,20 +422,25 @@ class PersonalServersCard extends ConsumerWidget {
         );
       },
     );
-    if (saved != true) return;
-    if (existing == null) {
-      await ctrl.addPersonalServer(
-        name: nameController.text,
-        kind: kind,
-        secret: secretController.text,
-      );
-    } else {
-      await ctrl.updatePersonalServer(
-        id: existing.id,
-        name: nameController.text,
-        kind: kind,
-        secret: secretController.text,
-      );
+    try {
+      if (saved != true) return;
+      if (existing == null) {
+        await ctrl.addPersonalServer(
+          name: nameController.text,
+          kind: kind,
+          secret: secretController.text,
+        );
+      } else {
+        await ctrl.updatePersonalServer(
+          id: existing.id,
+          name: nameController.text,
+          kind: kind,
+          secret: secretController.text,
+        );
+      }
+    } finally {
+      nameController.dispose();
+      secretController.dispose();
     }
   }
 }
@@ -420,7 +463,9 @@ class UsageCard extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SectionHeader(
-              title: strings.usageTitle, subtitle: strings.usageSubtitle),
+            title: strings.usageTitle,
+            subtitle: strings.usageSubtitle,
+          ),
           const SizedBox(height: 14),
           // Wave 2.3.0: 7/30-day range. The selected segment always
           // matches the data actually shown (controller only moves it
@@ -436,8 +481,8 @@ class UsageCard extends ConsumerWidget {
                 onSelectionChanged: state.usageRangeLoading
                     ? null
                     : (s) => ref
-                        .read(vpnControllerProvider.notifier)
-                        .setUsageDays(s.first),
+                          .read(vpnControllerProvider.notifier)
+                          .setUsageDays(s.first),
               ),
               if (state.usageRangeLoading) ...[
                 const SizedBox(width: 12),
@@ -470,7 +515,8 @@ class UsageCard extends ConsumerWidget {
                     c,
                     '${strings.today} • ${strings.download}',
                     formatBytesFA(
-                        usage.todayDownloadBytes + usage.currentDownloadBytes),
+                      usage.todayDownloadBytes + usage.currentDownloadBytes,
+                    ),
                   ),
                 ),
                 Expanded(
@@ -478,7 +524,8 @@ class UsageCard extends ConsumerWidget {
                     c,
                     '${strings.today} • ${strings.upload}',
                     formatBytesFA(
-                        usage.todayUploadBytes + usage.currentUploadBytes),
+                      usage.todayUploadBytes + usage.currentUploadBytes,
+                    ),
                   ),
                 ),
                 Expanded(
@@ -494,7 +541,8 @@ class UsageCard extends ConsumerWidget {
                     c,
                     'مجموع ${state.usageDays} روز • ${strings.download}',
                     formatBytesFA(
-                        usage.rangeDownloadBytes + usage.currentDownloadBytes),
+                      usage.rangeDownloadBytes + usage.currentDownloadBytes,
+                    ),
                   ),
                 ),
                 Expanded(
@@ -502,7 +550,8 @@ class UsageCard extends ConsumerWidget {
                     c,
                     'مجموع ${state.usageDays} روز • ${strings.upload}',
                     formatBytesFA(
-                        usage.rangeUploadBytes + usage.currentUploadBytes),
+                      usage.rangeUploadBytes + usage.currentUploadBytes,
+                    ),
                   ),
                 ),
                 Expanded(
@@ -525,11 +574,14 @@ class UsageCard extends ConsumerWidget {
             ],
             if (usage.recentSessions.isNotEmpty) ...[
               const SizedBox(height: 14),
-              Text('جلسه‌های اخیر',
-                  style: TextStyle(
-                      color: c.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800)),
+              Text(
+                'جلسه‌های اخیر',
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
               const SizedBox(height: 6),
               for (final session in usage.recentSessions.take(8))
                 Padding(
@@ -537,11 +589,12 @@ class UsageCard extends ConsumerWidget {
                   child: Row(
                     children: [
                       Icon(
-                          session.personal
-                              ? Icons.person_rounded
-                              : Icons.public_rounded,
-                          size: 16,
-                          color: c.textMuted),
+                        session.personal
+                            ? Icons.person_rounded
+                            : Icons.public_rounded,
+                        size: 16,
+                        color: c.textMuted,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -571,12 +624,15 @@ class UsageCard extends ConsumerWidget {
       children: [
         Text(label, style: TextStyle(color: c.textMuted, fontSize: 11)),
         const SizedBox(height: 3),
-        Text(value,
-            textDirection: TextDirection.ltr,
-            style: TextStyle(
-                color: c.textPrimary,
-                fontSize: 15,
-                fontWeight: FontWeight.w900)),
+        Text(
+          value,
+          textDirection: TextDirection.ltr,
+          style: TextStyle(
+            color: c.textPrimary,
+            fontSize: 15,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
       ],
     );
   }
@@ -588,14 +644,19 @@ class UsageCard extends ConsumerWidget {
 class UsageDailyChart extends StatelessWidget {
   final List<UsageDay> days;
   final String noDataLabel;
-  const UsageDailyChart(
-      {super.key, required this.days, this.noDataLabel = 'بدون داده'});
+  const UsageDailyChart({
+    super.key,
+    required this.days,
+    this.noDataLabel = 'بدون داده',
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = context.mlz;
-    final maxBytes =
-        days.fold(0, (m, d) => d.totalBytes > m ? d.totalBytes : m);
+    final maxBytes = days.fold(
+      0,
+      (m, d) => d.totalBytes > m ? d.totalBytes : m,
+    );
     // 30 bars cannot each carry a value + date label; dense mode keeps
     // the tallest day's value and every fifth date. No-data days stay
     // empty slots (explained under the chart), never fake bars.
@@ -606,66 +667,72 @@ class UsageDailyChart extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           for (var i = 0; i < days.length; i++)
-            Builder(builder: (context) {
-              final day = days[i];
-              final showValue =
-                  day.hasData && (!dense || day.totalBytes == maxBytes);
-              final showDate = !dense || i % 5 == 0 || i == days.length - 1;
-              return Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      if (showValue)
-                        Text(formatBytesFA(day.totalBytes),
+            Builder(
+              builder: (context) {
+                final day = days[i];
+                final showValue =
+                    day.hasData && (!dense || day.totalBytes == maxBytes);
+                final showDate = !dense || i % 5 == 0 || i == days.length - 1;
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (showValue)
+                          Text(
+                            formatBytesFA(day.totalBytes),
                             textDirection: TextDirection.ltr,
                             maxLines: 1,
                             softWrap: false,
                             overflow: TextOverflow.visible,
-                            style: TextStyle(color: c.textMuted, fontSize: 9))
-                      else if (!dense && !day.hasData)
-                        Text(noDataLabel,
-                            style: TextStyle(color: c.textMuted, fontSize: 9))
-                      else
-                        const Text(' ', style: TextStyle(fontSize: 9)),
-                      const SizedBox(height: 4),
-                      Container(
-                        height: day.hasData && maxBytes > 0
-                            ? (72 * day.totalBytes / maxBytes).clamp(4, 72)
-                            : 4,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(6),
-                          gradient: day.hasData
-                              ? LinearGradient(
-                                  begin: Alignment.bottomCenter,
-                                  end: Alignment.topCenter,
-                                  colors: [c.brandPrimary, c.auroraTeal],
-                                )
-                              : null,
-                          color: day.hasData
-                              ? null
-                              : c.borderHairline.withValues(alpha: 0.5),
+                            style: TextStyle(color: c.textMuted, fontSize: 9),
+                          )
+                        else if (!dense && !day.hasData)
+                          Text(
+                            noDataLabel,
+                            style: TextStyle(color: c.textMuted, fontSize: 9),
+                          )
+                        else
+                          const Text(' ', style: TextStyle(fontSize: 9)),
+                        const SizedBox(height: 4),
+                        Container(
+                          height: day.hasData && maxBytes > 0
+                              ? (72 * day.totalBytes / maxBytes).clamp(4, 72)
+                              : 4,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(6),
+                            gradient: day.hasData
+                                ? LinearGradient(
+                                    begin: Alignment.bottomCenter,
+                                    end: Alignment.topCenter,
+                                    colors: [c.brandPrimary, c.auroraTeal],
+                                  )
+                                : null,
+                            color: day.hasData
+                                ? null
+                                : c.borderHairline.withValues(alpha: 0.5),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        showDate
-                            ? (day.date.length >= 10
-                                ? day.date.substring(5)
-                                : day.date)
-                            : ' ',
-                        textDirection: TextDirection.ltr,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.visible,
-                        style: TextStyle(color: c.textMuted, fontSize: 9.5),
-                      ),
-                    ],
+                        const SizedBox(height: 6),
+                        Text(
+                          showDate
+                              ? (day.date.length >= 10
+                                    ? day.date.substring(5)
+                                    : day.date)
+                              : ' ',
+                          textDirection: TextDirection.ltr,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                          style: TextStyle(color: c.textMuted, fontSize: 9.5),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              );
-            }),
+                );
+              },
+            ),
         ],
       ),
     );

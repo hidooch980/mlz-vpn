@@ -76,7 +76,7 @@ func BuildPsiphonConfig(o PsiphonOptions) ([]byte, error) {
 	return json.MarshalIndent(cfg, "", "  ")
 }
 
-// Tor Browser 16.0.3 built-in bridges (tor/pluggable_transports/pt_config.json
+// Tor Browser 16.0.4 built-in bridges (tor/pluggable_transports/pt_config.json
 // of the pinned expert bundle). Snowflake is listed first: it is domain-fronted
 // through a CDN and is the most reliable Tor transport in Iran; obfs4 bridges
 // are the fallback when WebRTC/STUN is blocked.

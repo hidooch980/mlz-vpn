@@ -116,6 +116,14 @@ func parseURI(rawURI string) (model.Node, error) {
 	case "vless", "trojan", "hysteria2", "hy2", "tuic":
 		return parseStandardURL(u, scheme, rawURI)
 	case "ssconf":
+		if u.Hostname() == "" {
+			return model.Node{}, errors.New("ssconf requires a host")
+		}
+		if u.Port() != "" {
+			if p, err := strconv.Atoi(u.Port()); err != nil || p <= 0 || p > 65535 {
+				return model.Node{}, errors.New("ssconf invalid port")
+			}
+		}
 		return model.Node{
 			Name:     fallbackName(u.Fragment, u.Host),
 			Engine:   model.CoreSingBox,
@@ -155,7 +163,10 @@ func parseStandardURL(u *url.URL, scheme, rawURI string) (model.Node, error) {
 	// Credentials live in the URI userinfo and were previously dropped entirely,
 	// producing outbounds without UUID/password. Keep them in Params so both core
 	// builders and tests can consume the same normalized representation.
-	if u.User != nil {
+	if u.User == nil {
+		return model.Node{}, errors.New(protocol + " requires credentials in userinfo")
+	}
+	{
 		username := u.User.Username()
 		password, hasPassword := u.User.Password()
 		switch protocol {

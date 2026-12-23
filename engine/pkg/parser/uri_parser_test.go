@@ -181,3 +181,20 @@ func TestIsInsecureTLS(t *testing.T) {
 		}
 	}
 }
+
+// Wave 2.8.0: credential-less standard URIs must be rejected at parse
+// time instead of burning a connect attempt in config building.
+func TestParseStandardRejectsMissingCredentials(t *testing.T) {
+	for _, uri := range []string{
+		"vless://host.example:443?security=reality",
+		"trojan://host.example:443",
+		"hysteria2://host.example:443",
+		"tuic://host.example:443",
+		"ssconf://:443",
+		"ssconf://host.example:99999",
+	} {
+		if _, err := ParseURI(uri); err == nil {
+			t.Errorf("expected error for %s", uri)
+		}
+	}
+}

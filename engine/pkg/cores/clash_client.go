@@ -25,12 +25,16 @@ func NewClashClient(baseURL, secret string) *ClashClient {
 	return &ClashClient{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		secret:  secret,
-		client:  &http.Client{Timeout: 8 * time.Second},
+		// No global client timeout: TestDelay probes may legitimately run
+		// 15-20s (Tor/DNS tunnel); each request carries its own ctx deadline.
+		client: &http.Client{},
 	}
 }
 
 // Ready checks that the local Clash API is serving requests.
 func (c *ClashClient) Ready(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/version", nil)
 	if err != nil {
 		return err
@@ -106,6 +110,8 @@ func (c *ClashClient) TestDelay(ctx context.Context, proxyTag, probeURL string, 
 		timeout.Milliseconds(),
 	)
 
+	ctx, cancel := context.WithTimeout(ctx, timeout+2*time.Second)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return 0, err

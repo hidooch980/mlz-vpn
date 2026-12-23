@@ -698,6 +698,20 @@ class VpnController extends StateNotifier<MlzAppState> {
       return;
     }
 
+    // Wave 2.8.0: claim the attempt synchronously before any await, so
+    // a fast double-tap cannot start two connects.
+    _ipAutoTested = false;
+    final generation = ++_connectGeneration;
+    state = state.copyWith(
+      connState: VpnConnectionState.connecting,
+      errorMessageFA: null,
+      fallbackStatusFA: null,
+      connectStageFA: null,
+      connectingSeconds: 0,
+      lastIpTest: null,
+      connectedSeconds: 0,
+    );
+    _publishWidget(VpnConnectionState.connecting, nodeName: '');
     // Wave 1.3.0: an active split choice must reach the engine before
     // connecting; connecting with the wrong routing would leak the
     // bypassed apps (or tunnel everything in only-mode), so fail closed.
@@ -717,18 +731,6 @@ class VpnController extends StateNotifier<MlzAppState> {
         }
       }
     }
-    _ipAutoTested = false;
-    final generation = ++_connectGeneration;
-    state = state.copyWith(
-      connState: VpnConnectionState.connecting,
-      errorMessageFA: null,
-      fallbackStatusFA: null,
-      connectStageFA: null,
-      connectingSeconds: 0,
-      lastIpTest: null,
-      connectedSeconds: 0,
-    );
-    _publishWidget(VpnConnectionState.connecting, nodeName: '');
     _startConnectingTimers(generation);
     // While the engine walks feed servers and then the emergency chain
     // (WARP -> Psiphon -> Tor), surface the current stage
