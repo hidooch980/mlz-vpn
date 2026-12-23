@@ -47,8 +47,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SING_BOX_VERSION: '1.14.10'
-  SING_BOX_LINUX_SHA256: '735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef'
+  SING_BOX_VERSION: '1.14.11'
+  SING_BOX_LINUX_SHA256: '4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec'
   XRAY_VERSION: 'v26.11.9'
   XRAY_LINUX_SHA256: 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82'
 
@@ -63,9 +63,11 @@ jobs:
       mode: ${{ steps.mode.outputs.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
           cache-dependency-path: |
             engine/go.sum
             feeds/go.mod
@@ -145,7 +147,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
           cache-dependency-path: |
             engine/go.sum
             feeds/go.mod

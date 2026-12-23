@@ -9,12 +9,17 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/subscription"
 	"net/url"
 	"os"
 	"sort"
 	"strings"
 	"time"
 )
+
+// feedPublicKey is the pinned client feed key (public, not a secret).
+const feedPublicKey = "6ZcGl3tK1+MmN/ix3C14i//iC8kyBWt7vagvP7NfWm8="
 
 type feedNode struct {
 	ID        string  `json:"id"`
@@ -40,7 +45,9 @@ func pickSeeds(nodes []feedNode, n int) []feedNode {
 			continue
 		}
 		// Seeds must keep TLS verification on (seeds_test enforces it).
-		if strings.Contains(nd.ConfigURI, "allowInsecure=1") || strings.Contains(nd.ConfigURI, "insecure=1") {
+		low := strings.ToLower(nd.ConfigURI)
+		if strings.Contains(low, "allowinsecure=1") || strings.Contains(low, "insecure=1") ||
+			strings.Contains(low, "skip-cert-verify") || strings.Contains(low, "security=none") {
 			continue
 		}
 		if _, ok := byProto[nd.Protocol]; !ok {
@@ -121,6 +128,21 @@ func main() {
 	if err := json.Unmarshal(raw, &f); err != nil {
 		fmt.Fprintln(os.Stderr, "seedgen:", err)
 		os.Exit(1)
+	}
+	// Seeds are trusted by the client, so the feed signature is verified
+	// with the same pinned public key the client uses (wave 2.8.0).
+	var payload model.FeedPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		fmt.Fprintln(os.Stderr, "seedgen:", err)
+		os.Exit(1)
+	}
+	if err := subscription.VerifyFeedSignature(feedPublicKey, &payload); err != nil {
+		fmt.Fprintln(os.Stderr, "seedgen: feed signature verification failed:", err)
+		os.Exit(2)
+	}
+	if f.GeneratedAt.After(time.Now().Add(10 * time.Minute)) {
+		fmt.Fprintln(os.Stderr, "seedgen: feed generated_at is in the future; keeping previous seeds")
+		os.Exit(2)
 	}
 	if age := time.Since(f.GeneratedAt); age > *maxAge {
 		fmt.Fprintf(os.Stderr, "seedgen: feed is %s old (max %s); keeping previous seeds\n", age.Round(time.Minute), *maxAge)

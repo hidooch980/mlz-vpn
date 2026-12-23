@@ -49,12 +49,20 @@ jobs:
       - name: Measure feed age
         id: age
         run: |
-          generated=$(python3 -c "import json;print(json.load(open('feeds/feed.v1.json'))['generated_at'])")
+          # Unreadable/missing/future-dated feed counts as stale (wave 2.8.0:
+          # before, a parse failure left stale empty and no alert fired).
+          if ! generated=$(python3 -c "import json;print(json.load(open('feeds/feed.v1.json'))['generated_at'])" 2>/dev/null) || [ -z "$generated" ]; then
+            echo "Feed unreadable; treating as stale."
+            echo "age=999999" >> "$GITHUB_OUTPUT"
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           echo "Feed generated_at: $generated"
-          age=$(( $(date -u +%s) - $(date -u -d "$generated" +%s) ))
+          gen_ts=$(date -u -d "$generated" +%s 2>/dev/null || echo 0)
+          age=$(( $(date -u +%s) - gen_ts ))
           echo "Feed age seconds: $age"
           echo "age=$age" >> "$GITHUB_OUTPUT"
-          if [ "$age" -gt 2700 ]; then
+          if [ "$gen_ts" -eq 0 ] || [ "$age" -lt -600 ] || [ "$age" -gt 2700 ]; then
             echo "stale=true" >> "$GITHUB_OUTPUT"
           else
             echo "stale=false" >> "$GITHUB_OUTPUT"
@@ -97,7 +105,7 @@ jobs:
           existing=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number // empty')
           body="فید امضاشده بیش از ۴۵ دقیقه کهنه است (سن: ${{ steps.age.outputs.age }} ثانیه، وضعیت راه‌اندازی خودکار: ${{ steps.dispatch.outputs.dispatched }}). اگر این هشدار تکرار شد، اجرای Sync Signed Feed را بررسی کنید."
           if [ -n "$existing" ]; then
-            gh issue comment "$existing" --body "$body"
+            gh issue edit "$existing" --body "$body"
           else
             gh issue create --title "$title" --body "$body"
           fi

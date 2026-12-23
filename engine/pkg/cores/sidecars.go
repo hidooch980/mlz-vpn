@@ -309,7 +309,9 @@ func AllocateLoopbackPortInt() (int, error) {
 // RandomCredential generates a short random token for local loopback SOCKS5 auth.
 func RandomCredential() string {
 	b := make([]byte, 12)
-	_, _ = rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		panic("crypto/rand unavailable: " + err.Error())
+	}
 	return hex.EncodeToString(b)
 }
 
@@ -320,6 +322,7 @@ type ProcessSidecar struct {
 	user  string
 	pass  string
 	cmd   *exec.Cmd
+	done  chan error
 }
 
 func (p *ProcessSidecar) Kind() model.CoreKind { return p.kind }
@@ -329,7 +332,10 @@ func (p *ProcessSidecar) Password() string     { return p.pass }
 
 func (p *ProcessSidecar) Stop() error {
 	if p.cmd != nil && p.cmd.Process != nil {
-		return p.cmd.Process.Kill()
+		_ = p.cmd.Process.Kill()
+		if p.done != nil {
+			<-p.done // reap; no zombie
+		}
 	}
 	return nil
 }

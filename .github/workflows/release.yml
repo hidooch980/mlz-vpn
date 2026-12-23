@@ -15,13 +15,13 @@ permissions:
   contents: read
 
 env:
-  SING_BOX_VERSION: '1.14.10'
+  SING_BOX_VERSION: '1.14.11'
   XRAY_VERSION: 'v26.11.9'
   # Pinned SHA-256 of the exact upstream artifacts bundled into the release.
   # Bump these together with the versions above.
-  SING_BOX_WINDOWS_SHA256: 'd7511909646e200c4e37ca518755d9c111d890eb41db7314e88c92c5f8005a77'
-  SING_BOX_LINUX_SHA256: '735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef'
-  SING_BOX_DARWIN_ARM64_SHA256: '6a50c4b429911288d4a204d26d17030f113bd2158d0aa4493960baba52740675'
+  SING_BOX_WINDOWS_SHA256: '8cccfc8e6c8f1fe5c52095f62140b86c0b507a94b94010db4281b7dec7c27405'
+  SING_BOX_LINUX_SHA256: '4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec'
+  SING_BOX_DARWIN_ARM64_SHA256: 'd0a70b99f597a6c8fdda1e74f3d378f534dea04c2ca43517f25717545b33f01a'
   XRAY_LINUX_SHA256: 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82'
   XRAY_MACOS_ARM64_SHA256: '233f0c66681cd0726f81a6b2b6ed6a5710869e312047b522e46ed53035bebd26'
   XRAY_WINDOWS_SHA256: '1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d'
@@ -37,9 +37,9 @@ env:
   # and compiled into mlz-engine.exe, which refuses to run anything else.
   PSIPHON_BINARIES_COMMIT: 'ef9ab04f41a2a127976e02ea5f70a813b9ae1446'
   PSIPHON_WINDOWS_SHA256: 'ca9cb3ab5a9131c8c686da47027bb967d0dc5b8ea20ab9cfea10d4ebf4424f22'
-  TOR_EXPERT_BUNDLE_VERSION: '16.0.3'
-  TOR_EXPERT_BUNDLE_WINDOWS_SHA256: 'b70cabe2b93b5b1fd144466e42afaabe7a1a470228912657b3b5776e9cb7a9f1'
-  TOR_EXE_SHA256: 'a6fddb8087ece9e931b565a7289ed9e4da593c4d76db2ce16406884e83dd82b9'
+  TOR_EXPERT_BUNDLE_VERSION: '16.0.4'
+  TOR_EXPERT_BUNDLE_WINDOWS_SHA256: 'a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9'
+  TOR_EXE_SHA256: '67a4e82af0ff88e04d0cda06d185ce9f140001f182d485295f6e0442925abf43'
   LYREBIRD_EXE_SHA256: 'a4db7e0d98079297231b804dee9f530face815bc1127b19636a158eef77a417c'
   # Wave 2.6.0 Android emergency sidecars. Tor + lyrebird come from the
   # pinned Tor expert bundles (hashes from the signed sha256sums).
@@ -47,9 +47,9 @@ env:
   # an executable), so the official ConsoleClient is built from the
   # pinned psiphon-tunnel-core source commit for each ABI instead.
   PSIPHON_SOURCE_COMMIT: '515c9365b86dda204e0759e870f2ba6690e043f4'
-  TOR_BUNDLE_ANDROID_ARM64_SHA256: '9d052898c39e8aeaa2035df4db205ef7f6afadfd26e606ca42107d1f1f08f5a5'
-  TOR_BUNDLE_ANDROID_ARM_SHA256: '07146c3c874e609591832465979d2347e4b9b80542ef720af99241e5acd74783'
-  TOR_BUNDLE_ANDROID_AMD64_SHA256: '4a0725397295facb1dca506a89b6c6583a2246300134764850ffd9c1e06e31c1'
+  TOR_BUNDLE_ANDROID_ARM64_SHA256: 'b2f633359e1484912cd4edf5ea1290aebb0a9f3f1993f4efcf73cb8fe3e9b9b0'
+  TOR_BUNDLE_ANDROID_ARM_SHA256: 'b4790014395aa1c0c05a01961069bc71b54a3ba6b50684cf4d78d3327d0a753f'
+  TOR_BUNDLE_ANDROID_AMD64_SHA256: '012130ae0cdc85ac53447e2b0b27741622a3472406e831ffebf4f4deab0b7e46'
   # dnstt (DNS tunnel last resort, Windows). Upstream publishes no binaries, so the
   # pinned source module zip from proxy.golang.org is SHA-256 checked and built here.
   DNSTT_VERSION: 'v1.20260501.0'
@@ -72,10 +72,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
 
       # feed-smart: bootstrap seeds are refilled from the same-day signed
       # feed before compiling, so the installer never ships stale seeds.
@@ -89,6 +91,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: 'stable'
+          flutter-version: '3.50.3'
 
       - name: Read and validate version from pubspec
         shell: pwsh
@@ -319,10 +322,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
 
       # feed-smart: bootstrap seeds are refilled from the same-day signed
       # feed before compiling, so the installer never ships stale seeds.
@@ -350,6 +355,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: 'stable'
+          flutter-version: '3.50.3'
 
       - name: Install gomobile fork
         run: |
@@ -467,9 +473,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
 
       # feed-smart: bootstrap seeds are refilled from the same-day signed
       # feed before compiling, so the installer never ships stale seeds.
@@ -482,6 +490,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: 'stable'
+          flutter-version: '3.50.3'
       - name: Install Linux desktop build dependencies
         run: |
           sudo apt-get update
@@ -541,9 +550,11 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
 
       # feed-smart: bootstrap seeds are refilled from the same-day signed
       # feed before compiling, so the installer never ships stale seeds.
@@ -556,6 +567,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: 'stable'
+          flutter-version: '3.50.3'
       - name: Read version from pubspec
         run: |
           LINE=$(grep -E '^version:' app/pubspec.yaml | head -n1 | sed -E 's/version:[[:space:]]*//')
@@ -615,6 +627,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: 'v3.1.7'
@@ -705,22 +719,28 @@ jobs:
                   'url': f'https://github.com/{repo}/releases/download/{tag}/{os.path.basename(mac_path)}',
                   'sha256': sha256(mac_path),
               }
-              first_line = 'نسخهٔ لینوکس و macOS با همان موتور و رابط Aurora اضافه شد (macOS بدون امضای Apple و notarize است و Gatekeeper هشدار می‌دهد)'
           else:
               print('::warning::macOS bundle not produced (runner unavailable); publishing without it.')
-              first_line = 'نسخهٔ لینوکس با همان موتور و رابط Aurora اضافه شد؛ بستهٔ macOS به‌علت در دسترس نبودن رانر در این انتشار گنجانده نشده است'
+          # Changelog comes from CHANGELOG.md for exactly this version;
+          # a missing section fails the release instead of shipping stale text.
+          ver, build = os.environ['VER'], os.environ['BUILD']
+          changelog, in_section = [], False
+          with open('CHANGELOG.md', encoding='utf-8') as f:
+              for line in f:
+                  if line.startswith('## '):
+                      in_section = line.startswith(f'## {ver}+{build}')
+                      continue
+                  if in_section and line.startswith('- '):
+                      changelog.append(line[2:].strip())
+          if not changelog:
+              print(f'::error::CHANGELOG.md has no section for {ver}+{build}')
+              sys.exit(1)
           manifest = {
-              'version': os.environ['VER'],
-              'build_number': int(os.environ['BUILD']),
+              'version': ver,
+              'build_number': int(build),
               'min_supported_version': '1.0.0',
               'released_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-              'changelog_fa': [
-                  first_line,
-                  'منابع سرور برتر تازه به خط ساخت فید اضافه شدند و فیلترها سخت‌تر شدند: رد ‎.ir‎ و رمز ضعیف و no-TLS، سقف سهم هر منبع و تست HTTPS چنددوره‌ای',
-                  'اصلاح وصل‌نشدن بی‌خطای اندروید: بودجهٔ کلی اتصال، پیام فارسی تایم‌اوت، همگام‌سازی وضعیت در شروع و بازگشت به برنامه و ذخیرهٔ ماندگار آخرین خطا',
-                  f"ارتقای Go 1.27.5 و sigstore-go 1.4.2؛ موتور ترکیبی sing-box {os.environ['SING_BOX_VERSION']} و Xray-core {os.environ['XRAY_VERSION']}",
-                  'MLZ VPN رایگان است و رایگان می‌ماند',
-              ],
+              'changelog_fa': changelog,
               'assets': assets,
           }
           with open('dist/version.json', 'w', encoding='utf-8') as f:

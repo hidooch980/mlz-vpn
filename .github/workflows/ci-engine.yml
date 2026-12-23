@@ -2,7 +2,7 @@ name: CI Engine & App Tests
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'wave/**', 'wave-*' ]
     paths-ignore:
       - 'feeds/feed.v1.json'
       - 'rules/**'
@@ -27,13 +27,31 @@ jobs:
       matrix:
         os: [ ubuntu-latest, windows-latest ]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
+      - name: Version consistency (pubspec = engine = mobile = android runner)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          LINE=$(grep -E '^version:' app/pubspec.yaml | head -n1 | sed -E 's/version:[[:space:]]*//')
+          VER=${LINE%%+*}; BUILD=${LINE#*+}
+          grep -qE "version[[:space:]]+= \"$VER\"" engine/cmd/mlz-engine/main.go
+          grep -qE "buildNumber[[:space:]]+= \"$BUILD\"" engine/cmd/mlz-engine/main.go
+          grep -q "CurrentVersion: \"$VER\"" engine/mobile/api.go
+          grep -qE "CurrentBuild:[[:space:]]+$BUILD," engine/mobile/api.go
+          grep -q "^## $VER+$BUILD" CHANGELOG.md
+          echo "version $VER+$BUILD consistent"
+      - name: govulncheck (engine + feeds)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          (cd engine && govulncheck ./...)
+          (cd feeds && govulncheck ./...)
       - name: Run Go Engine Tests
         working-directory: engine
         run: go test -v ./...
@@ -54,19 +72,20 @@ jobs:
 
   config-validation:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
       - name: Download pinned sing-box and Xray
         run: |
-          curl -fsSL -o /tmp/sb.tar.gz "https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-amd64.tar.gz"
-          echo "735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef  /tmp/sb.tar.gz" | sha256sum -c -
+          curl -fsSL -o /tmp/sb.tar.gz "https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-amd64.tar.gz"
+          echo "4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec  /tmp/sb.tar.gz" | sha256sum -c -
           tar -xzf /tmp/sb.tar.gz -C /tmp
-          sudo install -m 0755 /tmp/sing-box-1.14.10-linux-amd64/sing-box /usr/local/bin/sing-box
+          sudo install -m 0755 /tmp/sing-box-1.14.11-linux-amd64/sing-box /usr/local/bin/sing-box
           curl -fsSL -o /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip"
           echo "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82  /tmp/xray.zip" | sha256sum -c -
           unzip -q /tmp/xray.zip -d /tmp/xray
@@ -80,6 +99,7 @@ jobs:
 
   flutter-app-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,6 +107,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: 'stable'
+          flutter-version: '3.50.3'
       # flutter test builds native assets (cnativeapi) that probe
       # gtk+-3.0/x11/xi via pkg-config even for unit tests.
       - name: Install native-asset build dependencies
@@ -96,7 +117,7 @@ jobs:
       - name: Analyze & Test Flutter App
         working-directory: app
         run: |
-          flutter pub get
+          flutter pub get --enforce-lockfile
           flutter analyze
           flutter test -r expanded
 
@@ -104,23 +125,25 @@ jobs:
   # engine). This is the same bundle the release workflow ships.
   linux-desktop-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: 'stable'
+          flutter-version: '3.50.3'
       - name: Install Linux desktop build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev
       - name: Build Linux app and engine
         run: |
-          (cd app && flutter pub get && flutter build linux --release)
+          (cd app && flutter pub get --enforce-lockfile && flutter build linux --release)
           test -s app/build/linux/x64/release/bundle/mlz_vpn
           (cd engine && CGO_ENABLED=0 go build -trimpath -o /tmp/mlz-engine ./cmd/mlz-engine)
           test -s /tmp/mlz-engine
@@ -136,19 +159,21 @@ jobs:
     # assigned, skipping every platform build. Push/PR runs still build it.
     if: ${{ !inputs.skip_macos }}
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.5'
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: 'stable'
+          flutter-version: '3.50.3'
       - name: Build macOS app and engine
         run: |
-          (cd app && flutter pub get && flutter build macos --release)
+          (cd app && flutter pub get --enforce-lockfile && flutter build macos --release)
           test -d app/build/macos/Build/Products/Release/mlz_vpn.app
           (cd engine && CGO_ENABLED=0 go build -trimpath -o /tmp/mlz-engine ./cmd/mlz-engine)
           test -s /tmp/mlz-engine

@@ -249,6 +249,10 @@ class MlzVpnService : VpnService() {
                     MlzWidgetState.publish(
                         this, MlzWidgetState.STATE_DISCONNECTED, ""
                     )
+                    // Do not leave the foreground service + connecting
+                    // notification behind (wave 2.8.0).
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
                     return@Thread
                 }
                 val error = status.optString("error").ifBlank {

@@ -166,20 +166,39 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, binPath, args...)
+	// Deliberately NOT CommandContext(ctx): ctx is the connect request,
+	// and the sidecar must outlive it (wave 2.8.0 bug: sidecar died when
+	// the IPC connect call returned while UI showed connected).
+	_ = ctx
+	cmd := exec.Command(binPath, args...)
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start sidecar %s (%s): %w", kind, strings.Join(args, " "), err)
 	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
 
-	// Briefly wait for the loopback listener to open.
-	deadline := time.Now().Add(2 * time.Second)
+	// Wait for the loopback listener; a sidecar that never listens (or
+	// exits) is an error, never a fake success.
+	listening := false
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
+		select {
+		case err := <-done:
+			return nil, fmt.Errorf("sidecar %s exited before listening: %v", kind, err)
+		default:
+		}
 		conn, dialErr := net.DialTimeout("tcp", listenAddr, 150*time.Millisecond)
 		if dialErr == nil {
 			_ = conn.Close()
+			listening = true
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+	if !listening {
+		_ = cmd.Process.Kill()
+		<-done
+		return nil, fmt.Errorf("sidecar %s did not open %s in time", kind, listenAddr)
 	}
 
 	inst := &ProcessSidecar{
@@ -188,6 +207,7 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 		user:  user,
 		pass:  pass,
 		cmd:   cmd,
+		done:  done,
 	}
 	if kind == model.CoreDNSTT {
 		// dnstt forwards raw TCP to the server-side SOCKS proxy: use its credentials.

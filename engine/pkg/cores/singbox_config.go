@@ -444,7 +444,7 @@ func buildWireGuardEndpoint(tag string, n model.Node) (map[string]any, error) {
 }
 
 func buildSingBoxNodeOutbound(tag string, n model.Node) (map[string]any, error) {
-	if n.Address == "" || n.Port == 0 {
+	if n.Address == "" || n.Port <= 0 || n.Port > 65535 {
 		return nil, fmt.Errorf("missing node server address or port")
 	}
 	p := n.Params
@@ -641,7 +641,17 @@ func applyTLSAndTransport(ob map[string]any, protocol string, p map[string]strin
 
 func buildTLS(protocol string, p map[string]string, server string) (map[string]any, error) {
 	security := strings.ToLower(p["security"])
+	switch security {
+	case "", "none", "tls", "reality", "auto":
+	default:
+		return nil, fmt.Errorf("unknown security %q", security)
+	}
 	if security == "none" {
+		// Trojan/Hysteria2/TUIC are TLS-native: security=none must not
+		// silently downgrade them to plaintext (wave 2.8.0).
+		if protocol == "trojan" || protocol == "hysteria2" || protocol == "tuic" {
+			return nil, fmt.Errorf("%s requires TLS; security=none rejected", protocol)
+		}
 		return nil, nil
 	}
 	enabled := security == "tls" || security == "reality" ||

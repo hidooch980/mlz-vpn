@@ -57,7 +57,7 @@ func ValidateFeedFreshness(payload *model.FeedPayload, now time.Time) error {
 	if payload.GeneratedAt.IsZero() {
 		return ErrFeedFromFuture
 	}
-	if payload.TTLSeconds <= 0 || time.Duration(payload.TTLSeconds)*time.Second > MaxFeedTTL {
+	if payload.TTLSeconds <= 0 || payload.TTLSeconds > int(MaxFeedTTL/time.Second) {
 		return ErrInvalidTTL
 	}
 	if payload.GeneratedAt.After(now.Add(FeedFutureSkew)) {
