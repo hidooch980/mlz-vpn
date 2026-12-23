@@ -130,6 +130,9 @@ type StatusSnapshot struct {
 	// (warp | psiphon | tor); empty while on a feed server.
 	Fallback         model.CoreKind `json:"fallback,omitempty"`
 	FallbackStatusFA string         `json:"fallback_status_fa,omitempty"`
+	// Wave 2.7.0: live connect stage so the UI never shows a bare
+	// "connecting" for minutes (feed/probe/attempt i of n/fallback).
+	StageFA string `json:"stage_fa,omitempty"`
 	// Countries is the ordered country picker: measured countries by best
 	// ping, then by server count, with flag-less servers grouped last.
 	// Wave 1.2.0 protocol status: honest label (e.g. ByeDPI binary missing,
@@ -209,6 +212,7 @@ type Orchestrator struct {
 	fallbackRoute    fallback.Route
 	fallbackKind     model.CoreKind
 	fallbackStatusFA string
+	stageFA          string // wave 2.7.0 live connect stage
 	// history is the per-endpoint EWMA success/failure record used by the
 	// automatic priority; lastDelays holds the last probe round (NodeKey -> ms)
 	// for the country picker.
@@ -260,7 +264,7 @@ func New(cfg Config, runner CoreRunner) *Orchestrator {
 		fetcher:       subscription.NewFetcher(withFeedState(cfg)),
 		sidecars:      cores.NewManager(cfg.CacheDir, cfg.AndroidLibDir, cfg.IsElevated),
 		runner:        runner,
-		dialer:        probe.DirectDialer{},
+		dialer:        probe.TCPDialer{Timeout: 2500 * time.Millisecond}, // wave 2.7.0: ranking must test the node itself, never direct internet
 		prober:        diagnostics.NewLiveProber(),
 		state:         model.StateDisconnected,
 		autoReconnect: true,
@@ -370,6 +374,7 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 		KillSwitchActive: o.lockdownActive,
 		Fallback:         o.fallbackKind,
 		FallbackStatusFA: o.fallbackStatusFA,
+		StageFA:          o.stageFA,
 		ProtocolStatusFA: func() string { st, _, _ := o.waveStatusFA(); return st }(),
 		Multipath:        func() bool { _, _, mp := o.waveStatusFA(); return mp && o.state == model.StateConnected }(),
 		SecondaryNodeName: func() string {
@@ -650,6 +655,7 @@ func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
 	o.country = req.Country
 	o.batterySaver = req.BatterySaver
 	o.errorMsgFA = ""
+	o.stageFA = "در حال آماده‌سازی اتصال…"
 	// Do not leave a previous session's exit IP on screen while reconnecting.
 	o.lastIPTest = nil
 	o.mu.Unlock()
@@ -689,8 +695,15 @@ func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
 // connectFeedServers tries the signed feed's servers. On failure it returns
 // the error and the Persian message that would be shown if no fallback works.
 func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectRequest) (*probe.ProbeResult, string, error) {
-	// Refresh cached feed opportunistically if stale, falling back to seeds cleanly.
-	_, _ = o.fetcher.SyncIfDue(ctx, false, req.BatterySaver, 0)
+	// Wave 2.7.0: feed refresh inside connect is capped at 8s and never
+	// blocks the attempt; cached/seed servers start the search and the
+	// background sync keeps refreshing. Its failure is named in the stage.
+	o.setStage("در حال گرفتن فهرست سرورها…")
+	syncCtx, syncCancel := context.WithTimeout(ctx, 8*time.Second)
+	if _, err := o.fetcher.SyncIfDue(syncCtx, false, req.BatterySaver, 0); err != nil && ctx.Err() == nil {
+		o.setStage("فهرست سرورها تازه نشد؛ با فهرست قبلی تلاش می‌کنم…")
+	}
+	syncCancel()
 	nodes, _ := o.fetcher.CachedNodes()
 	// Wave 1.3.0: the user's own servers join the same candidate pool,
 	// probing and ranking as the public feed (labelled personal, never
@@ -719,7 +732,8 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	dialer := o.dialer
 	o.mu.RUnlock()
 
-	rankCtx, rankCancel := context.WithTimeout(ctx, 35*time.Second)
+	o.setStage("در حال سنجش سرورها…")
+	rankCtx, rankCancel := context.WithTimeout(ctx, 15*time.Second)
 	ranked := o.rankForConnect(rankCtx, nodes, req.EngineMode, req.Country, dialer)
 	rankCancel()
 	if len(ranked) == 0 {
@@ -735,9 +749,13 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 			healCancel()
 		}
 		if len(ranked) == 0 {
-			// resilience hook: fall through to the DNS tunnel last resort when one is configured.
-			if !o.resilienceHasLastResort() {
-				return nil, o.resilienceFailureMessage("هیچ سرور در دسترسی پیدا نشد؛ اتصال اینترنت را بررسی کنید و دوباره تلاش کنید."), errors.New("all candidate nodes unreachable")
+			// Wave 2.7.0: ranking only orders attempts; it is never a
+			// gate. A probe round that measured nothing (filtered
+			// network, ICMP/TCP interference) must not stop the app
+			// from really trying servers end to end.
+			o.setStage("سنجش اولیه نتیجه نداد؛ سرورها را مستقیم امتحان می‌کنم…")
+			for _, n := range nodes {
+				ranked = append(ranked, probe.ProbeResult{Node: n})
 			}
 		}
 	}
@@ -788,6 +806,17 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	// (dnstt/slipstream/conjure) are tried ahead of the ordinary
 	// untested sidecars.
 	untested := orderShutdownCandidates(untestedWaveCandidates(nodes, ranked), mode)
+	if runtime.GOOS == "android" {
+		// Wave 2.7.0: sidecar binaries do not exist on Android; trying
+		// them only burns the connect budget.
+		kept := untested[:0]
+		for _, a := range untested {
+			if a.Node.Engine == "" || a.Node.Engine == model.CoreSingBox {
+				kept = append(kept, a)
+			}
+		}
+		untested = kept
+	}
 	attempts = append(attempts, untested...) // wave 1.2.0 sidecars, health-check gated
 	if dnsTunnelTried {
 		// The feed dnstt nodes were already part of the early DNS-tunnel
@@ -810,7 +839,9 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		if deadline, ok := ctx.Deadline(); ok && i > 0 {
 			reserve := 5 * time.Second
 			if len(o.fallbacks) > 0 {
-				reserve = 25 * time.Second
+				// Wave 2.7.0: real reserve so WARP and Psiphon can
+				// actually run inside the overall budget.
+				reserve = 70 * time.Second
 			}
 			if time.Until(deadline) < reserve {
 				break
@@ -821,6 +852,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		}
 		tried++
 		candidate := attempts[i]
+		o.setStage(fmt.Sprintf("در حال تلاش با سرور %d از %d…", tried, len(attempts)))
 		o.waveAttemptSetup(req, ranked, candidate.Node) // wave 1.2.0 multipath pair
 		if err := o.startCoresForNode(ctx, candidate.Node, req); err != nil {
 			lastErr = err
@@ -916,6 +948,7 @@ func (o *Orchestrator) finishConnect(ctx context.Context, req ConnectRequest, no
 		return err
 	}
 	o.state = model.StateConnected
+	o.stageFA = ""
 	o.activeNode = node
 	o.activeCore = core
 	o.activeFallback = fb
@@ -974,6 +1007,7 @@ func (o *Orchestrator) connectFallbackChain(ctx context.Context, req ConnectRequ
 		o.state = model.StateConnecting
 		o.fallbackKind = t.Kind()
 		o.fallbackStatusFA = fallback.TryingStatusFA(t.Kind())
+		o.stageFA = o.fallbackStatusFA
 		o.mu.Unlock()
 
 		err := o.tryFallback(chainCtx, t, req)
@@ -1039,7 +1073,7 @@ func (o *Orchestrator) stopFallback() {
 func (o *Orchestrator) waitClashReady(ctx context.Context) error {
 	timeout := o.cfg.HealthCheckTimeout
 	if timeout <= 0 {
-		timeout = 10 * time.Second
+		timeout = 4 * time.Second // wave 2.7.0: core is up quickly or not at all
 	}
 	o.mu.RLock()
 	secret := o.clashSecret
@@ -1796,10 +1830,19 @@ func (o *Orchestrator) feedStaleNoteFA() string {
 	return "فید سرورها کهنه است (سن: " + age + ") و برنامه خودکار از آینه‌ها دوباره می‌گیرد؛ اگر وصل نشد، از بخش عیب‌یابی گزارش را کپی و ارسال کنید."
 }
 
+// setStage publishes the live connect stage (wave 2.7.0) so the UI can
+// show exactly what is being tried instead of a bare "connecting".
+func (o *Orchestrator) setStage(msgFA string) {
+	o.mu.Lock()
+	o.stageFA = msgFA
+	o.mu.Unlock()
+}
+
 func (o *Orchestrator) failWith(msgFA string) {
 	o.mu.Lock()
 	o.state = model.StateError
 	o.errorMsgFA = msgFA
+	o.stageFA = ""
 	o.mu.Unlock()
 }
 

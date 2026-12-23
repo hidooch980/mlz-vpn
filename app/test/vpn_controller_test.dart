@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class FakeBridge implements EngineBridge {
   Completer<Map<String, dynamic>>? connectCompleter;
   Object? disconnectError;
+  int disconnectCalls = 0;
   final List<Object> statusQueue = [];
   int statusCalls = 0;
 
@@ -27,6 +28,7 @@ class FakeBridge implements EngineBridge {
 
   @override
   Future<Map<String, dynamic>> disconnect() async {
+    disconnectCalls++;
     if (disconnectError != null) throw disconnectError!;
     return {'state': 'disconnected'};
   }
@@ -34,21 +36,22 @@ class FakeBridge implements EngineBridge {
   @override
   Future<Map<String, dynamic>> getStatus() async {
     statusCalls++;
-    final next =
-        statusQueue.isEmpty ? {'state': 'connected'} : statusQueue.removeAt(0);
+    final next = statusQueue.isEmpty
+        ? {'state': 'connected'}
+        : statusQueue.removeAt(0);
     if (next is Map<String, dynamic>) return next;
     throw next;
   }
 
   @override
   Future<IpTestResultModel> testIpHealth() async => const IpTestResultModel(
-        publicIp: '203.0.113.5',
-        countryCode: 'DE',
-        countryNameFA: 'آلمان',
-        realDelayMs: 90,
-        dnsProtected: true,
-        iranDirectOk: true,
-      );
+    publicIp: '203.0.113.5',
+    countryCode: 'DE',
+    countryNameFA: 'آلمان',
+    realDelayMs: 90,
+    dnsProtected: true,
+    iranDirectOk: true,
+  );
 
   @override
   Future<DiagnosticsReportModel> runDiagnostics() async =>
@@ -62,9 +65,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  Future<(VpnController, FakeBridge)> make() async {
+  Future<(VpnController, FakeBridge)> make({
+    Duration connectWatchdogDuration = VpnController.defaultConnectWatchdog,
+  }) async {
     final bridge = FakeBridge();
-    final ctrl = VpnController(bridge);
+    final ctrl = VpnController(
+      bridge,
+      connectWatchdogDuration: connectWatchdogDuration,
+    );
     await Future<void>.delayed(const Duration(milliseconds: 20));
     addTearDown(ctrl.dispose);
     return (ctrl, bridge);
@@ -80,6 +88,8 @@ void main() {
 
     await ctrl.toggleConnection(); // user taps again = cancel
     expect(ctrl.current.connState, VpnConnectionState.disconnected);
+    // Wave 2.7.0: the cancel is named in the banner, not silent.
+    expect(ctrl.current.errorMessageFA, 'تلاش اتصال لغو شد.');
 
     bridge.connectCompleter!.complete({'state': 'connected'});
     await connecting;
@@ -90,18 +100,104 @@ void main() {
     final (ctrl, bridge) = await make();
     final connecting = ctrl.toggleConnection();
     await Future<void>.delayed(Duration.zero);
-    bridge.connectCompleter!.completeError(const EngineApiException(
-        code: EngineApiException.codeAborted, messageFA: 'اتصال لغو شد.'));
+    bridge.connectCompleter!.completeError(
+      const EngineApiException(
+        code: EngineApiException.codeAborted,
+        messageFA: 'اتصال لغو شد.',
+      ),
+    );
     await connecting;
-    expect(ctrl.current.connState, isNot(VpnConnectionState.error));
+    expect(ctrl.current.connState, VpnConnectionState.disconnected);
+    expect(ctrl.current.errorMessageFA, 'تلاش اتصال لغو شد.');
+  });
+
+  // Wave 2.7.0: connecting -> disconnected with no engine reason was
+  // a silent idle screen; it is a failed attempt and must say so.
+  test('silent connecting-to-disconnected end becomes a named error', () async {
+    final (ctrl, bridge) = await make();
+    final connecting = ctrl.toggleConnection();
+    await Future<void>.delayed(Duration.zero);
+    bridge.connectCompleter!.complete({'state': 'connecting'});
+    await connecting;
+    bridge.statusQueue.add({'state': 'disconnected'});
+    await ctrl.pollOnce();
+    expect(ctrl.current.connState, VpnConnectionState.error);
+    expect(ctrl.current.errorMessageFA, contains('بدون نتیجه'));
+    expect(ctrl.current.errorMessageFA, contains('عیب‌یابی'));
+  });
+
+  // Wave 2.7.0: an idle startup sync stays quiet (no false failure).
+  test('startup sync of an idle engine shows no error', () async {
+    final (ctrl, bridge) = await make();
+    bridge.statusQueue.add({'state': 'disconnected'});
+    await ctrl.syncStatusFromEngine();
+    expect(ctrl.current.connState, VpnConnectionState.disconnected);
+    expect(ctrl.current.errorMessageFA, isNull);
+  });
+
+  // Wave 2.7.0: live stage progress (stage_fa wins, fallback fills in).
+  test('connect stage is read from stage_fa then fallback_status_fa', () async {
+    final (ctrl, bridge) = await make();
+    final connecting = ctrl.toggleConnection();
+    await Future<void>.delayed(Duration.zero);
+    bridge.connectCompleter!.complete(<String, dynamic>{
+      'state': 'connecting',
+      'stage_fa': 'در حال آزمودن سرورهای فید…',
+      'fallback_status_fa': 'مسیر اضطراری در صف است.',
+    });
+    await connecting;
+    expect(ctrl.current.connectStageFA, 'در حال آزمودن سرورهای فید…');
+    bridge.statusQueue.add(<String, dynamic>{
+      'state': 'connecting',
+      'fallback_status_fa': 'در حال آزمودن WARP…',
+    });
+    await ctrl.pollOnce();
+    expect(ctrl.current.connectStageFA, 'در حال آزمودن WARP…');
+    bridge.statusQueue.add({'state': 'connected'});
+    await ctrl.pollOnce();
+    expect(ctrl.current.connectStageFA, isNull);
+    expect(ctrl.current.connectingSeconds, 0);
+  });
+
+  test('connectStageFromSnapshot and elapsed format', () {
+    expect(connectStageFromSnapshot({}), isNull);
+    expect(
+      connectStageFromSnapshot({'stage_fa': '  ', 'fallback_status_fa': 'الف'}),
+      'الف',
+    );
+    expect(formatConnectingElapsedFA(0), '0 ثانیه');
+    expect(formatConnectingElapsedFA(59), '59 ثانیه');
+    expect(formatConnectingElapsedFA(75), '1:15 دقیقه');
+  });
+
+  // Wave 2.7.0: the connecting watchdog force-stops a hung attempt,
+  // names the failure, and a late connect reply cannot resurrect it.
+  test('connecting watchdog force-disconnects and shows an error', () async {
+    final (ctrl, bridge) = await make(
+      connectWatchdogDuration: const Duration(milliseconds: 60),
+    );
+    final connecting = ctrl.toggleConnection();
+    await Future<void>.delayed(Duration.zero);
+    expect(ctrl.current.connState, VpnConnectionState.connecting);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(ctrl.current.connState, VpnConnectionState.error);
+    expect(ctrl.current.errorMessageFA, contains('اجباری'));
+    expect(bridge.disconnectCalls, greaterThanOrEqualTo(1));
+    bridge.connectCompleter!.complete({'state': 'connected'});
+    await connecting;
+    expect(ctrl.current.connState, VpnConnectionState.error);
   });
 
   test('a failed connect shows the engine Persian reason', () async {
     final (ctrl, bridge) = await make();
     final connecting = ctrl.toggleConnection();
     await Future<void>.delayed(Duration.zero);
-    bridge.connectCompleter!.completeError(const EngineApiException(
-        code: 'upstream_failed', messageFA: 'هیچ سروری پاسخ نداد'));
+    bridge.connectCompleter!.completeError(
+      const EngineApiException(
+        code: 'upstream_failed',
+        messageFA: 'هیچ سروری پاسخ نداد',
+      ),
+    );
     await connecting;
     expect(ctrl.current.connState, VpnConnectionState.error);
     expect(ctrl.current.errorMessageFA, 'هیچ سروری پاسخ نداد');
@@ -118,8 +214,9 @@ void main() {
     expect(ctrl.current.connState, VpnConnectionState.connected);
 
     for (var i = 0; i < VpnController.maxPollFailures; i++) {
-      bridge.statusQueue
-          .add(EngineApiException.of(EngineApiException.codeUnreachable));
+      bridge.statusQueue.add(
+        EngineApiException.of(EngineApiException.codeUnreachable),
+      );
     }
     for (var i = 0; i < VpnController.maxPollFailures; i++) {
       await ctrl.pollOnce();
@@ -138,7 +235,7 @@ void main() {
     await connecting;
     bridge.statusQueue.add(<String, dynamic>{
       'state': 'disconnected',
-      'error_message_fa': 'ساخت رابط TUN رد شد.'
+      'error_message_fa': 'ساخت رابط TUN رد شد.',
     });
     await ctrl.pollOnce();
     expect(ctrl.current.connState, VpnConnectionState.error);
@@ -152,8 +249,9 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     bridge.connectCompleter!.complete({'state': 'connected'});
     await connecting;
-    bridge.disconnectError =
-        EngineApiException.of(EngineApiException.codeTimeout);
+    bridge.disconnectError = EngineApiException.of(
+      EngineApiException.codeTimeout,
+    );
     await ctrl.toggleConnection();
     expect(ctrl.current.connState, VpnConnectionState.disconnected);
     expect(ctrl.current.errorMessageFA, contains('قطع اتصال'));
@@ -175,7 +273,7 @@ void main() {
     final (ctrl, bridge) = await make();
     bridge.statusQueue.add(<String, dynamic>{
       'state': 'disconnected',
-      'error_message_fa': 'زمان اتصال به پایان رسید؛ دوباره تلاش کنید.'
+      'error_message_fa': 'زمان اتصال به پایان رسید؛ دوباره تلاش کنید.',
     });
     await ctrl.syncStatusFromEngine();
     expect(ctrl.current.connState, VpnConnectionState.error);
@@ -189,8 +287,9 @@ void main() {
     final connecting = ctrl.toggleConnection();
     await Future<void>.delayed(Duration.zero);
     bridge.statusQueue.add({'state': 'connecting'});
-    bridge.connectCompleter!
-        .completeError(EngineApiException.of(EngineApiException.codeTimeout));
+    bridge.connectCompleter!.completeError(
+      EngineApiException.of(EngineApiException.codeTimeout),
+    );
     await connecting;
     expect(ctrl.current.connState, VpnConnectionState.connecting);
     expect(ctrl.current.errorMessageFA, isNull);

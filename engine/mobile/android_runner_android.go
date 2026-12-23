@@ -21,8 +21,8 @@ import (
 // establishes the VpnService TUN, passes its fd here, and libbox consumes the
 // fd while protecting every proxy socket through SocketProtector.
 var (
-	androidSetupOnce sync.Once
-	androidSetupErr  error
+	androidSetupMu   sync.Mutex
+	androidSetupDone bool
 )
 
 type androidRunner struct {
@@ -53,18 +53,23 @@ func (a *androidRunner) ensureServer() error {
 	a.plat = &androidPlatform{tunFD: a.tunFD, protector: a.protector, snapshot: snapshot}
 	cache := filepath.Join(a.cacheDir, "libbox")
 	_ = os.MkdirAll(cache, 0o700)
-	androidSetupOnce.Do(func() {
-		androidSetupErr = libbox.Setup(&libbox.SetupOptions{
+	// Wave 2.7.0: a transient Setup failure is retried on the next
+	// attempt instead of being cached for the life of the process.
+	androidSetupMu.Lock()
+	if !androidSetupDone {
+		if err := libbox.Setup(&libbox.SetupOptions{
 			BasePath:        cache,
 			WorkingPath:     cache,
 			TempPath:        cache,
 			FixAndroidStack: true,
-			AppVersion:      "1.0.2",
-		})
-	})
-	if androidSetupErr != nil {
-		return androidSetupErr
+			AppVersion:      "2.7.0",
+		}); err != nil {
+			androidSetupMu.Unlock()
+			return err
+		}
+		androidSetupDone = true
 	}
+	androidSetupMu.Unlock()
 	server, err := libbox.NewCommandServer(&noopCommandHandler{}, a.plat)
 	if err != nil {
 		return err
@@ -95,13 +100,27 @@ func (a *androidRunner) updateNetworkJSON(raw string) {
 	a.plat.mu.Unlock()
 }
 
-func (a *androidRunner) StartSingBox(_ context.Context, config []byte) error {
+func (a *androidRunner) StartSingBox(ctx context.Context, config []byte) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err := a.ensureServer(); err != nil {
 		return err
 	}
-	if err := a.server.StartOrReloadService(string(config), &libbox.OverrideOptions{}); err != nil {
+	// Wave 2.7.0: libbox start gets a hard 10s cap; a hung core must
+	// surface as a Persian-visible failure, not lock every later attempt.
+	startErr := make(chan error, 1)
+	go func() {
+		startErr <- a.server.StartOrReloadService(string(config), &libbox.OverrideOptions{})
+	}()
+	var err error
+	select {
+	case err = <-startErr:
+	case <-time.After(10 * time.Second):
+		err = errors.New("sing-box core start timed out")
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	if err != nil {
 		// A failed start can leave the command server and its previous service
 		// holding the mixed inbound port and cache file. Tear it down so a retry
 		// starts from a clean runtime instead of failing forever with EADDRINUSE.

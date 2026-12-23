@@ -44,9 +44,25 @@ object MlzCoreBridge {
         fail("هسته بومی اندروید (mlz-core.aar) در این بسته وجود ندارد؛ اتصال به‌صورت امن مسدود شد.")
     }
 
+    /**
+     * Wave 2.7.0: teardown (stop / fail-closed) resets [initialized]
+     * synchronously, before any new start can run, so status and
+     * requireCore never trust a half-torn-down orchestrator.
+     */
+    fun resetInitialized() {
+        initialized = false
+    }
+
     fun init(context: Context, tunFd: Int): String {
+        // A re-init must prove itself again; never inherit the
+        // previous attempt's initialized flag.
+        initialized = false
         val cls = mobileClass()
-        val protectorClass = Class.forName("mobile.SocketProtector")
+        val protectorClass = try {
+            Class.forName("mobile.SocketProtector")
+        } catch (e: Throwable) {
+            fail(unwrap(e))
+        }
         val protector = Proxy.newProxyInstance(
             protectorClass.classLoader,
             arrayOf(protectorClass)
@@ -78,6 +94,17 @@ object MlzCoreBridge {
                 tunFd,
                 protector
             ) as? String ?: ""
+            // Wave 2.7.0: Init returns a status snapshot on success
+            // and a JSON error body ({"error": ..., "code": ...}) on
+            // failure — including a recovered Go panic. The old code
+            // marked initialized=true either way, so a failed init
+            // looked alive and every later call lied. Fail closed:
+            // initialized stays false and the Persian reason throws.
+            val initError = initErrorFromResult(result)
+            if (initError != null) {
+                initialized = false
+                fail(initError)
+            }
             initialized = true
             lastError = null
             result
@@ -312,6 +339,26 @@ object MlzCoreBridge {
         } catch (e: Throwable) {
             fail(unwrap(e))
         }
+    }
+
+    /** Persian init failure from an Init result, or null on success. */
+    private fun initErrorFromResult(result: String): String? {
+        if (result.isBlank()) {
+            return "راه‌اندازی هسته اندروید پاسخی نداد؛ اتصال انجام نشد."
+        }
+        val obj = try {
+            JSONObject(result)
+        } catch (_: Throwable) {
+            return "پاسخ راه‌اندازی هسته اندروید خوانا نبود؛ اتصال انجام نشد."
+        }
+        val error = obj.optString("error").ifBlank {
+            obj.optString("error_message_fa")
+        }
+        if (error.isNotBlank()) return error
+        if (obj.has("ok") && !obj.optBoolean("ok", true)) {
+            return "راه‌اندازی هسته اندروید ناموفق بود؛ دوباره تلاش کنید."
+        }
+        return null
     }
 
     private fun unwrap(e: Throwable): String {

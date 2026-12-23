@@ -11,6 +11,10 @@ import '../theme/mlz_theme.dart';
 class GlowingConnectOrb extends StatefulWidget {
   final VpnConnectionState state;
   final int connectedSeconds;
+
+  /// Wave 2.7.0 elapsed seconds of the current connecting attempt,
+  /// shown ticking inside the orb so the search is visibly alive.
+  final int connectingSeconds;
   final VoidCallback onTap;
 
   /// Wave 2.4.0 lite mode: no breathing halo or turning orbit (the
@@ -21,6 +25,7 @@ class GlowingConnectOrb extends StatefulWidget {
     super.key,
     required this.state,
     required this.connectedSeconds,
+    this.connectingSeconds = 0,
     required this.onTap,
     this.reducedMotion = false,
   });
@@ -125,13 +130,15 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
       coreColors = [
         const Color(0xFFFCD34D),
         c.warning,
-        const Color(0xFFB45309)
+        const Color(0xFFB45309),
       ];
       glow = c.warning;
       title = widget.state == VpnConnectionState.healing
           ? 'در حال ترمیم'
           : 'در حال اتصال';
-      sub = 'جستجوی بهترین مسیر…';
+      sub = widget.connectingSeconds > 0
+          ? 'جستجوی بهترین مسیر… • ${_formatDuration(widget.connectingSeconds)}'
+          : 'جستجوی بهترین مسیر…';
       // Tapping while connecting cancels; say so, or users tap repeatedly
       // thinking the first tap did nothing.
       hint = 'لمس برای لغو';
@@ -156,8 +163,9 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
       animation: Listenable.merge([_breath, _orbit, _spin]),
       builder: (context, _) {
         final breath = _connected ? 1.0 + _breath.value * 0.035 : 1.0;
-        final haloAlpha =
-            _connected ? 0.34 + _breath.value * 0.22 : (_busy ? 0.30 : 0.20);
+        final haloAlpha = _connected
+            ? 0.34 + _breath.value * 0.22
+            : (_busy ? 0.30 : 0.20);
         return SizedBox(
           width: 238,
           height: 238,
@@ -204,8 +212,9 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
               CustomPaint(
                 size: const Size.square(184),
                 painter: _TickPainter(
-                  color:
-                      c.textPrimary.withValues(alpha: c.isDark ? 0.16 : 0.14),
+                  color: c.textPrimary.withValues(
+                    alpha: c.isDark ? 0.16 : 0.14,
+                  ),
                   activeColor: glow,
                   active: _connected || _busy,
                 ),
@@ -238,8 +247,9 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
                           colors: coreColors,
                         ),
                         border: Border.all(
-                          color: Colors.white
-                              .withValues(alpha: _connected ? 0.55 : 0.32),
+                          color: Colors.white.withValues(
+                            alpha: _connected ? 0.55 : 0.32,
+                          ),
                           width: 1.6,
                         ),
                         boxShadow: [
@@ -276,9 +286,11 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
                           Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(icon,
-                                  size: 27,
-                                  color: Colors.white.withValues(alpha: 0.95)),
+                              Icon(
+                                icon,
+                                size: 27,
+                                color: Colors.white.withValues(alpha: 0.95),
+                              ),
                               const SizedBox(height: 5),
                               AnimatedSwitcher(
                                 duration: const Duration(milliseconds: 240),
@@ -307,7 +319,7 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
                                         ? FontWeight.w800
                                         : FontWeight.w600,
                                     fontFeatures: const [
-                                      FontFeature.tabularFigures()
+                                      FontFeature.tabularFigures(),
                                     ],
                                   ),
                                 ),
@@ -383,11 +395,7 @@ class _OrbitPainter extends CustomPainter {
     ]) {
       final p =
           center + Offset(math.cos(angle) * radius, math.sin(angle) * radius);
-      canvas.drawCircle(
-        p,
-        r + 5,
-        Paint()..color = col.withValues(alpha: 0.22),
-      );
+      canvas.drawCircle(p, r + 5, Paint()..color = col.withValues(alpha: 0.22));
       canvas.drawCircle(p, r, Paint()..color = col);
     }
   }
