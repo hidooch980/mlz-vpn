@@ -60,6 +60,7 @@ class MainActivity : FlutterFragmentActivity() {
                         this, MlzWidgetState.STATE_DISCONNECTED, ""
                     )
                     MlzWidgetState.storeLastError(this, null)
+                    MlzVpnService.clearLastError()
                     result.success("""{"state":"disconnected"}""")
                 }
                 "getStatus" -> result.success(currentStatus())
@@ -252,6 +253,10 @@ class MainActivity : FlutterFragmentActivity() {
             return
         }
         if (!MlzCoreBridge.available()) {
+            MlzWidgetState.storeLastError(
+                this,
+                "هسته بومی اندروید (mlz-core.aar) در این بسته وجود ندارد؛ اتصال به‌صورت امن مسدود شد."
+            )
             MlzWidgetState.publish(this, MlzWidgetState.STATE_ERROR, "")
             result.error(
                 "CORE_UNAVAILABLE",
@@ -284,6 +289,9 @@ class MainActivity : FlutterFragmentActivity() {
                 launchVpnService(args)
                 res?.success("""{"state":"connecting"}""")
             } else {
+                MlzWidgetState.storeLastError(
+                    this, "مجوز ایجاد اتصال VPN توسط کاربر تایید نشد."
+                )
                 MlzWidgetState.publish(this, MlzWidgetState.STATE_ERROR, "")
                 res?.error("VPN_DENIED", "مجوز ایجاد اتصال VPN توسط کاربر تایید نشد", null)
             }
@@ -331,10 +339,14 @@ class MainActivity : FlutterFragmentActivity() {
             try {
                 val obj = JSONObject(MlzCoreBridge.status())
                 val state = obj.optString("state")
-                if (obj.optString("error_message_fa").isBlank() &&
-                    state != "connected" && state != "connecting" &&
-                    state != "healing"
-                ) {
+                // Wave 2.7.0: merge lastError in every state, not
+                // only disconnected. A rejected second start records
+                // its reason while connecting/connected, and the
+                // clearing discipline (accepted start, success and
+                // explicit stop all clear it) means a present
+                // lastError is a real, current message — hiding it
+                // during connecting made the tap look dead.
+                if (obj.optString("error_message_fa").isBlank()) {
                     val err = MlzVpnService.lastError?.takeIf { it.isNotBlank() }
                         ?: MlzWidgetState.lastError(this)
                     if (!err.isNullOrBlank()) {

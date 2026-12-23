@@ -26,27 +26,27 @@ class HomeScreen extends ConsumerWidget {
     final strings = state.strings;
     final (headline, subline) = switch (state.connState) {
       VpnConnectionState.connected => (
-          strings.connectedHeadline,
-          '${state.country.flag} ${state.country.nameFA} • ${state.engineMode.titleFA}'
-              '${state.activePersonal ? ' • ${strings.personalLabel}' : ''}'
-              '${state.activeDedicated ? ' • ${strings.dedicatedLabel}' : ''}'
-        ),
+        strings.connectedHeadline,
+        '${state.country.flag} ${state.country.nameFA} • ${state.engineMode.titleFA}'
+            '${state.activePersonal ? ' • ${strings.personalLabel}' : ''}'
+            '${state.activeDedicated ? ' • ${strings.dedicatedLabel}' : ''}',
+      ),
       VpnConnectionState.connecting => (
-          strings.connectingHeadline,
-          strings.connectingSubline
-        ),
+        strings.connectingHeadline,
+        strings.connectingSubline,
+      ),
       VpnConnectionState.healing => (
-          strings.healingHeadline,
-          'مسیر جایگزین بدون نیاز به دخالت شما آماده می‌شود'
-        ),
+        strings.healingHeadline,
+        'مسیر جایگزین بدون نیاز به دخالت شما آماده می‌شود',
+      ),
       VpnConnectionState.error => (
-          strings.errorHeadline,
-          'می‌توانید دوباره تلاش کنید یا عیب‌یابی هوشمند را اجرا کنید'
-        ),
+        strings.errorHeadline,
+        'می‌توانید دوباره تلاش کنید یا عیب‌یابی هوشمند را اجرا کنید',
+      ),
       VpnConnectionState.disconnected => (
-          strings.disconnectedHeadline,
-          strings.disconnectedSubline
-        ),
+        strings.disconnectedHeadline,
+        strings.disconnectedSubline,
+      ),
     };
 
     return SingleChildScrollView(
@@ -77,7 +77,10 @@ class HomeScreen extends ConsumerWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      color: c.textMuted, fontSize: 12.5, height: 1.6),
+                    color: c.textMuted,
+                    fontSize: 12.5,
+                    height: 1.6,
+                  ),
                 ),
               ],
             ),
@@ -87,11 +90,24 @@ class HomeScreen extends ConsumerWidget {
             child: GlowingConnectOrb(
               state: state.connState,
               connectedSeconds: state.connectedSeconds,
+              connectingSeconds: state.connectingSeconds,
               onTap: ctrl.toggleConnection,
               reducedMotion: state.liteMode,
             ),
           ),
-          if (state.fallbackStatusFA != null) ...[
+          // Wave 2.7.0: while connecting, always show live progress —
+          // the engine stage (`stage_fa`, else `fallback_status_fa`)
+          // plus ticking elapsed time — instead of a static
+          // «در حال اتصال». The fallback banner below then only
+          // covers the connected state, so nothing is duplicated.
+          if (state.connState == VpnConnectionState.connecting) ...[
+            const SizedBox(height: 14),
+            FallbackStatusBanner(
+              message:
+                  '${state.connectStageFA ?? state.fallbackStatusFA ?? 'در حال جستجوی بهترین مسیر…'}'
+                  ' • زمان سپری‌شده: ${formatConnectingElapsedFA(state.connectingSeconds)}',
+            ),
+          ] else if (state.fallbackStatusFA != null) ...[
             const SizedBox(height: 14),
             FallbackStatusBanner(message: state.fallbackStatusFA!),
           ],
@@ -109,14 +125,16 @@ class HomeScreen extends ConsumerWidget {
                   : null,
               onDiagnose: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                    builder: (_) => const DiagnosticsScreen()),
+                  builder: (_) => const DiagnosticsScreen(),
+                ),
               ),
             ),
           ],
           if (state.shutdownPlanFA != null) ...[
             const SizedBox(height: 14),
             FallbackStatusBanner(
-                message: 'برنامهٔ قطعی جاری: ${state.shutdownPlanFA!}'),
+              message: 'برنامهٔ قطعی جاری: ${state.shutdownPlanFA!}',
+            ),
           ],
           if (state.betterServer != null) ...[
             const SizedBox(height: 14),
@@ -213,9 +231,10 @@ class _UpdateAnnouncement extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               IconBadge(
-                  icon: Icons.system_update_alt_rounded,
-                  color: c.brandPrimary,
-                  size: 42),
+                icon: Icons.system_update_alt_rounded,
+                color: c.brandPrimary,
+                size: 42,
+              ),
               const SizedBox(width: 11),
               Expanded(
                 child: Column(
@@ -236,7 +255,10 @@ class _UpdateAnnouncement extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          color: c.textMuted, fontSize: 11.5, height: 1.6),
+                        color: c.textMuted,
+                        fontSize: 11.5,
+                        height: 1.6,
+                      ),
                     ),
                   ],
                 ),
@@ -264,7 +286,9 @@ class _UpdateAnnouncement extends StatelessWidget {
                         width: 14,
                         height: 14,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
                     : const Icon(Icons.download_rounded, size: 17),
                 label: Text(downloading ? 'در حال دانلود...' : 'دریافت و نصب'),
@@ -292,7 +316,10 @@ class FallbackStatusBanner extends StatelessWidget {
       child: Row(
         children: [
           IconBadge(
-              icon: Icons.shield_moon_outlined, color: c.warning, size: 38),
+            icon: Icons.shield_moon_outlined,
+            color: c.warning,
+            size: 38,
+          ),
           const SizedBox(width: 11),
           Expanded(
             child: Text(
@@ -326,37 +353,40 @@ class _UserProfileChips extends StatelessWidget {
       (
         EngineModeOption.profileGaming,
         strings.profileGaming,
-        Icons.sports_esports_rounded
+        Icons.sports_esports_rounded,
       ),
       (
         EngineModeOption.profileStreaming,
         strings.profileStreaming,
-        Icons.play_circle_rounded
+        Icons.play_circle_rounded,
       ),
       (
         EngineModeOption.profileBanking,
         strings.profileBanking,
-        Icons.account_balance_rounded
+        Icons.account_balance_rounded,
       ),
       (
         EngineModeOption.profileAntiFilter,
         strings.profileAntiFilter,
-        Icons.shield_rounded
+        Icons.shield_rounded,
       ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(strings.profiles,
-            style: TextStyle(
-                color: c.textMuted, fontSize: 12, fontWeight: FontWeight.w700)),
+        Text(
+          strings.profiles,
+          style: TextStyle(
+            color: c.textMuted,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
         const SizedBox(height: 8),
         Row(
           children: [
             for (final (mode, label, icon) in profiles) ...[
-              Expanded(
-                child: _chip(c, mode, label, icon),
-              ),
+              Expanded(child: _chip(c, mode, label, icon)),
               if (mode != profiles.last.$1) const SizedBox(width: 8),
             ],
           ],
@@ -366,7 +396,11 @@ class _UserProfileChips extends StatelessWidget {
   }
 
   Widget _chip(
-      MlzColors c, EngineModeOption mode, String label, IconData icon) {
+    MlzColors c,
+    EngineModeOption mode,
+    String label,
+    IconData icon,
+  ) {
     final selected = state.engineMode == mode;
     return Material(
       color: Colors.transparent,
@@ -387,16 +421,22 @@ class _UserProfileChips extends StatelessWidget {
           ),
           child: Column(
             children: [
-              Icon(icon,
-                  size: 19, color: selected ? Colors.white : c.textMuted),
+              Icon(
+                icon,
+                size: 19,
+                color: selected ? Colors.white : c.textMuted,
+              ),
               const SizedBox(height: 4),
-              Text(label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      color: selected ? Colors.white : c.textMuted,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800)),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected ? Colors.white : c.textMuted,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
             ],
           ),
         ),

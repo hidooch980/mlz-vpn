@@ -25,7 +25,7 @@ import (
 
 // version and buildNumber are overridden at build time with -ldflags -X.
 var (
-	version     = "2.6.0"
+	version     = "2.7.0"
 	buildNumber = "250"
 
 	// The feed has its own Ed25519 identity. Update manifests are signed

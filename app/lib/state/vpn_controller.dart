@@ -66,6 +66,16 @@ class MlzAppState {
   /// active or being tried; null while connected through a feed server.
   final String? fallbackStatusFA;
 
+  /// Wave 2.7.0 live connect progress: the engine's `stage_fa` when it
+  /// reports one, otherwise its `fallback_status_fa`. Null outside a
+  /// connecting attempt, so the home screen never shows a stale stage.
+  final String? connectStageFA;
+
+  /// Wave 2.7.0 seconds spent in the current connecting attempt. The
+  /// home screen shows it ticking so a long search is visibly alive
+  /// instead of a frozen «در حال اتصال».
+  final int connectingSeconds;
+
   /// Wave 1.2.0 honest protocol status (e.g. ByeDPI binary missing) and
   /// multipath pair info from the engine snapshot.
   final String? protocolStatusFA;
@@ -193,6 +203,8 @@ class MlzAppState {
     this.appVersion = '1.0.0',
     this.errorMessageFA,
     this.fallbackStatusFA,
+    this.connectStageFA,
+    this.connectingSeconds = 0,
     this.protocolStatusFA,
     this.multipath = false,
     this.feedStale = false,
@@ -274,6 +286,8 @@ class MlzAppState {
     String? appVersion,
     Object? errorMessageFA = _unset,
     Object? fallbackStatusFA = _unset,
+    Object? connectStageFA = _unset,
+    int? connectingSeconds,
     Object? protocolStatusFA = _unset,
     bool? multipath,
     bool? feedStale,
@@ -362,6 +376,10 @@ class MlzAppState {
       fallbackStatusFA: identical(fallbackStatusFA, _unset)
           ? this.fallbackStatusFA
           : fallbackStatusFA as String?,
+      connectStageFA: identical(connectStageFA, _unset)
+          ? this.connectStageFA
+          : connectStageFA as String?,
+      connectingSeconds: connectingSeconds ?? this.connectingSeconds,
       protocolStatusFA: identical(protocolStatusFA, _unset)
           ? this.protocolStatusFA
           : protocolStatusFA as String?,
@@ -488,6 +506,20 @@ const bool kQaIranMock = bool.fromEnvironment(
 class VpnController extends StateNotifier<MlzAppState> {
   final EngineBridge _bridge;
   Timer? _pollTimer;
+
+  /// Wave 2.7.0 connecting watchdog + elapsed ticker + stage poll.
+  /// All three live only while an attempt is connecting; every exit
+  /// from that state (connected / error / disconnected / cancel /
+  /// dispose) cancels them.
+  Timer? _connectWatchdogTimer;
+  Timer? _connectElapsedTimer;
+  Timer? _connectProgressTimer;
+
+  /// Hard cap on one connecting attempt. The engine's own connect
+  /// budget is ~170 s and the Android bridge timeout 190 s, so 200 s
+  /// here only fires when neither produced a clear outcome.
+  static const Duration defaultConnectWatchdog = Duration(seconds: 200);
+  final Duration _connectWatchdogDuration;
   bool _ipAutoTested = false;
   bool _pollInFlight = false;
   int _pollFailures = 0;
@@ -535,7 +567,9 @@ class VpnController extends StateNotifier<MlzAppState> {
   VpnController(
     this._bridge, {
     Future<List<Announcement>?> Function()? announcementFetcher,
+    Duration connectWatchdogDuration = defaultConnectWatchdog,
   }) : _announcementFetcher = announcementFetcher ?? fetchRemoteAnnouncements,
+       _connectWatchdogDuration = connectWatchdogDuration,
        super(const MlzAppState()) {
     _ready = _loadPrefs();
   }
@@ -653,7 +687,14 @@ class VpnController extends StateNotifier<MlzAppState> {
     if (state.connState == VpnConnectionState.connected ||
         state.connState == VpnConnectionState.connecting ||
         state.connState == VpnConnectionState.healing) {
-      await _disconnect();
+      // Wave 2.7.0: tapping during connecting cancels the attempt;
+      // say so in the banner instead of silently dropping to idle
+      // (the user could not tell a cancel from a failure).
+      await _disconnect(
+        noticeFA: state.connState == VpnConnectionState.connecting
+            ? 'تلاش اتصال لغو شد.'
+            : null,
+      );
       return;
     }
 
@@ -682,21 +723,29 @@ class VpnController extends StateNotifier<MlzAppState> {
       connState: VpnConnectionState.connecting,
       errorMessageFA: null,
       fallbackStatusFA: null,
+      connectStageFA: null,
+      connectingSeconds: 0,
       lastIpTest: null,
       connectedSeconds: 0,
     );
     _publishWidget(VpnConnectionState.connecting, nodeName: '');
+    _startConnectingTimers(generation);
     // While the engine walks feed servers and then the emergency chain
-    // (WARP -> Psiphon -> Tor), surface which fallback is being tried.
-    final progressTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+    // (WARP -> Psiphon -> Tor), surface the current stage
+    // (`stage_fa`, else `fallback_status_fa`) instead of a static
+    // «در حال اتصال».
+    _connectProgressTimer?.cancel();
+    _connectProgressTimer = Timer.periodic(const Duration(seconds: 2), (
+      _,
+    ) async {
       if (state.connState != VpnConnectionState.connecting) return;
       try {
         final snap = await _bridge.getStatus();
-        final status = fallbackStatusFromSnapshot(snap);
         if (generation == _connectGeneration &&
             state.connState == VpnConnectionState.connecting) {
           state = state.copyWith(
-            fallbackStatusFA: status,
+            fallbackStatusFA: fallbackStatusFromSnapshot(snap),
+            connectStageFA: connectStageFromSnapshot(snap),
             operatorStatus:
                 OperatorStatusModel.fromSnapshot(snap) ?? state.operatorStatus,
           );
@@ -711,14 +760,26 @@ class VpnController extends StateNotifier<MlzAppState> {
         batterySaver: state.batterySaver,
         killSwitch: state.killSwitch,
       );
-      progressTimer.cancel();
-      if (generation != _connectGeneration || snap['aborted'] == true) return;
+      _connectProgressTimer?.cancel();
+      _connectProgressTimer = null;
+      if (generation != _connectGeneration) return;
+      if (snap['aborted'] == true) {
+        // The engine reports the attempt was aborted (cancelled):
+        // land on disconnected with the reason visible, never leave
+        // the UI spinning in connecting forever.
+        _finishCancelledAttempt();
+        return;
+      }
       _applySnapshot(snap, connecting: true);
       _startTelemetryPoll();
     } catch (e) {
-      progressTimer.cancel();
+      _connectProgressTimer?.cancel();
+      _connectProgressTimer = null;
       if (generation != _connectGeneration) return;
-      if (e is EngineApiException && e.isAborted) return;
+      if (e is EngineApiException && e.isAborted) {
+        _finishCancelledAttempt();
+        return;
+      }
       // Wave 2.5.0: a connect-call timeout (e.g. the permission dialog
       // outlived the bridge timeout) or a second-connect rejection does
       // not mean the attempt failed — the service may still be
@@ -730,15 +791,19 @@ class VpnController extends StateNotifier<MlzAppState> {
         state = state.copyWith(connState: VpnConnectionState.connecting);
         await syncStatusFromEngine();
         if (state.connState == VpnConnectionState.connecting) {
+          _startConnectingTimers(generation);
           _startTelemetryPoll();
         }
         return;
       }
       _ipAutoTested = false;
+      _stopConnectingTimers();
       state = state.copyWith(
         connState: VpnConnectionState.error,
         errorMessageFA: _cleanError(e),
         fallbackStatusFA: null,
+        connectStageFA: null,
+        connectingSeconds: 0,
         lastIpTest: null,
       );
       _publishWidget(VpnConnectionState.error);
@@ -789,9 +854,10 @@ class VpnController extends StateNotifier<MlzAppState> {
     }
   }
 
-  Future<void> _disconnect() async {
+  Future<void> _disconnect({String? noticeFA}) async {
     _connectGeneration++;
     _stopTelemetryPoll();
+    _stopConnectingTimers();
     String? failure;
     try {
       await _bridge.disconnect();
@@ -805,12 +871,106 @@ class VpnController extends StateNotifier<MlzAppState> {
       connState: VpnConnectionState.disconnected,
       lastIpTest: null,
       connectedSeconds: 0,
+      connectingSeconds: 0,
       uploadBps: 0,
       downloadBps: 0,
-      errorMessageFA: failure,
+      // A failed stop outranks the cancel notice; either way the
+      // banner explains why the attempt ended.
+      errorMessageFA: failure ?? noticeFA,
       fallbackStatusFA: null,
+      connectStageFA: null,
     );
     _publishWidget(VpnConnectionState.disconnected, nodeName: '');
+  }
+
+  /// Engine-reported abort of the current attempt (same generation):
+  /// disconnected, with the cancel reason in the banner.
+  void _finishCancelledAttempt() {
+    _stopTelemetryPoll();
+    _stopConnectingTimers();
+    _ipAutoTested = false;
+    state = state.copyWith(
+      connState: VpnConnectionState.disconnected,
+      errorMessageFA: 'تلاش اتصال لغو شد.',
+      fallbackStatusFA: null,
+      connectStageFA: null,
+      connectingSeconds: 0,
+      connectedSeconds: 0,
+      uploadBps: 0,
+      downloadBps: 0,
+      lastIpTest: null,
+    );
+    _publishWidget(VpnConnectionState.disconnected, nodeName: '');
+  }
+
+  /// Starts (or keeps) the connecting watchdog + 1-second elapsed
+  /// ticker for [generation]. Re-entering while already armed for the
+  /// same attempt is a no-op, so snapshot polls never reset the cap.
+  void _startConnectingTimers(int generation) {
+    if (_connectWatchdogTimer?.isActive ?? false) return;
+    _connectElapsedTimer?.cancel();
+    _connectElapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (generation != _connectGeneration ||
+          state.connState != VpnConnectionState.connecting) {
+        return;
+      }
+      state = state.copyWith(connectingSeconds: state.connectingSeconds + 1);
+    });
+    _connectWatchdogTimer = Timer(
+      _connectWatchdogDuration,
+      () => unawaited(_onConnectWatchdog(generation)),
+    );
+  }
+
+  void _stopConnectingTimers() {
+    _connectWatchdogTimer?.cancel();
+    _connectWatchdogTimer = null;
+    _connectElapsedTimer?.cancel();
+    _connectElapsedTimer = null;
+    _connectProgressTimer?.cancel();
+    _connectProgressTimer = null;
+  }
+
+  /// Wave 2.7.0: an attempt still connecting at the cap has produced
+  /// no clear outcome from engine or bridge. Force-stop it, land on
+  /// the error state with a Persian reason and a retry path, and run
+  /// the same invisible diagnosis as a normal connect failure.
+  Future<void> _onConnectWatchdog(int generation) async {
+    if (generation != _connectGeneration ||
+        state.connState != VpnConnectionState.connecting) {
+      return;
+    }
+    // Invalidate the in-flight connect reply so a late "connected"
+    // cannot resurrect an attempt we just force-stopped.
+    _connectGeneration++;
+    _stopTelemetryPoll();
+    _stopConnectingTimers();
+    _ipAutoTested = false;
+    var message =
+        'اتصال بیش از ${_connectWatchdogDuration.inSeconds} ثانیه طول کشید و '
+        'نتیجهٔ روشنی از هسته نیامد؛ تلاش به‌صورت اجباری متوقف شد. '
+        'دوباره تلاش کنید یا عیب‌یابی را اجرا کنید.';
+    state = state.copyWith(
+      connState: VpnConnectionState.error,
+      errorMessageFA: message,
+      fallbackStatusFA: null,
+      connectStageFA: null,
+      connectingSeconds: 0,
+      connectedSeconds: 0,
+      uploadBps: 0,
+      downloadBps: 0,
+      lastIpTest: null,
+    );
+    _publishWidget(VpnConnectionState.error);
+    try {
+      await _bridge.disconnect();
+    } catch (e) {
+      message = '$message قطع اجباری تأیید نشد: ${_cleanError(e)}';
+      if (state.connState == VpnConnectionState.error) {
+        state = state.copyWith(errorMessageFA: message);
+      }
+    }
+    unawaited(_diagnoseAfterFailure());
   }
 
   void _stopTelemetryPoll() {
@@ -864,10 +1024,13 @@ class VpnController extends StateNotifier<MlzAppState> {
       _pollFailures++;
       if (_pollFailures >= maxPollFailures) {
         _stopTelemetryPoll();
+        _stopConnectingTimers();
         state = state.copyWith(
           connState: VpnConnectionState.error,
           uploadBps: 0,
           downloadBps: 0,
+          connectStageFA: null,
+          connectingSeconds: 0,
           errorMessageFA: 'ارتباط با هستهٔ برنامه قطع شد؛ دوباره وصل شوید.',
         );
         _publishWidget(VpnConnectionState.error);
@@ -878,6 +1041,7 @@ class VpnController extends StateNotifier<MlzAppState> {
   }
 
   void _applySnapshot(Map<String, dynamic> snap, {bool connecting = false}) {
+    final previous = state.connState;
     var st = VpnConnectionState.fromWire(snap['state'] as String?);
     final stats = (snap['stats'] as Map<String, dynamic>?) ?? const {};
     final lanRaw = snap['lan'] as Map<String, dynamic>?;
@@ -894,9 +1058,30 @@ class VpnController extends StateNotifier<MlzAppState> {
         serverError.isNotEmpty) {
       st = VpnConnectionState.error;
     }
+    // Wave 2.7.0: an attempt that ends disconnected with no reason at
+    // all used to look like a silent idle app — the user could not
+    // tell it had even tried. Name it as a failed attempt. Only a
+    // real connecting/healing -> disconnected transition counts, so a
+    // startup sync of an idle engine stays quiet.
+    final silentAttemptEnd =
+        (previous == VpnConnectionState.connecting ||
+            previous == VpnConnectionState.healing) &&
+        st == VpnConnectionState.disconnected &&
+        (serverError == null || serverError.isEmpty);
+    if (silentAttemptEnd) {
+      st = VpnConnectionState.error;
+    }
     final keepError =
         st == VpnConnectionState.error &&
-        (serverError == null || serverError.isEmpty);
+        (serverError == null || serverError.isEmpty) &&
+        !silentAttemptEnd;
+    // An error state must always carry a visible Persian reason.
+    final effectiveError = silentAttemptEnd
+        ? 'تلاش اتصال بدون نتیجه پایان یافت؛ دوباره تلاش کنید یا عیب‌یابی را اجرا کنید.'
+        : keepError
+        ? (state.errorMessageFA ??
+              'اتصال برقرار نشد و هسته دلیل روشنی گزارش نکرد؛ دوباره تلاش کنید یا عیب‌یابی را اجرا کنید.')
+        : (serverError == null || serverError.isEmpty ? null : serverError);
 
     final countries = CountryChoice.listFromStatus(snap['countries']);
     // Wave 2.3.0: snapshots always carry the 7-day usage summary. It
@@ -944,14 +1129,20 @@ class VpnController extends StateNotifier<MlzAppState> {
       lastIpTest: ipRaw != null
           ? IpTestResultModel.fromJson(ipRaw)
           : state.lastIpTest,
-      errorMessageFA: keepError
-          ? state.errorMessageFA
-          : (serverError == null || serverError.isEmpty ? null : serverError),
+      errorMessageFA: effectiveError,
       fallbackStatusFA:
           st == VpnConnectionState.connected ||
               st == VpnConnectionState.connecting
           ? fallbackStatusFromSnapshot(snap)
           : null,
+      connectStageFA: st == VpnConnectionState.connecting
+          ? connectStageFromSnapshot(snap)
+          : null,
+      connectingSeconds: st == VpnConnectionState.connecting
+          ? (previous == VpnConnectionState.connecting
+                ? state.connectingSeconds
+                : 0)
+          : 0,
       protocolStatusFA: protocolStatusFromSnapshot(snap),
       multipath: snap['multipath'] == true,
       feedStale: snap['feed_stale'] == true,
@@ -983,6 +1174,14 @@ class VpnController extends StateNotifier<MlzAppState> {
       activeNodeName:
           (snap['active_node_name'] as String?)?.trim() ?? state.activeNodeName,
     );
+    // Wave 2.7.0: arm the connecting watchdog/elapsed ticker for an
+    // adopted attempt (tile/boot/reopen) and disarm on every exit
+    // from connecting, whatever path produced the snapshot.
+    if (st == VpnConnectionState.connecting) {
+      _startConnectingTimers(_connectGeneration);
+    } else {
+      _stopConnectingTimers();
+    }
     // Wave 2.3.0: forward every snapshot transition (healing, engine
     // error/disconnected mid-session, server change) to widget/tile.
     final activeNode = (snap['active_node_name'] as String?)?.trim();
@@ -1883,6 +2082,7 @@ class VpnController extends StateNotifier<MlzAppState> {
   void dispose() {
     _connectGeneration++;
     _pollTimer?.cancel();
+    _stopConnectingTimers();
     _bridge.dispose();
     super.dispose();
   }
@@ -1892,6 +2092,27 @@ class VpnController extends StateNotifier<MlzAppState> {
 String? fallbackStatusFromSnapshot(Map<String, dynamic> snap) {
   final raw = (snap['fallback_status_fa'] as String?)?.trim();
   return (raw == null || raw.isEmpty) ? null : raw;
+}
+
+/// Wave 2.7.0 connect progress text: the engine's current stage
+/// (`stage_fa`) when reported, otherwise the emergency-fallback
+/// status (`fallback_status_fa`). Null when the engine reports
+/// neither (older core), so the UI falls back to its generic line
+/// plus the elapsed timer.
+String? connectStageFromSnapshot(Map<String, dynamic> snap) {
+  final stage = (snap['stage_fa'] as String?)?.trim();
+  if (stage != null && stage.isNotEmpty) return stage;
+  return fallbackStatusFromSnapshot(snap);
+}
+
+/// Elapsed label for a connecting attempt («۱۲ ثانیه» style with
+/// Latin digits, matching the connected timer): seconds under a
+/// minute, then m:ss so the ticking stays visible.
+String formatConnectingElapsedFA(int seconds) {
+  if (seconds < 60) return '$seconds ثانیه';
+  final m = seconds ~/ 60;
+  final s = (seconds % 60).toString().padLeft(2, '0');
+  return '$m:$s دقیقه';
 }
 
 /// Extracts the engine's honest protocol status (`protocol_status_fa`),

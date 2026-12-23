@@ -45,6 +45,14 @@ func (r *resRecordingRunner) StartSingBox(ctx context.Context, b []byte) error {
 	return r.stubRunner.StartSingBox(ctx, b)
 }
 
+// failRunner makes every real attempt fail (wave 2.7.0: ranking no
+// longer gates attempts, so failure tests must fail the attempt itself).
+type failRunner struct{ stubRunner }
+
+func (r *failRunner) StartSingBox(context.Context, []byte) error {
+	return errors.New("core start failed")
+}
+
 type failDialer struct{}
 
 func (failDialer) ProbeGenerate204(context.Context, model.Node, string) (int, error) {
@@ -125,7 +133,7 @@ func TestConnectInHeavyDPIPrefersReality(t *testing.T) {
 }
 
 func TestIntranetOnlyShowsPersianShutdownMessage(t *testing.T) {
-	o := seedOrch(t, &stubRunner{}, resilienceSeeds)
+	o := seedOrch(t, &failRunner{}, resilienceSeeds)
 	o.dialer = failDialer{}
 	o.res.detector = resilience.NewDetector(regimeProbes{mode: resilience.ModeIntranet})
 	err := o.Connect(context.Background(), ConnectRequest{TunnelMode: model.TunnelModeProxy, EngineMode: model.EngineModeAuto,
@@ -150,8 +158,7 @@ func TestNoDetectorKeepsLegacyRanking(t *testing.T) {
 }
 
 func TestDNSTunnelLastResortIsTriedAfterEverythingFails(t *testing.T) {
-	runner := &resRecordingRunner{}
-	o := seedOrch(t, runner, resilienceSeeds)
+	o := seedOrch(t, &failRunner{}, resilienceSeeds)
 	o.dialer = failDialer{}
 	o.res.dnsttAnyOS = true
 	if err := o.SetDNSTunnelSettings(resilience.DNSTunnelSettings{Enabled: true, Domain: "t.example.com",

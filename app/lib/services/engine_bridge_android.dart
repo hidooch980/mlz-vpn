@@ -20,8 +20,11 @@ class AndroidEngineBridge
   /// Calls the Kotlin bridge and decodes its JSON reply. Kotlin errors
   /// (PlatformException) and Go error bodies both become [EngineApiException]
   /// with Persian text; a missing or malformed reply never crashes the UI.
-  Future<Map<String, dynamic>> _invokeJson(String method,
-      [Map<String, dynamic>? args, Duration? timeout]) async {
+  Future<Map<String, dynamic>> _invokeJson(
+    String method, [
+    Map<String, dynamic>? args,
+    Duration? timeout,
+  ]) async {
     final String? raw;
     try {
       raw = await _channel
@@ -59,7 +62,11 @@ class AndroidEngineBridge
     // read the system dialog slowly and then showed a false failure
     // while the service kept connecting; the controller also
     // reconciles by polling if this ever does time out.
-    'connect': Duration(seconds: 150),
+    // Wave 2.7.0: 190 s, aligned with the engine's ~170 s connect
+    // budget plus dialog margin, and still under the controller's
+    // 200 s connecting watchdog so a timeout reconciles by polling
+    // before the watchdog force-stops the attempt.
+    'connect': Duration(seconds: 190),
     'disconnect': Duration(seconds: 15),
     'testIpHealth': Duration(seconds: 35),
     'runDiagnostics': Duration(minutes: 2),
@@ -159,10 +166,14 @@ class AndroidEngineBridge
   }
 
   @override
-  Future<LanShareModel> toggleLanShare(
-      {required bool enabled, required bool usePin}) async {
-    final res =
-        await _invokeJson('toggleLan', {'enabled': enabled, 'use_pin': usePin});
+  Future<LanShareModel> toggleLanShare({
+    required bool enabled,
+    required bool usePin,
+  }) async {
+    final res = await _invokeJson('toggleLan', {
+      'enabled': enabled,
+      'use_pin': usePin,
+    });
     return LanShareModel.fromJson(res);
   }
 
@@ -201,8 +212,9 @@ class AndroidEngineBridge
   @override
   Future<void> setAutoReconnect(bool enabled) async {
     try {
-      await _channel
-          .invokeMethod<void>('setAutoConnect', {'reconnect': enabled});
+      await _channel.invokeMethod<void>('setAutoConnect', {
+        'reconnect': enabled,
+      });
     } catch (_) {}
   }
 
@@ -227,10 +239,11 @@ class AndroidEngineBridge
     required String kind,
     required String secret,
   }) async {
-    final res = await _invokeJson(
-        'addPersonalServer',
-        {'name': name, 'kind': kind, 'secret': secret},
-        const Duration(seconds: 40));
+    final res = await _invokeJson('addPersonalServer', {
+      'name': name,
+      'kind': kind,
+      'secret': secret,
+    }, const Duration(seconds: 40));
     return PersonalServer.listFromJson(res['personal_servers']);
   }
 
@@ -241,10 +254,12 @@ class AndroidEngineBridge
     required String kind,
     required String secret,
   }) async {
-    final res = await _invokeJson(
-        'updatePersonalServer',
-        {'id': id, 'name': name, 'kind': kind, 'secret': secret},
-        const Duration(seconds: 40));
+    final res = await _invokeJson('updatePersonalServer', {
+      'id': id,
+      'name': name,
+      'kind': kind,
+      'secret': secret,
+    }, const Duration(seconds: 40));
     return PersonalServer.listFromJson(res['personal_servers']);
   }
 
@@ -257,7 +272,10 @@ class AndroidEngineBridge
   @override
   Future<List<PersonalTestResult>> testPersonalServers() async {
     final res = await _invokeJson(
-        'testPersonalServers', null, const Duration(seconds: 90));
+      'testPersonalServers',
+      null,
+      const Duration(seconds: 90),
+    );
     return ((res['results'] as List<dynamic>?) ?? const [])
         .whereType<Map>()
         .map((e) => PersonalTestResult.fromJson(e.cast<String, dynamic>()))

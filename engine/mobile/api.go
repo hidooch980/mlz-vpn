@@ -41,7 +41,7 @@ var (
 // attempt (feed sync + probing + candidate attempts + fallback reserve).
 // Before wave 2.5.0 Connect ran on context.Background() and could search
 // for over six minutes with no error ever reaching the UI.
-const connectBudget = 110 * time.Second
+const connectBudget = 170 * time.Second // wave 2.7.0: staged budget with real fallback reserve
 
 // Init initializes the shared Android Go engine inside MlzVpnService and
 // returns a JSON status string (including an error when initialization fails).
@@ -58,8 +58,8 @@ func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, p
 	runner := newAndroidRunner(cacheDir, tunFD, protector, networkJSON)
 	activeRunner = runner
 	orch = orchestrator.New(orchestrator.Config{
-		CurrentBuild:   250,
-		CurrentVersion: "2.6.0",
+		CurrentBuild:   270,
+		CurrentVersion: "2.7.0",
 		CacheDir:       cacheDir,
 		RuleSetDir:     ruleSetDir,
 		AndroidLibDir:  nativeLibDir,
