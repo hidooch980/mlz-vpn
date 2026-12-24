@@ -1,0 +1,99 @@
+name: Smart Core Auto-Update
+
+# Fully automatic, smart core updates. Weekly: check official stable
+# releases of every bundled core, download + hash-pin new artifacts,
+# test configs with the new cores, and open a PR that auto-merges only
+# when CI is green. On any failure the previous healthy pins stay and a
+# Persian report issue is filed. Cores always ship inside the app; no
+# separate install on the phone, ever.
+on:
+  schedule:
+    - cron: '17 3 * * 1' # Mondays 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: core-auto-update
+  cancel-in-progress: false
+
+jobs:
+  update-cores:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+
+      - name: Decision-logic tests
+        working-directory: scripts
+        run: python3 -m unittest test_core_update -v
+
+      - name: Check official stable releases and apply smart updates
+        id: update
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/core_update.py --apply --report core-update-report.md
+
+      - name: Sync sing-box Go module when it moved
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          ver=$(python3 -c "import json;m=json.load(open('engine/pkg/cores/core-versions.json'));print([c['version'] for c in m['cores'] if c['id']=='sing-box'][0])")
+          cd engine && go get "github.com/sagernet/sing-box@v$ver" && go mod tidy
+
+      - name: Engine tests with the new cores
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          (cd engine && go vet ./... && go test ./...)
+          (cd feeds && go test ./...)
+
+      - name: Validate configs with the new sing-box and Xray binaries
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          sb=$(grep -oP "SING_BOX_VERSION: '\K[^']+" .github/workflows/release.yml)
+          xr=$(grep -oP "XRAY_VERSION: '\K[^']+" .github/workflows/release.yml)
+          curl -fsSL -o /tmp/sb.tgz "https://github.com/SagerNet/sing-box/releases/download/v$sb/sing-box-$sb-linux-amd64.tar.gz"
+          echo "$(grep -oP "SING_BOX_LINUX_SHA256: '\K[^']+" .github/workflows/release.yml)  /tmp/sb.tgz" | sha256sum -c -
+          tar -xzf /tmp/sb.tgz -C /tmp
+          sudo install -m 0755 "/tmp/sing-box-$sb-linux-amd64/sing-box" /usr/local/bin/sing-box
+          curl -fsSL -o /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/$xr/Xray-linux-64.zip"
+          echo "$(grep -oP "XRAY_LINUX_SHA256: '\K[^']+" .github/workflows/release.yml)  /tmp/xray.zip" | sha256sum -c -
+          unzip -q -o /tmp/xray.zip xray -d /tmp/xray
+          sudo install -m 0755 /tmp/xray/xray /usr/local/bin/xray
+          cd engine && SINGBOX_BIN=/usr/local/bin/sing-box XRAY_BIN=/usr/local/bin/xray \
+            go test ./pkg/cores ./pkg/orchestrator ./pkg/fallback
+
+      - name: Open auto-merge PR (merges only when CI is green)
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch="core-auto-update/$(date -u +%Y%m%d%H%M)"
+          git config user.name "mlz-core-update"
+          git config user.email "core-update@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add engine/pkg/cores/core-versions.json engine/go.mod engine/go.sum \
+            .github/workflows/release.yml .github/workflows/ci-engine.yml
+          git commit -m "chore(cores): smart automatic core update"
+          git push origin "$branch"
+          pr=$(gh pr create --base main --head "$branch" \
+            --title "آپدیت خودکار هوشمند هسته‌ها" \
+            --body-file core-update-report.md)
+          gh pr merge "$pr" --auto --squash || \
+            echo "::warning::auto-merge unavailable; PR waits for green CI: $pr"
+
+      - name: Persian failure report (previous healthy pins stay)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          body="آپدیت خودکار هسته‌ها این هفته انجام نشد و نسخه سالم قبلی ماند. جزئیات اجرا: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          [ -f core-update-report.md ] && body="$(cat core-update-report.md)"$'\n\n'"$body"
+          gh issue create --title "گزارش آپدیت خودکار هسته‌ها: نیاز به بررسی" --body "$body" || true
