@@ -143,8 +143,11 @@ func runTested(tc testedConfig, legacySources string) ([]model.Node, error) {
 		Concurrency: tc.concurrency,
 	}, candidates)
 	selected := subtest.SelectPerCountry(results, tc.perCountry)
-	// Global protocol/operator share caps + size cap (wave 2.5.0).
-	selected = subtest.CapFeedShare(selected, tc.maxNodes)
+	// Global share caps are shares of the published feed (2026-12-24
+	// live feed: 90/126 VLESS because the cap was computed against
+	// maxNodes=200), backfilled from the remaining passed pool so
+	// enforcing them does not just shrink the feed.
+	selected = subtest.CapAndFillFeed(selected, results, tc.maxNodes, tc.perCountry*2)
 
 	degraded := len(selected) < tc.minNodes
 	report := buildReport(tc, cst, len(seed), rst, results, selected)

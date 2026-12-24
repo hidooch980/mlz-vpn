@@ -284,6 +284,7 @@ type ProtocolProfile struct {
 	BankingDirect bool // domestic banking/payment domains direct, rest tunnel
 	LowJitter     bool // gaming: jitter dominates the quality term
 	Streaming     bool // streaming: throughput + stability + country first
+	P2P           bool // p2p: BitTorrent + UDP through the tunnel, stable exit
 }
 
 // ProfileForMode maps an engine mode to its profile, if it is one.
@@ -297,6 +298,11 @@ func ProfileForMode(mode model.EngineMode) (ProtocolProfile, bool) {
 		// Country choice stays the user's; ranking weights measured
 		// throughput and stability, multipath hides a dying path.
 		return ProtocolProfile{Mode: mode, TitleFA: "استریم", Multipath: true, Streaming: true}, true
+	case model.EngineModeProfileP2P:
+		// No multipath: peer connections bind to one exit IP. UDP-capable
+		// protocols rank first (probe priority), routing forces
+		// BitTorrent/UDP into the tunnel.
+		return ProtocolProfile{Mode: mode, TitleFA: "P2P و تورنت", P2P: true}, true
 	case model.EngineModeProfileBanking:
 		// Banking/payment domains direct (routing.BankingDirectSuffixes),
 		// everything else tunnels; no multipath so the exit stays stable

@@ -9,12 +9,15 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/cores"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/personal"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/probe"
@@ -27,6 +30,21 @@ type userState struct {
 	split    routing.SplitTunnelConfig
 	personal *personal.Store
 	usage    *usage.Store
+	// blockAds is the competitor-gap ad/malware DNS block. Default ON
+	// (competitor parity, saves metered data, conservative list — see
+	// routing/adblock.go); the persisted opt-out lives in block-ads.json.
+	blockAds bool
+	// multihop is the competitor-gap two-hop chain choice. Default OFF
+	// (it costs latency/speed); the persisted opt-in lives in
+	// multihop.json. multihopExit is the exit node picked for the
+	// current attempt, multihopActive is true only when launchSingBox
+	// really put the chain into the running config, and
+	// multihopStatusFA is the honest Persian line for the UI (active
+	// chain, or why this connection stayed single-hop).
+	multihop         bool
+	multihopExit     *model.Node
+	multihopActive   bool
+	multihopStatusFA string
 
 	// Live session accounting (wave 1.3.0 usage history). Bytes come
 	// only from the Clash telemetry stream of the running tunnel.
@@ -48,6 +66,258 @@ func (o *Orchestrator) userInit() {
 	o.user.personal = personal.NewStore(personalPath)
 	o.user.usage = usage.NewStore(usagePath)
 	o.user.split = o.loadSplitTunnel()
+	o.user.blockAds = BlockAdsSetting(o.cfg.CacheDir)
+	o.user.multihop = MultihopSetting(o.cfg.CacheDir)
+}
+
+// BlockAds reports the ad/malware DNS blocking choice (default on).
+func (o *Orchestrator) BlockAds() bool {
+	o.user.mu.Lock()
+	defer o.user.mu.Unlock()
+	return o.user.blockAds
+}
+
+// SetBlockAds persists the choice; it applies on the next connect.
+func (o *Orchestrator) SetBlockAds(enabled bool) bool {
+	o.user.mu.Lock()
+	o.user.blockAds = enabled
+	o.user.mu.Unlock()
+	SetBlockAdsSetting(o.cfg.CacheDir, enabled)
+	return enabled
+}
+
+// BlockAdsSetting reads the persisted ad-block choice from cacheDir
+// (default on; missing/corrupt never guesses off). Exported so the
+// Android gomobile surface can answer before the orchestrator exists,
+// using the exact same file the orchestrator reads at Init.
+func BlockAdsSetting(cacheDir string) bool {
+	return loadBoolSetting(cacheDir, "block-ads.json", true)
+}
+
+// SetBlockAdsSetting persists the ad-block choice in cacheDir.
+func SetBlockAdsSetting(cacheDir string, enabled bool) {
+	persistBoolSetting(cacheDir, "block-ads.json", enabled)
+}
+
+// MultihopSetting reads the persisted two-hop choice (default off;
+// missing/corrupt never guesses on).
+func MultihopSetting(cacheDir string) bool {
+	return loadBoolSetting(cacheDir, "multihop.json", false)
+}
+
+// SetMultihopSetting persists the two-hop choice in cacheDir.
+func SetMultihopSetting(cacheDir string, enabled bool) {
+	persistBoolSetting(cacheDir, "multihop.json", enabled)
+}
+
+func loadBoolSetting(cacheDir, name string, def bool) bool {
+	if cacheDir == "" {
+		return def
+	}
+	raw, err := os.ReadFile(filepath.Join(cacheDir, name))
+	if err != nil {
+		return def
+	}
+	var stored map[string]bool
+	if json.Unmarshal(raw, &stored) != nil {
+		return def
+	}
+	if enabled, ok := stored["enabled"]; ok {
+		return enabled
+	}
+	return def
+}
+
+func persistBoolSetting(cacheDir, name string, enabled bool) {
+	if cacheDir == "" {
+		return
+	}
+	raw, err := json.Marshal(map[string]bool{"enabled": enabled})
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(cacheDir, 0o700)
+	path := filepath.Join(cacheDir, name)
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, raw, 0o600) == nil {
+		_ = os.Chmod(tmp, 0o600)
+		_ = os.Rename(tmp, path)
+	}
+}
+
+// Multihop reports the persisted two-hop chain choice (default off).
+func (o *Orchestrator) Multihop() bool {
+	o.user.mu.Lock()
+	defer o.user.mu.Unlock()
+	return o.user.multihop
+}
+
+// SetMultihop persists the choice; it applies on the next connect. A
+// live chain is never torn down (or faked) by toggling: the status
+// line says honestly when the change takes effect.
+func (o *Orchestrator) SetMultihop(enabled bool) bool {
+	o.mu.RLock()
+	connected := o.state == model.StateConnected
+	o.mu.RUnlock()
+	o.user.mu.Lock()
+	o.user.multihop = enabled
+	switch {
+	case enabled && connected && !o.user.multihopActive:
+		o.user.multihopStatusFA = "چندپرشی روشن شد و از اتصال بعدی فعال می‌شود؛ اتصال فعلی تک‌پرشی می‌ماند."
+	case !enabled && connected && o.user.multihopActive:
+		o.user.multihopStatusFA = "چندپرشی خاموش شد؛ زنجیرهٔ اتصال فعلی تا قطع اتصال ادامه دارد و از اتصال بعدی تک‌پرشی می‌شود."
+	case !enabled:
+		o.user.multihopExit = nil
+		o.user.multihopActive = false
+		o.user.multihopStatusFA = ""
+	}
+	o.user.mu.Unlock()
+	SetMultihopSetting(o.cfg.CacheDir, enabled)
+	return enabled
+}
+
+// multihopSnapshotFields feeds the snapshot: the setting, whether a
+// chain is really in the running config, the exit name and the honest
+// status line. The caller gates active/exit on the connected state.
+func (o *Orchestrator) multihopSnapshotFields() (enabled, active bool, exitName, statusFA string) {
+	o.user.mu.Lock()
+	defer o.user.mu.Unlock()
+	enabled, active, statusFA = o.user.multihop, o.user.multihopActive, o.user.multihopStatusFA
+	if active && o.user.multihopExit != nil {
+		exitName = o.user.multihopExit.Name
+	}
+	return enabled, active, exitName, statusFA
+}
+
+// resetMultihopAttempt clears per-attempt chain state at the start of
+// a connect so a stale exit/status never describes the new attempt.
+func (o *Orchestrator) resetMultihopAttempt() {
+	o.user.mu.Lock()
+	o.user.multihopExit = nil
+	o.user.multihopActive = false
+	if o.user.multihop {
+		o.user.multihopStatusFA = ""
+	}
+	o.user.mu.Unlock()
+}
+
+// clearMultihopActive ends the live-chain claim on disconnect/failure;
+// the setting and the explanatory status line survive.
+func (o *Orchestrator) clearMultihopActive() {
+	o.user.mu.Lock()
+	o.user.multihopActive = false
+	o.user.multihopExit = nil
+	o.user.mu.Unlock()
+}
+
+// multihopEligible reports whether a node can be a chain hop in this
+// build: a sing-box outbound protocol with a real endpoint. Sidecar /
+// Xray nodes ride an upstream SOCKS chain already, and WireGuard /
+// AmneziaWG hops are rejected by the config builder, so none of them
+// may silently become a "two-hop" claim.
+func multihopEligible(n model.Node) bool {
+	if n.Engine != "" && n.Engine != model.CoreSingBox {
+		return false
+	}
+	switch strings.ToLower(n.Protocol) {
+	case "wireguard", "amneziawg", "awg", "":
+		return false
+	}
+	return strings.TrimSpace(n.Address) != "" && n.Port > 0 && n.Port <= 65535
+}
+
+// pickMultihopExit chooses the exit (second) hop from the ranked
+// candidates: a distinct endpoint from the entry, preferably a
+// different protocol family so one DPI signature cannot kill both
+// hops. Nil means no honest second hop exists in this pool.
+func pickMultihopExit(ranked []probe.ProbeResult, primary model.Node) *model.Node {
+	var fallback *model.Node
+	for _, r := range ranked {
+		n := r.Node
+		if !multihopEligible(n) {
+			continue
+		}
+		if strings.EqualFold(n.Address, primary.Address) && n.Port == primary.Port {
+			continue // same endpoint is not a second hop
+		}
+		candidate := n
+		if probe.ProtocolFamily(n) != probe.ProtocolFamily(primary) {
+			return &candidate
+		}
+		if fallback == nil {
+			fallback = &candidate
+		}
+	}
+	return fallback
+}
+
+// multihopAttemptSetup runs per connect attempt, after the multipath
+// setup: when the user enabled multihop it picks a distinct exit from
+// the ranked candidates for this entry node. When no honest chain is
+// possible the attempt continues single-hop and the status line says
+// so; it never blocks connecting and never claims a chain.
+func (o *Orchestrator) multihopAttemptSetup(ranked []probe.ProbeResult, primary model.Node) {
+	o.user.mu.Lock()
+	defer o.user.mu.Unlock()
+	o.user.multihopExit = nil
+	o.user.multihopActive = false
+	if !o.user.multihop {
+		o.user.multihopStatusFA = ""
+		return
+	}
+	if !multihopEligible(primary) {
+		o.user.multihopStatusFA = "چندپرشی برای سرور ورود این تلاش ممکن نیست (سایدکار/Xray/WireGuard)؛ اتصال تک‌پرشی ادامه یافت."
+		return
+	}
+	exit := pickMultihopExit(ranked, primary)
+	if exit == nil {
+		o.user.multihopStatusFA = "سرور دوم متمایزی برای چندپرشی پیدا نشد؛ اتصال تک‌پرشی ادامه یافت."
+		return
+	}
+	o.user.multihopExit = exit
+	o.user.multihopStatusFA = ""
+}
+
+// applyMultihop is the launchSingBox gate: the chain enters the config
+// only when the setting is on, an exit was picked for this entry, and
+// the route is a plain sing-box node route. WARP / upstream-SOCKS
+// sidecar routes and a stale exit (entry changed since the pick) stay
+// honestly single-hop. Returns true when the chain was applied, so
+// the caller can skip the mutually exclusive multipath pair.
+func (o *Orchestrator) applyMultihop(opts *cores.SingBoxBuildOptions) bool {
+	o.user.mu.Lock()
+	defer o.user.mu.Unlock()
+	if !o.user.multihop {
+		o.user.multihopExit = nil
+		o.user.multihopActive = false
+		return false
+	}
+	if opts.WARP != nil || opts.UpstreamSocks != "" {
+		o.user.multihopExit = nil
+		o.user.multihopActive = false
+		o.user.multihopStatusFA = "چندپرشی با مسیر اضطراری (WARP/سایدکار) ترکیب نمی‌شود؛ این اتصال تک‌پرشی است."
+		return false
+	}
+	exit := o.user.multihopExit
+	if exit == nil {
+		o.user.multihopActive = false
+		if o.user.multihopStatusFA == "" {
+			o.user.multihopStatusFA = "سرور دوم متمایزی برای چندپرشی پیدا نشد؛ اتصال تک‌پرشی ادامه یافت."
+		}
+		return false
+	}
+	if !multihopEligible(opts.PrimaryNode) || !multihopEligible(*exit) ||
+		(strings.EqualFold(exit.Address, opts.PrimaryNode.Address) && exit.Port == opts.PrimaryNode.Port) {
+		o.user.multihopExit = nil
+		o.user.multihopActive = false
+		o.user.multihopStatusFA = "سرور خروج چندپرشی با سرور ورود این اتصال سازگار نبود؛ اتصال تک‌پرشی ادامه یافت."
+		return false
+	}
+	exitCopy := *exit
+	opts.MultihopNode = &exitCopy
+	o.user.multihopActive = true
+	o.user.multihopStatusFA = fmt.Sprintf("چندپرشی فعال است؛ ورود: %s، خروج: %s.", opts.PrimaryNode.Name, exit.Name)
+	return true
 }
 
 func (o *Orchestrator) isAndroid() bool {

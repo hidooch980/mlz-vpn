@@ -552,7 +552,7 @@ func StartByeDPI(ctx context.Context, bins FallbackBinaries, params map[string]s
 }
 
 // AndroidXrayAvailable reports whether this build bundles a hash-pinned
-// Xray binary for the current ABI (arm64/amd64; upstream publishes no
+// Xray binary for the current ABI (arm64/amd64; armeabi-v7a is source-built in CI; upstream publishes no
 // android arm32 build, so armeabi-v7a honestly reports false).
 func AndroidXrayAvailable(nativeLibDir string) bool {
 	if nativeLibDir == "" {

@@ -225,6 +225,27 @@ class MainActivity : FlutterFragmentActivity() {
                         MlzCoreBridge.usage(cacheDir.absolutePath, days)
                     }
                 }
+                // Competitor-gap wave: ad block + multihop switches.
+                // Deliberately NOT requireCore(): the Go core answers
+                // from the persisted files while disconnected.
+                "getBlockAds" -> jsonCall(result) {
+                    MlzCoreBridge.blockAds(cacheDir.absolutePath)
+                }
+                "setBlockAds" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    jsonCall(result) {
+                        MlzCoreBridge.setBlockAds(cacheDir.absolutePath, enabled)
+                    }
+                }
+                "getMultihop" -> jsonCall(result) {
+                    MlzCoreBridge.multihop(cacheDir.absolutePath)
+                }
+                "setMultihop" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    jsonCall(result) {
+                        MlzCoreBridge.setMultihop(cacheDir.absolutePath, enabled)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }

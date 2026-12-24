@@ -300,6 +300,22 @@ object MlzCoreBridge {
     fun usage(cacheDir: String, days: Int): String =
         invoke("usageJSON", cacheDir, days)
 
+    // Competitor-gap wave: ad block (default on) + multihop (default
+    // off). Go: mobile.BlockAdsJSON/SetBlockAdsJSON/MultihopJSON/
+    // SetMultihopJSON(cacheDir[, enabled]); they answer from the
+    // persisted files even before the VPN service exists.
+    fun blockAds(cacheDir: String): String =
+        invoke("blockAdsJSON", cacheDir)
+
+    fun setBlockAds(cacheDir: String, enabled: Boolean): String =
+        invoke("setBlockAdsJSON", cacheDir, enabled)
+
+    fun multihop(cacheDir: String): String =
+        invoke("multihopJSON", cacheDir)
+
+    fun setMultihop(cacheDir: String, enabled: Boolean): String =
+        invoke("setMultihopJSON", cacheDir, enabled)
+
     fun downloadUpdate(context: Context, cacheDir: String): String {
         val (build, version) = baseBuildAndVersion(context)
         return invoke("downloadVerifiedAppUpdate", cacheDir, build, version)

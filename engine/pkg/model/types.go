@@ -50,6 +50,10 @@ const (
 	// Gaming and anti-filter keep their 1.2.0 modes above.
 	EngineModeProfileStreaming EngineMode = "profile_streaming"
 	EngineModeProfileBanking   EngineMode = "profile_banking"
+	// Competitor-gap wave: P2P/torrent profile — BitTorrent + UDP go
+	// through the tunnel (DHT/uTP/trackers), UDP-capable protocols are
+	// ranked first and the exit stays stable for peer connections.
+	EngineModeProfileP2P EngineMode = "profile_p2p"
 )
 
 // IsProtocolProfile reports whether the mode is a wave 1.2.0 ready profile.
@@ -57,7 +61,8 @@ func (m EngineMode) IsProtocolProfile() bool {
 	switch m {
 	case EngineModeProfileSpeed, EngineModeProfileGaming,
 		EngineModeProfileAntiFilter, EngineModeProfileEmergency,
-		EngineModeProfileStreaming, EngineModeProfileBanking:
+		EngineModeProfileStreaming, EngineModeProfileBanking,
+		EngineModeProfileP2P:
 		return true
 	}
 	return false
@@ -143,6 +148,11 @@ type Node struct {
 	// must not carry collector attribution, and clients never see it.
 	Source     string `json:"-"`
 	SourceTier string `json:"-"`
+	// SourceCountry is the country a per-country source file claims
+	// (e.g. a Turkey.txt / configs/ae file). It is only a candidate-pool
+	// priority hint: published region always comes from the measured
+	// exit geo, never from this label. Never serialized.
+	SourceCountry string `json:"-"`
 }
 
 // FeedNode is the compact server entry distributed in signed feed.v1.json bundles.

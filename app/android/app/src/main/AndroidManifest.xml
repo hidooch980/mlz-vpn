@@ -9,11 +9,23 @@
     <!-- Wave 1.1.0 auto-connect on boot (opt-in, default off). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Competitor-gap wave: Android TV. Leanback + touchscreen are
+         optional so the same APK installs on phones and TVs; the
+         launcher category below puts MLZ VPN on the TV home row.
+         The connect button is an InkWell, already D-pad focusable. -->
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+
     <application
         android:allowBackup="false"
         android:label="MLZ VPN"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/tv_banner"
         android:roundIcon="@mipmap/ic_launcher_round">
 
         <activity
@@ -30,6 +42,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
 

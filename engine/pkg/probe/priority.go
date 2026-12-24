@@ -346,6 +346,17 @@ func blendScore(n model.Node, delayMS int, success, quality float64, in Priority
 		// than a path that does not stall mid-video.
 		classic = 0.15*latency + 0.35*success + 0.15*res + 0.10*weight + 0.25*region
 		qualityWeight = 0.40
+	case model.EngineModeProfileP2P:
+		// P2P: throughput and a stable, resilient exit; UDP-capable
+		// protocols (Hysteria2/TUIC/WireGuard) get a bounded bonus
+		// because DHT/uTP/trackers need real UDP through the tunnel.
+		bonus := 0.0
+		switch strings.ToLower(n.Protocol) {
+		case "hysteria2", "hy2", "tuic", "wireguard":
+			bonus = 0.10
+		}
+		classic = 0.15*latency + 0.30*success + 0.25*res + 0.10*weight + 0.05*region + bonus
+		qualityWeight = 0.35
 	case model.EngineModeProfileBanking:
 		// Banking: a stable, resilient exit; speed is secondary and the
 		// domestic banking domains never enter the tunnel at all.

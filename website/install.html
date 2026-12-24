@@ -14,6 +14,7 @@
     <div class="brand"><span class="shield" aria-hidden="true">🛡</span> MLZ VPN</div>
     <nav class="main" aria-label="ناوبری اصلی">
       <a href="index.html">خانه</a>
+      <a href="download.html">دانلود</a>
       <a href="install.html" aria-current="page">راهنمای نصب</a>
       <a href="index.html#feed-status">وضعیت فید</a>
       <a href="privacy.html">حریم خصوصی و مجوز</a>
@@ -51,7 +52,7 @@
   <section class="block">
     <h2>🍎 نصب روی macOS</h2>
     <ol class="steps">
-      <li><a href="https://github.com/hidooch980/mlz-vpn/releases/latest">نسخهٔ macOS (Apple Silicon)</a> را دانلود و باز کنید و برنامه را به پوشهٔ <span class="ltr">Applications</span> ببرید.</li>
+      <li><a href="https://github.com/hidooch980/mlz-vpn/releases/latest/download/mlz-vpn-macos-arm64.zip">نسخهٔ macOS (Apple Silicon)</a> را دانلود و باز کنید و برنامه را به پوشهٔ <span class="ltr">Applications</span> ببرید.</li>
       <li>این نسخه بدون امضای Apple و notarize است؛ اولین اجرا با راست‌کلیک روی برنامه و انتخاب <span class="ltr">Open</span> انجام می‌شود.</li>
       <li>حالت TUN هنگام اتصال رمز ادمین می‌خواهد. رفتار نسخهٔ macOS روی سخت‌افزار واقعی هنوز به‌طور کامل اثبات نشده و صادقانه همین‌جا گفته می‌شود.</li>
     </ol>
@@ -59,9 +60,16 @@
 
   <section class="block">
     <h2>راستی‌آزمایی دانلود</h2>
-    <p>هش SHA-256 همهٔ فایل‌ها در <span class="ltr">SHA256SUMS.txt</span> کنار همان انتشار است.
+    <p>هش SHA-256 همهٔ فایل‌ها در
+    <a href="https://github.com/hidooch980/mlz-vpn/releases/latest/download/SHA256SUMS.txt"><span class="ltr">SHA256SUMS.txt</span></a>
+    کنار همان انتشار است و دستور حساب‌کردن هش هر سیستم‌عامل در
+    <a href="download.html#verify">صفحهٔ دانلود</a> آمده است. نصاب ویندوز گواهی امضای کد
+    ندارد و SmartScreen هشدار می‌دهد؛ فقط وقتی هش فایل با مقدار رسمی یکی بود آن را
+    اجرا کنید (<a href="download.html#smartscreen">توضیح صادقانه</a>).
     به‌روزرسانی داخل برنامه فقط مانیفستی را می‌پذیرد که امضای بدون کلید Sigstore آن با
-    هویت دقیق workflow انتشار و تگ نسخه جور باشد؛ فایل دست‌کاری‌شده رد می‌شود.</p>
+    هویت دقیق workflow انتشار و تگ نسخه جور باشد؛ فایل دست‌کاری‌شده رد می‌شود.
+    اگر GitHub روی شبکهٔ شما بسته است، وضعیت مسیرهای جایگزین هم صادقانه در
+    <a href="download.html#alternative">همان صفحه</a> نوشته شده است.</p>
   </section>
 
   <footer class="site">

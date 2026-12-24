@@ -6,6 +6,7 @@ require (
 	github.com/metacubex/utls v1.9.0-alpha.1
 	github.com/sagernet/sing-box v1.14.11
 	github.com/sigstore/sigstore-go v1.4.2
+	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
 )
@@ -217,7 +218,6 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
 	go.uber.org/zap/exp v0.3.0 // indirect
-	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	go4.org/mem v0.0.0-20240501181205-ae6ca9944745 // indirect
 	go4.org/netipx v0.0.0-20231129151722-fdeea329fbba // indirect
 	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 // indirect

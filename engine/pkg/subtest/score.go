@@ -207,19 +207,33 @@ func round3(v float64) float64 { return math.Round(v*1000) / 1000 }
 // preserved (near-Iran countries first, best first inside each country),
 // so TR/AE keep their share before the caps bind.
 func CapFeedShare(selected []Result, limit int) []Result {
-	if limit <= 0 {
+	if limit <= 0 || limit > len(selected) {
 		limit = len(selected)
 	}
-	perTransportCap := max(2, limit*2/5)
-	perProtocolCap := max(2, limit*9/20)
-	perCountryCap := max(4, limit/5)
+	// Caps are shares of the selected feed, not of the size cap: the
+	// 2026-12-24 live feed had 126 nodes with 90 VLESS (71%) because the
+	// 45% protocol cap was computed against maxNodes=200 (cap 90) while
+	// only 126 nodes were selected. CapAndFillFeed additionally
+	// backfills from the passed pool so the shares hold for the
+	// published output without shrinking it.
+	return capFeedShareOnce(selected, limit)
+}
+
+func capFeedShareOnce(selected []Result, target int) []Result {
+	return capFeedShareOnceCountry(selected, target, 0)
+}
+
+func capFeedShareOnceCountry(selected []Result, target, perCountry int) []Result {
+	perTransportCap := max(2, target*2/5)
+	perProtocolCap := max(2, target*9/20)
+	perCountryCap := max(4, target/5)
 	perTransport := map[string]int{}
 	perProtocol := map[string]int{}
-	perCountry := map[string]int{}
+	perCountryCount := map[string]int{}
 	perIdentity := map[string]int{}
-	out := make([]Result, 0, min(limit, len(selected)))
+	out := make([]Result, 0, min(target, len(selected)))
 	for _, r := range selected {
-		if len(out) >= limit {
+		if len(out) >= target {
 			break
 		}
 		if perTransport[r.Transport] >= perTransportCap {
@@ -228,7 +242,10 @@ func CapFeedShare(selected []Result, limit int) []Result {
 		if r.Node.Protocol != "" && perProtocol[r.Node.Protocol] >= perProtocolCap {
 			continue
 		}
-		if r.Country != "" && perCountry[r.Country] >= perCountryCap {
+		if r.Country != "" && perCountryCount[r.Country] >= perCountryCap {
+			continue
+		}
+		if perCountry > 0 && perCountryCount[r.Country] >= perCountry {
 			continue
 		}
 		id := IdentityKey(r.Node)
@@ -237,11 +254,71 @@ func CapFeedShare(selected []Result, limit int) []Result {
 		}
 		perTransport[r.Transport]++
 		perProtocol[r.Node.Protocol]++
-		perCountry[r.Country]++
+		perCountryCount[r.Country]++
 		if id != "" {
 			perIdentity[id]++
 		}
 		out = append(out, r)
 	}
 	return out
+}
+
+// CapAndFillFeed applies CapFeedShare to the per-country selection, then
+// backfills the slots the caps freed from the remaining passed pool
+// (near-Iran country order first, best score first), respecting the same
+// share caps and the per-country kept limit. Without backfill, enforcing
+// the 45% protocol share on a VLESS-heavy selection would simply shrink
+// the feed; with it, other protocols/countries that already passed the
+// end-to-end test take the freed slots. Nothing untested is ever added:
+// pool must contain only passed results.
+func CapAndFillFeed(selected, pool []Result, limit, perCountry int) []Result {
+	if limit <= 0 {
+		limit = len(selected)
+	}
+	// Candidate order: the selection first (already country-ordered),
+	// then the rest of the passed pool in the same country order.
+	inSelected := map[string]bool{}
+	for _, r := range selected {
+		inSelected[r.Endpoint] = true
+	}
+	byCountry := map[string][]Result{}
+	for _, r := range pool {
+		if !r.OK || r.Country == "" || ExcludedCountries[r.Country] || inSelected[r.Endpoint] {
+			continue
+		}
+		byCountry[r.Country] = append(byCountry[r.Country], r)
+	}
+	candidates := append([]Result{}, selected...)
+	for _, cc := range CountryOrder(byCountry) {
+		rs := byCountry[cc]
+		sort.SliceStable(rs, func(i, j int) bool { return rs[i].Score > rs[j].Score })
+		candidates = append(candidates, rs...)
+	}
+	// Round-robin by protocol so one protocol's block cannot fill the
+	// per-country slots before diverse backfill is even considered
+	// (selection order inside each protocol is preserved, TR/AE first).
+	buckets := map[string][]Result{}
+	var protocols []string
+	for _, r := range candidates {
+		if _, ok := buckets[r.Node.Protocol]; !ok {
+			protocols = append(protocols, r.Node.Protocol)
+		}
+		buckets[r.Node.Protocol] = append(buckets[r.Node.Protocol], r)
+	}
+	ordered := make([]Result, 0, len(candidates))
+	for i := 0; len(ordered) < len(candidates); i++ {
+		for _, proto := range protocols {
+			if i < len(buckets[proto]) {
+				ordered = append(ordered, buckets[proto][i])
+			}
+		}
+	}
+	target := min(limit, len(ordered))
+	for {
+		out := capFeedShareOnceCountry(ordered, target, perCountry)
+		if len(out) >= target || len(out) == 0 {
+			return out
+		}
+		target = len(out)
+	}
 }

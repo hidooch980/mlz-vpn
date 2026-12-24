@@ -21,6 +21,10 @@ fi
 
 [ "$(id -u)" = "0" ] || { echo "run as root on the VPS" >&2; exit 1; }
 [ -f "$BASE/server.env" ] || { echo "$BASE/server.env missing; install first" >&2; exit 1; }
+# server.env is sourced as root: refuse a group/world-writable copy.
+case "$(stat -c '%a' "$BASE/server.env" 2>/dev/null || echo 600)" in
+  ?[2367]?|??[2367]) echo "$BASE/server.env is writable by others; fix permissions first" >&2; exit 1 ;;
+esac
 # shellcheck disable=SC1091
 . "$BASE/server.env"
 

@@ -5,6 +5,14 @@
 /// everything.
 library;
 
+/// Official Persian guide for building/adding a personal server.
+/// Shown as a QR in the personal-servers card: the engine never
+/// returns the stored credential to the UI, so a QR of the user's own
+/// config can only be made from text the user just typed (in the add
+/// dialog, behind an explicit reveal), never from the stored entry.
+const String kPersonalServerGuideUrl =
+    'https://github.com/hidooch980/mlz-vpn/blob/main/docs/USER-FEATURES-1.3.0-FA.md';
+
 /// Per-app routing choice. Safe default is [off].
 enum SplitTunnelMode {
   off('off', 'خاموش — همهٔ برنامه‌ها از VPN'),

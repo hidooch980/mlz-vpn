@@ -56,6 +56,25 @@ type SingBoxBuildOptions struct {
 	// BankingDirect (wave 1.3.0 banking profile) forces domestic
 	// banking/payment domains direct while everything else tunnels.
 	BankingDirect bool
+	// BlockAds (competitor-gap wave) rejects known ad/tracker/malware
+	// domains at DNS and route level, plus the optional local adblock
+	// rule-set files when present in RuleSetDir. The orchestrator owns
+	// the user setting and its default (on, persisted opt-out — see
+	// routing/adblock.go for the reasoning); the zero value here is off
+	// so direct callers/tests opt in explicitly.
+	BlockAds bool
+	// MultihopNode (competitor-gap wave) is the exit (second) hop of a
+	// real two-hop chain: traffic dials PrimaryNode first, then exits
+	// through MultihopNode, whose outbound detours through the entry.
+	// Mutually exclusive with WARP, UpstreamSocks and Multipath;
+	// WireGuard/AmneziaWG hops are rejected with a clear error.
+	MultihopNode *model.Node
+	// StreamingProfile forces known streaming domains through the
+	// tunnel (DNS + route) for a consistent geo-unblock exit.
+	StreamingProfile bool
+	// P2PProfile routes BitTorrent + UDP through the tunnel and lifts
+	// the TUN UDP/443 QUIC reject so DHT/uTP/trackers work.
+	P2PProfile bool
 }
 
 // tunAddresses are always dual-stack: with only an IPv4 address the desktop
@@ -78,6 +97,10 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 	}
 	if opts.TUNMTU == 0 {
 		opts.TUNMTU = 1360
+	}
+
+	if err := validateSingBoxOptions(opts); err != nil {
+		return nil, err
 	}
 
 	proxyTag := "proxy-out"
@@ -138,6 +161,12 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 			return nil, err
 		}
 		endpoints = append(endpoints, warp)
+	case opts.MultihopNode != nil:
+		obs, err := buildMultihopOutbounds(proxyTag, opts)
+		if err != nil {
+			return nil, err
+		}
+		outbounds = append(outbounds, obs...)
 	case opts.UpstreamSocks == "" && strings.EqualFold(opts.PrimaryNode.Protocol, "wireguard"):
 		ep, err := buildWireGuardEndpoint(proxyTag, opts.PrimaryNode)
 		if err != nil {
@@ -174,12 +203,23 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 	outbounds = append(outbounds, map[string]any{"type": "direct", "tag": "direct", "domain_resolver": "dns-iran-direct"})
 
 	available := availableRuleSets(opts.RuleSetDir)
-	ruleSets := make([]map[string]any, 0, 2)
+	ruleSets := make([]map[string]any, 0, 4)
 	if available["geosite-ir"] {
 		ruleSets = append(ruleSets, localRuleSet("geosite-ir", opts.RuleSetDir, "geosite-ir.srs"))
 	}
 	if available["geoip-ir"] {
 		ruleSets = append(ruleSets, localRuleSet("geoip-ir", opts.RuleSetDir, "geoip-ir.srs"))
+	}
+	// Optional adblock rule-sets: referenced only when the file is
+	// actually shipped in the rule-set directory; never downloaded.
+	adBlockRuleSets := []string{}
+	if opts.BlockAds {
+		for _, tag := range routing.AdBlockRuleSetTags {
+			if available[tag] {
+				ruleSets = append(ruleSets, localRuleSet(tag, opts.RuleSetDir, tag+".srs"))
+				adBlockRuleSets = append(adBlockRuleSets, tag)
+			}
+		}
 	}
 
 	dnsConfig := routing.BuildIranSplitDNSOptions(proxyTag, routing.SplitDNSOptions{PreferDoQ: opts.PreferDoQ})
@@ -193,14 +233,26 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 	if rule, ok := routing.SplitDNSRule(opts.SplitTunnel, opts.Android); ok {
 		dnsConfig.Rules = append([]routing.DNSRule{rule}, dnsConfig.Rules...)
 	}
+	// Competitor-gap profiles: streaming/tracker names resolve inside
+	// the tunnel; ad/malware reject wins over every other DNS rule.
+	if opts.P2PProfile {
+		dnsConfig.Rules = append([]routing.DNSRule{routing.P2PDNSRule()}, dnsConfig.Rules...)
+	}
+	if opts.StreamingProfile {
+		dnsConfig.Rules = append([]routing.DNSRule{routing.StreamingDNSRule()}, dnsConfig.Rules...)
+	}
+	if opts.BlockAds {
+		dnsConfig.Rules = append(routing.AdBlockDNSRules(adBlockRuleSets), dnsConfig.Rules...)
+	}
 
 	routeRules := make([]any, 0, 8)
-	if opts.TunnelMode == model.TunnelModeTUN {
+	if opts.TunnelMode == model.TunnelModeTUN && !opts.P2PProfile {
 		// Many public upstreams carry TCP but silently drop UDP/443. If QUIC is
 		// allowed through TUN, Chrome/Edge latch onto it and show ERR_QUIC_*
 		// without falling back. Reject QUIC on the tunnel inbound so browsers
 		// immediately use TCP; the mixed proxy inbound keeps QUIC for clients
-		// that can use it.
+		// that can use it. The P2P profile lifts this reject: DHT/uTP and
+		// UDP trackers need UDP through the tunnel (routing.P2PRouteRules).
 		routeRules = append(routeRules, map[string]any{
 			"action":  "reject",
 			"inbound": []string{"tun-in"},
@@ -223,8 +275,27 @@ func BuildSingBoxConfig(opts SingBoxBuildOptions) ([]byte, error) {
 	for _, rule := range splitPre {
 		routeRules = append(routeRules, rule)
 	}
-	for _, rule := range iranRules {
+	// Competitor-gap profiles decide before the Iran direct rules so
+	// streaming/tracker/UDP traffic can never fall direct.
+	if opts.StreamingProfile {
+		routeRules = append(routeRules, routing.StreamingRouteRule(proxyTag))
+	}
+	if opts.P2PProfile {
+		for _, rule := range routing.P2PRouteRules(proxyTag) {
+			routeRules = append(routeRules, rule)
+		}
+	}
+	for i, rule := range iranRules {
 		routeRules = append(routeRules, rule)
+		// Ad/malware route reject goes right after sniff + hijack-dns
+		// (the first iran rules) so SNI/domain matching has run, but
+		// before any direct/proxy decision.
+		if opts.BlockAds && rule.Action == "hijack-dns" &&
+			(i+1 >= len(iranRules) || iranRules[i+1].Action != "hijack-dns") {
+			for _, block := range routing.AdBlockRouteRules(adBlockRuleSets) {
+				routeRules = append(routeRules, block)
+			}
+		}
 	}
 	if opts.BankingDirect {
 		routeRules = append(routeRules, routing.BankingRouteRule())
@@ -400,8 +471,31 @@ func buildSingBoxNodeOutbounds(tag string, n model.Node) ([]map[string]any, erro
 // endpoint (the legacy wireguard outbound was removed in sing-box 1.13).
 // AmneziaWG obfuscation is NOT expressible here and never silently dropped:
 // those nodes run through the amneziawg sidecar or fail closed.
+// amneziaJunkKeys are the AmneziaWG obfuscation params. sing-box's
+// WireGuard endpoint (option.WireGuardEndpointOptions) has no field for
+// them, so a node carrying them must fail closed here — silently
+// dropping the junk would connect as plain WireGuard and leak the
+// handshake fingerprint the user asked to obfuscate.
+var amneziaJunkKeys = []string{
+	"jc", "jmin", "jmax", "s1", "s2",
+	"h1", "h2", "h3", "h4",
+	"i1", "i2", "i3", "i4", "i5",
+}
+
+func hasAmneziaJunk(p map[string]string) bool {
+	for _, k := range amneziaJunkKeys {
+		if strings.TrimSpace(p[k]) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func buildWireGuardEndpoint(tag string, n model.Node) (map[string]any, error) {
 	p := n.Params
+	if hasAmneziaJunk(p) {
+		return nil, fmt.Errorf("wireguard node carries AmneziaWG obfuscation (Jc/Jmin/Jmax/S1/S2/H1-H4) that the sing-box endpoint cannot express; it must run through the amneziawg sidecar (adapter-ready: نیازمند باینری amneziawg-go)")
+	}
 	if !validWireGuardKey(p["privatekey"]) || !validWireGuardKey(p["publickey"]) {
 		return nil, fmt.Errorf("wireguard node requires valid privatekey and publickey")
 	}
@@ -605,14 +699,39 @@ func buildSingBoxNodeOutbound(tag string, n model.Node) (map[string]any, error) 
 		if truthy(p["quic"]) {
 			ob["quic"] = true
 			if cc := strings.ToLower(p["quic_congestion_control"]); cc != "" {
-				ob["quic_congestion_control"] = cc
+				// option.NaiveOutboundOptions enum: bbr,bbr2,cubic,reno.
+				switch cc {
+				case "bbr", "bbr2", "cubic", "reno":
+					ob["quic_congestion_control"] = cc
+				default:
+					return nil, fmt.Errorf("naive quic_congestion_control must be bbr, bbr2, cubic or reno")
+				}
 			}
+		}
+		if v, err := strconv.Atoi(p["insecure_concurrency"]); err == nil && v > 0 {
+			ob["insecure_concurrency"] = v
 		}
 		if truthy(p["udp_over_tcp"]) {
 			ob["udp_over_tcp"] = map[string]any{"enabled": true}
 		}
 		sni := firstNonEmpty(p["sni"], p["server_name"], n.Address)
 		ob["tls"] = map[string]any{"enabled": true, "server_name": sni}
+	case "socks", "socks5":
+		ob["type"] = "socks"
+		ob["version"] = "5"
+		if p["username"] != "" {
+			ob["username"] = p["username"]
+			ob["password"] = p["password"]
+		}
+	case "http":
+		ob["type"] = "http"
+		if p["username"] != "" {
+			ob["username"] = p["username"]
+			ob["password"] = p["password"]
+		}
+		if err := applyTLSAndTransport(ob, n.Protocol, p); err != nil {
+			return nil, err
+		}
 	default:
 		return nil, fmt.Errorf("unsupported sing-box protocol %q", n.Protocol)
 	}
@@ -759,7 +878,9 @@ func availableRuleSets(dir string) map[string]bool {
 	if dir == "" {
 		return available
 	}
-	for _, name := range []string{"geosite-ir", "geoip-ir"} {
+	names := []string{"geosite-ir", "geoip-ir"}
+	names = append(names, routing.AdBlockRuleSetTags...)
+	for _, name := range names {
 		if info, err := os.Stat(filepath.Join(dir, name+".srs")); err == nil && !info.IsDir() {
 			available[name] = true
 		}
@@ -838,4 +959,86 @@ func defaultString(val, fallback string) string {
 		return fallback
 	}
 	return val
+}
+
+// validateSingBoxOptions fails closed on option combinations that cannot
+// be expressed honestly in one sing-box config, with a clear reason
+// instead of silently ignoring one of them.
+func validateSingBoxOptions(opts SingBoxBuildOptions) error {
+	if opts.MultihopNode != nil {
+		switch {
+		case opts.WARP != nil:
+			return fmt.Errorf("multihop cannot combine with the WARP fallback endpoint; choose one path")
+		case opts.UpstreamSocks != "":
+			return fmt.Errorf("multihop cannot combine with an upstream SOCKS sidecar; the chain already has two hops")
+		case opts.Multipath && opts.SecondaryNode != nil:
+			return fmt.Errorf("multihop (chain) and multipath (failover pair) are mutually exclusive; choose one")
+		}
+		for _, hop := range []struct {
+			name string
+			node model.Node
+		}{{"entry (first hop)", opts.PrimaryNode}, {"exit (second hop)", *opts.MultihopNode}} {
+			switch strings.ToLower(hop.node.Protocol) {
+			case "wireguard", "amneziawg", "awg":
+				// A WireGuard endpoint's UDP peer dial through another
+				// outbound (and AmneziaWG junk on top) is unproven in
+				// this build; refuse instead of pretending the chain
+				// obfuscates/relays it.
+				return fmt.Errorf("multihop %s: %s cannot be a multihop hop in this build (WireGuard endpoint detour unproven, AmneziaWG needs its sidecar); pick a TCP/QUIC proxy protocol for both hops", hop.name, hop.node.Protocol)
+			}
+			if hop.node.Address == "" || hop.node.Port <= 0 || hop.node.Port > 65535 {
+				return fmt.Errorf("multihop %s is missing a valid server address or port", hop.name)
+			}
+		}
+		if strings.EqualFold(opts.PrimaryNode.Address, opts.MultihopNode.Address) &&
+			opts.PrimaryNode.Port == opts.MultihopNode.Port &&
+			strings.EqualFold(opts.PrimaryNode.Protocol, opts.MultihopNode.Protocol) {
+			return fmt.Errorf("multihop entry and exit are the same server; a two-hop chain needs two different servers")
+		}
+	}
+	if opts.Android {
+		// The Android libbox build does not link Cronet
+		// (with_naive_outbound), so a naive outbound would be rejected
+		// by the core. Fail this candidate with a clear, honest reason
+		// instead of a core parse error. Desktop ships the official
+		// sing-box binary, whose default build tags include
+		// with_naive_outbound, so naive runs there.
+		for _, n := range []*model.Node{&opts.PrimaryNode, opts.SecondaryNode, opts.MultihopNode} {
+			if n != nil && strings.EqualFold(n.Protocol, "naive") {
+				return fmt.Errorf("naive: NaiveProxy در نسخهٔ اندروید نیازمند build با Cronet است و در این نسخه فعال نیست (adapter-ready)")
+			}
+		}
+	}
+	return nil
+}
+
+// buildMultihopOutbounds builds a real two-hop chain: the exit outbound
+// (tagged proxyTag, so routing/DNS/Clash are unchanged) detours through
+// the entry outbound. ShadowTLS on either hop keeps its inner
+// Shadowsocks detour: as entry, the inner outbound is the usable hop
+// endpoint; as exit, the ShadowTLS outbound itself detours through the
+// entry while the inner keeps detouring through ShadowTLS.
+func buildMultihopOutbounds(tag string, opts SingBoxBuildOptions) ([]map[string]any, error) {
+	entry, err := buildSingBoxNodeOutbounds("multihop-entry", opts.PrimaryNode)
+	if err != nil {
+		return nil, fmt.Errorf("multihop entry: %w", err)
+	}
+	exit, err := buildSingBoxNodeOutbounds(tag, *opts.MultihopNode)
+	if err != nil {
+		return nil, fmt.Errorf("multihop exit: %w", err)
+	}
+	// The exit hop's dialing outbound is the one without its own detour
+	// (plain node: itself; ShadowTLS exit: the shadowtls outbound, since
+	// the inner Shadowsocks already detours through it).
+	dialing := -1
+	for i, ob := range exit {
+		if ob["detour"] == nil {
+			dialing = i
+		}
+	}
+	if dialing < 0 {
+		return nil, fmt.Errorf("multihop exit has no dialing outbound to chain through the entry")
+	}
+	exit[dialing]["detour"] = "multihop-entry"
+	return append(entry, exit...), nil
 }

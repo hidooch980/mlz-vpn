@@ -18,6 +18,11 @@ import 'vpn_models.dart';
 const String kOfficialDownloadUrl =
     'https://github.com/hidooch980/mlz-vpn/releases/latest';
 
+/// Official source repository and issue tracker (help/support card).
+const String kOfficialRepoUrl = 'https://github.com/hidooch980/mlz-vpn';
+const String kOfficialIssuesUrl =
+    'https://github.com/hidooch980/mlz-vpn/issues';
+
 /// Persian invite text shared/copied by the user. MLZ VPN is free;
 /// the text says so plainly and promises nothing the app cannot do.
 String buildInviteText() => 'MLZ VPN رو امتحان کن؛ یه VPN رایگان و متن‌باز '

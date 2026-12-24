@@ -63,6 +63,7 @@ func Fetch(ctx context.Context, client *http.Client, sources []Source) ([]model.
 			for j := range nodes {
 				nodes[j].Source = src.Repo
 				nodes[j].SourceTier = src.Tier
+				nodes[j].SourceCountry = src.CountryHint()
 			}
 			stats[i].OK = true
 			stats[i].Parsed = len(nodes)
@@ -428,6 +429,30 @@ const maxPerEntryHost = 5
 func Prepare(nodes []model.Node, maxCandidates int) ([]model.Node, CollectStats) {
 	var st CollectStats
 	st.Parsed = len(nodes)
+	// Near-Iran country-file nodes first (2026-12-24: TR/AE files parsed
+	// 925 nodes but only ~42 TR/AE-flagged ones survived the full pool,
+	// because dedupe and the identity/host caps are first-come and the
+	// same endpoints arrive earlier from mixed sources). Stable-sort by
+	// preferred-country hint (source file claim, then flag region) so
+	// TR/AE candidates win dedupe/caps and are never evicted by the
+	// candidate cap. Seed nodes (no source) keep their head position.
+	nodeRank := func(n model.Node) int {
+		if n.Source == "" {
+			return -1
+		}
+		// Only the two near-Iran countries get pool priority; every
+		// other source keeps its listed order.
+		for _, cc := range []string{n.SourceCountry, n.Region} {
+			switch cc {
+			case "TR":
+				return 0
+			case "AE":
+				return 1
+			}
+		}
+		return 2
+	}
+	sort.SliceStable(nodes, func(i, j int) bool { return nodeRank(nodes[i]) < nodeRank(nodes[j]) })
 	nodes, st.Duplicates = Dedupe(nodes)
 	identCount := make(map[string]int, len(nodes))
 	hostCount := make(map[string]int, len(nodes))
