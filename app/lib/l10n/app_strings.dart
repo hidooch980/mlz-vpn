@@ -31,10 +31,10 @@ enum AppLanguage {
       : const Locale('fa', 'IR');
 
   static AppLanguage fromCode(String? code) => switch (code) {
-        'en' => AppLanguage.en,
-        'bal' => AppLanguage.bal,
-        _ => AppLanguage.fa,
-      };
+    'en' => AppLanguage.en,
+    'bal' => AppLanguage.bal,
+    _ => AppLanguage.fa,
+  };
 }
 
 /// Main UI strings. Persian values are the exact texts the app already
@@ -47,6 +47,8 @@ class AppStrings {
 
   static const _fa = <String, String>{
     'home': 'خانه',
+    'servers': 'سرورها',
+    'connectedPill': 'متصل',
     'settings': 'تنظیمات',
     'connect': 'اتصال',
     'disconnect': 'قطع اتصال',
@@ -67,8 +69,7 @@ class AppStrings {
     'settingsSubtitle': 'ظاهر، رفتار شبکه و ابزارهای هوشمند در یک جا',
     'language': 'زبان برنامه',
     'languageSubtitle': 'فارسی، انگلیسی یا بلوچی (پیش‌نویس)',
-    'balochiDraftNote':
-        'ترجمهٔ بلوچی پیش‌نویس مکرانی/سراوانی است و هنوز بازبینی گویشور بومی نشده؛ برخی متن‌ها فارسی می‌مانند.',
+    'balochiDraftNote': 'ترجمهٔ بلوچی پیش‌نویس مکرانی/سراوانی است و هنوز بازبینی گویشور بومی نشده؛ برخی متن‌ها فارسی می‌مانند.',
     'profiles': 'پروفایل‌های آماده',
     'profileGaming': 'بازی',
     'profileStreaming': 'استریم',
@@ -99,6 +100,8 @@ class AppStrings {
 
   static const _en = <String, String>{
     'home': 'Home',
+    'servers': 'Servers',
+    'connectedPill': 'Connected',
     'settings': 'Settings',
     'connect': 'Connect',
     'disconnect': 'Disconnect',
@@ -119,8 +122,7 @@ class AppStrings {
         'Appearance, network behaviour and smart tools in one place',
     'language': 'App language',
     'languageSubtitle': 'Persian, English or Balochi (draft)',
-    'balochiDraftNote':
-        'The Balochi translation is a Makrani/Saravani draft pending native-speaker review; some texts stay in Persian.',
+    'balochiDraftNote': 'The Balochi translation is a Makrani/Saravani draft pending native-speaker review; some texts stay in Persian.',
     'profiles': 'Ready profiles',
     'profileGaming': 'Gaming',
     'profileStreaming': 'Streaming',
@@ -129,8 +131,7 @@ class AppStrings {
     'splitTitle': 'Per-app split tunneling',
     'splitSubtitle': 'Choose which apps use the VPN and which go direct',
     'personalTitle': 'My personal servers',
-    'personalSubtitle':
-        'Your own config or subscription beside the public feed, with the same testing and ranking',
+    'personalSubtitle': 'Your own config or subscription beside the public feed, with the same testing and ranking',
     'personalLabel': 'Personal',
     'dedicatedLabel': 'MLZ dedicated server',
     'usageTitle': 'Usage & connection history',
@@ -152,6 +153,8 @@ class AppStrings {
   // needs native-speaker review; missing keys fall back to Persian.
   static const _bal = <String, String>{
     'home': 'لوگ',
+    'servers': 'سرور',
+    'connectedPill': 'وصل',
     'settings': 'ترتیب',
     'connect': 'وصل کن',
     'disconnect': 'قطع کن',
@@ -199,6 +202,8 @@ class AppStrings {
   }
 
   String get home => _get('home');
+  String get servers => _get('servers');
+  String get connectedPill => _get('connectedPill');
   String get settings => _get('settings');
   String get connect => _get('connect');
   String get disconnect => _get('disconnect');

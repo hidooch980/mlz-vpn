@@ -4,26 +4,32 @@ import 'package:material_ui/material_ui.dart';
 import '../models/vpn_models.dart';
 import '../state/vpn_controller.dart';
 import '../theme/mlz_theme.dart';
-import '../widgets/clickable_ip_card.dart';
-import '../widgets/dual_selector_row.dart';
 import '../widgets/error_banner.dart';
 import '../widgets/glowing_connect_orb.dart';
-import '../widgets/telemetry_bar.dart';
-import '../widgets/wave240_cards.dart';
 import 'diagnostics_screen.dart';
 
-/// Home: one big decision (connect), then the evidence around it — exit IP,
-/// country / core selectors and live telemetry, all on the Aurora canvas.
+/// Wave 2.9.0 aurora-minimal home (design 1): status headline, short
+/// subline, the big glass connect orb with live timer/stage, and
+/// exactly two cards — server + real ping, speed + exit IP. Every
+/// number comes from the live snapshot; missing data shows «—»,
+/// never an invented value. Selectors, profiles, telemetry, the full
+/// IP-test card and server banners moved to the Servers tab; nothing
+/// was removed. Only actionable banners stay here: a real error and
+/// an available update.
 class HomeScreen extends ConsumerWidget {
-  const HomeScreen({super.key});
+  /// Opens the Servers tab (server card tap).
+  final VoidCallback? onOpenServers;
+
+  const HomeScreen({super.key, this.onOpenServers});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(vpnControllerProvider);
     final ctrl = ref.read(vpnControllerProvider.notifier);
     final c = context.mlz;
-
     final strings = state.strings;
+    final connected = state.connState == VpnConnectionState.connected;
+
     final (headline, subline) = switch (state.connState) {
       VpnConnectionState.connected => (
         strings.connectedHeadline,
@@ -49,43 +55,76 @@ class HomeScreen extends ConsumerWidget {
       ),
     };
 
+    // Live stage line under the orb. Wave 2.7.0: while connecting the
+    // engine stage (`stage_fa`, else `fallback_status_fa`) plus the
+    // ticking elapsed time is always visible; connected shows the
+    // fallback/protocol status when the engine reports one.
+    final stage = switch (state.connState) {
+      VpnConnectionState.connecting =>
+        'مرحله: ${state.connectStageFA ?? state.fallbackStatusFA ?? 'در حال جستجوی بهترین مسیر…'}'
+            ' • زمان سپری‌شده: ${formatConnectingElapsedFA(state.connectingSeconds)}',
+      VpnConnectionState.healing =>
+        'مرحله: ${state.connectStageFA ?? state.fallbackStatusFA ?? 'در حال ترمیم اتصال…'}',
+      VpnConnectionState.connected =>
+        state.fallbackStatusFA ??
+            state.protocolStatusFA ??
+            'مرحله: تونل فعال و پایدار',
+      VpnConnectionState.error => 'مرحله: اتصال برقرار نشد',
+      VpnConnectionState.disconnected => 'مرحله: آمادهٔ اتصال',
+    };
+
+    // Card 1: current server + real ping.
+    final serverValue = connected && state.activeNodeName.isNotEmpty
+        ? state.activeNodeName
+        : state.country.isAuto
+        ? 'انتخاب خودکار'
+        : '${state.country.flag} ${state.country.nameFA}';
+    final pingValue = connected && state.realDelayMs > 0
+        ? '${state.realDelayMs} ms'
+        : '—';
+
+    // Card 2: exit IP + real download rate from the snapshot.
+    final ipValue = state.lastIpTest?.publicIp ?? '—';
+    final speedValue = connected && state.downloadBps > 0
+        ? _formatDownload(state.downloadBps)
+        : '—';
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
+      padding: const EdgeInsets.fromLTRB(26, 10, 26, 22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 6),
+          const SizedBox(height: 14),
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 300),
             child: Column(
               key: ValueKey(headline),
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   headline,
-                  textAlign: TextAlign.center,
                   style: TextStyle(
                     color: c.textPrimary,
-                    fontSize: 25,
+                    fontSize: 29,
                     fontWeight: FontWeight.w900,
-                    height: 1.3,
+                    height: 1.35,
                   ),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 8),
                 Text(
                   subline,
-                  textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: c.textMuted,
-                    fontSize: 12.5,
-                    height: 1.6,
+                    fontSize: 13.5,
+                    height: 1.9,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 26),
           Center(
             child: GlowingConnectOrb(
               state: state.connState,
@@ -95,28 +134,19 @@ class HomeScreen extends ConsumerWidget {
               reducedMotion: state.liteMode,
             ),
           ),
-          // Wave 2.7.0: while connecting, always show live progress —
-          // the engine stage (`stage_fa`, else `fallback_status_fa`)
-          // plus ticking elapsed time — instead of a static
-          // «در حال اتصال». The fallback banner below then only
-          // covers the connected state, so nothing is duplicated.
-          if (state.connState == VpnConnectionState.connecting) ...[
-            const SizedBox(height: 14),
-            FallbackStatusBanner(
-              message:
-                  '${state.connectStageFA ?? state.fallbackStatusFA ?? 'در حال جستجوی بهترین مسیر…'}'
-                  ' • زمان سپری‌شده: ${formatConnectingElapsedFA(state.connectingSeconds)}',
+          const SizedBox(height: 14),
+          Text(
+            stage,
+            textAlign: TextAlign.center,
+            maxLines: 3,
+            style: TextStyle(
+              color: c.isDark ? const Color(0xFF8FD8CF) : c.brandPrimary,
+              fontSize: 13.5,
+              height: 1.7,
             ),
-          ] else if (state.fallbackStatusFA != null) ...[
-            const SizedBox(height: 14),
-            FallbackStatusBanner(message: state.fallbackStatusFA!),
-          ],
-          if (state.protocolStatusFA != null) ...[
-            const SizedBox(height: 14),
-            FallbackStatusBanner(message: state.protocolStatusFA!),
-          ],
+          ),
           if (state.errorMessageFA != null) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             ErrorBanner(
               message: state.errorMessageFA!,
               onDismiss: ctrl.clearError,
@@ -130,69 +160,123 @@ class HomeScreen extends ConsumerWidget {
               ),
             ),
           ],
-          if (state.shutdownPlanFA != null) ...[
-            const SizedBox(height: 14),
-            FallbackStatusBanner(
-              message: 'برنامهٔ قطعی جاری: ${state.shutdownPlanFA!}',
-            ),
-          ],
-          if (state.betterServer != null) ...[
-            const SizedBox(height: 14),
-            const BetterServerBanner(),
-          ],
           if (state.availableUpdate != null) ...[
-            const SizedBox(height: 14),
-            _UpdateAnnouncement(
+            const SizedBox(height: 16),
+            UpdateAnnouncementCard(
               info: state.availableUpdate!,
               downloading: state.updateDownloading,
               onInstall: ctrl.downloadAndInstallUpdate,
               onDismiss: ctrl.dismissUpdate,
             ),
           ],
-          const SizedBox(height: 18),
-          ClickableIpCard(
-            connState: state.connState,
-            isTesting: state.ipTesting,
-            lastResult: state.lastIpTest,
-            onTapTest: ctrl.testIpRectangle,
+          const SizedBox(height: 26),
+          _HomeInfoCard(
+            label: 'سرور',
+            value: serverValue,
+            metric: pingValue,
+            metricLabel: 'پینگ واقعی',
+            onTap: onOpenServers,
           ),
           const SizedBox(height: 12),
-          DualSelectorRow(
-            selectedCountry: state.country,
-            selectedMode: state.engineMode,
-            onCountryChanged: ctrl.selectCountry,
-            onModeChanged: ctrl.selectEngineMode,
-            onCountryPickerOpened: ctrl.refreshCountries,
+          _HomeInfoCard(
+            label: 'سرعت و آی‌پی خروجی',
+            value: ipValue,
+            valueIsLtr: state.lastIpTest != null,
+            metric: state.ipTesting ? '…' : speedValue,
+            metricLabel: state.ipTesting ? 'در حال تست آی‌پی' : 'دانلود واقعی',
+            // Tapping runs the real exit-IP test; the full result card
+            // (DNS/.ir/delay) lives on the Servers tab.
+            onTap: ctrl.testIpRectangle,
           ),
-          const SizedBox(height: 12),
-          // Wave 1.3.0 one-tap user profiles.
-          _UserProfileChips(state: state, ctrl: ctrl),
-          const SizedBox(height: 12),
-          TelemetryBar(
-            connState: state.connState,
-            realDelayMs: state.realDelayMs,
-            uploadBps: state.uploadBps,
-            downloadBps: state.downloadBps,
-          ),
-          // Announcements sit below the primary controls so the
-          // connect orb and selectors stay above the fold.
-          if (state.visibleAnnouncement != null) ...[
-            const SizedBox(height: 14),
-            const AnnouncementCard(compact: true),
-          ],
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.verified_user_outlined, size: 14, color: c.textMuted),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  'مسیریابی مستقیم سایت‌های ایرانی • فید سرور امضاشده',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: c.textMuted, fontSize: 11),
+        ],
+      ),
+    );
+  }
+
+  String _formatDownload(int bps) {
+    final mbps = bps * 8 / 1000000;
+    if (mbps >= 1) return '${mbps.toStringAsFixed(mbps >= 10 ? 0 : 1)} Mbps';
+    final kbps = bps / 1024;
+    return '${kbps.toStringAsFixed(0)} KB/s';
+  }
+}
+
+/// One of the two home cards of design 1: label + value on the start
+/// side, big real number + small caption on the end side.
+class _HomeInfoCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final bool valueIsLtr;
+  final String metric;
+  final String metricLabel;
+  final VoidCallback? onTap;
+
+  const _HomeInfoCard({
+    required this.label,
+    required this.value,
+    this.valueIsLtr = false,
+    required this.metric,
+    required this.metricLabel,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mlz;
+    return SpatialGlassCard(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 17),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(color: c.textMuted, fontSize: 12.5),
                 ),
+                const SizedBox(height: 4),
+                Directionality(
+                  textDirection: valueIsLtr
+                      ? TextDirection.ltr
+                      : TextDirection.rtl,
+                  child: Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  metric,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w900,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                metricLabel,
+                style: TextStyle(color: c.textMuted, fontSize: 11.5),
               ),
             ],
           ),
@@ -202,13 +286,14 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _UpdateAnnouncement extends StatelessWidget {
+class UpdateAnnouncementCard extends StatelessWidget {
   final AppUpdateInfo info;
   final bool downloading;
   final VoidCallback onInstall;
   final VoidCallback onDismiss;
 
-  const _UpdateAnnouncement({
+  const UpdateAnnouncementCard({
+    super.key,
     required this.info,
     required this.downloading,
     required this.onInstall,
@@ -282,12 +367,12 @@ class _UpdateAnnouncement extends StatelessWidget {
               FilledButton.icon(
                 onPressed: downloading ? null : onInstall,
                 icon: downloading
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 14,
                         height: 14,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Colors.white,
+                          color: c.onBrand,
                         ),
                       )
                     : const Icon(Icons.download_rounded, size: 17),
@@ -302,7 +387,8 @@ class _UpdateAnnouncement extends StatelessWidget {
 }
 
 /// Persian notice shown while an emergency fallback (WARP, Psiphon or Tor)
-/// is being tried or carries the connection.
+/// is being tried or carries the connection. Wave 2.9.0: shown on the
+/// Servers tab; the home stage line carries the same live text.
 class FallbackStatusBanner extends StatelessWidget {
   final String message;
   const FallbackStatusBanner({super.key, required this.message});
@@ -333,113 +419,6 @@ class FallbackStatusBanner extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// One-tap ready profiles (wave 1.3.0): gaming, streaming, banking and
-/// anti-filter, layered on the 1.2.0 protocol profiles.
-class _UserProfileChips extends StatelessWidget {
-  final MlzAppState state;
-  final VpnController ctrl;
-  const _UserProfileChips({required this.state, required this.ctrl});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.mlz;
-    final strings = state.strings;
-    final profiles = <(EngineModeOption, String, IconData)>[
-      (
-        EngineModeOption.profileGaming,
-        strings.profileGaming,
-        Icons.sports_esports_rounded,
-      ),
-      (
-        EngineModeOption.profileStreaming,
-        strings.profileStreaming,
-        Icons.play_circle_rounded,
-      ),
-      (
-        EngineModeOption.profileBanking,
-        strings.profileBanking,
-        Icons.account_balance_rounded,
-      ),
-      (
-        EngineModeOption.profileAntiFilter,
-        strings.profileAntiFilter,
-        Icons.shield_rounded,
-      ),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          strings.profiles,
-          style: TextStyle(
-            color: c.textMuted,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            for (final (mode, label, icon) in profiles) ...[
-              Expanded(child: _chip(c, mode, label, icon)),
-              if (mode != profiles.last.$1) const SizedBox(width: 8),
-            ],
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _chip(
-    MlzColors c,
-    EngineModeOption mode,
-    String label,
-    IconData icon,
-  ) {
-    final selected = state.engineMode == mode;
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(MlzRadii.chip),
-      child: InkWell(
-        key: ValueKey('user-profile-${mode.wireValue}'),
-        onTap: () => ctrl.selectUserProfile(mode),
-        borderRadius: BorderRadius.circular(MlzRadii.chip),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(MlzRadii.chip),
-            gradient: selected
-                ? LinearGradient(colors: [c.brandPrimary, c.brandSecondary])
-                : null,
-            color: selected ? null : c.elevatedSurface.withValues(alpha: 0.55),
-            border: Border.all(color: c.borderHairline),
-          ),
-          child: Column(
-            children: [
-              Icon(
-                icon,
-                size: 19,
-                color: selected ? Colors.white : c.textMuted,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: selected ? Colors.white : c.textMuted,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

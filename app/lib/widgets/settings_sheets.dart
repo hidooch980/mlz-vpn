@@ -280,8 +280,7 @@ void openChangelogSheet(
                                   margin: const EdgeInsets.only(top: 7),
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    gradient: LinearGradient(
-                                        colors: c.auroraGradient),
+                                    color: c.brandPrimary,
                                   ),
                                 ),
                                 const SizedBox(width: 9),
@@ -307,11 +306,11 @@ void openChangelogSheet(
                                   ? null
                                   : ctrl.downloadAndInstallUpdate,
                               icon: liveState.updateDownloading
-                                  ? const SizedBox(
+                                  ? SizedBox(
                                       width: 16,
                                       height: 16,
                                       child: CircularProgressIndicator(
-                                          strokeWidth: 2, color: Colors.white),
+                                          strokeWidth: 2, color: c.onBrand),
                                     )
                                   : const Icon(Icons.download_rounded,
                                       size: 18),

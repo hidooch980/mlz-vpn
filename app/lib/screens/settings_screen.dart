@@ -289,8 +289,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           // ── Wave 1.3.0 user features ────────────────────────────────
           const SplitTunnelCard(),
           const SizedBox(height: 12),
-          const PersonalServersCard(),
-          const SizedBox(height: 12),
           const UsageCard(),
           const SizedBox(height: 12),
           const AnnouncementCard(),
@@ -298,87 +296,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const InviteFriendCard(),
           const SizedBox(height: 12),
           const SettingsBackupCard(),
-          const SizedBox(height: 12),
-
-          // ── Server health (wave 1.1.0) ──────────────────────────────
-          SpatialGlassCard(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: SectionHeader(
-                        title: 'سلامت سرورها',
-                        subtitle: 'سرور سالم هر کشور و زمان آخرین تست',
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'تازه‌سازی',
-                      onPressed: ctrl.refreshCountries,
-                      icon: Icon(Icons.refresh_rounded, color: c.textMuted),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (state.countries.isEmpty)
-                  Text(
-                    'هنوز گزارشی از موتور دریافت نشده؛ یک بار وصل شوید یا تازه‌سازی کنید.',
-                    style: TextStyle(color: c.textMuted, fontSize: 12),
-                  )
-                else
-                  for (final row in ctrl.countryPickerRows.skip(1)) ...[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(row.flag, style: const TextStyle(fontSize: 18)),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  row.nameFA,
-                                  style: TextStyle(
-                                    color: c.textPrimary,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  row.healthDetailFA(),
-                                  style: TextStyle(
-                                    color: c.textMuted,
-                                    fontSize: 11.5,
-                                    height: 1.6,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          StatusPill(
-                            label: row.healthyCount > 0
-                                ? '${row.healthyCount} سالم'
-                                : 'تست‌نشده',
-                            color: row.healthyCount > 0
-                                ? c.connectedGlow
-                                : c.warning,
-                            icon: row.healthyCount > 0
-                                ? Icons.check_rounded
-                                : Icons.schedule_rounded,
-                          ),
-                        ],
-                      ),
-                    ),
-                    Divider(height: 1, color: c.borderHairline),
-                  ],
-              ],
-            ),
-          ),
           const SizedBox(height: 12),
 
           // ── Smart tools ─────────────────────────────────────────────
@@ -493,26 +410,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(MlzRadii.chip),
-                    gradient: selected
-                        ? LinearGradient(
-                            begin: Alignment.topRight,
-                            end: Alignment.bottomLeft,
-                            colors: [
-                              c.auroraTeal.withValues(alpha: 0.85),
-                              c.brandPrimary,
-                              c.brandSecondary,
-                            ],
-                          )
-                        : null,
-                    boxShadow: selected
-                        ? [
-                            BoxShadow(
-                              color: c.brandPrimary.withValues(alpha: 0.35),
-                              blurRadius: 14,
-                              offset: const Offset(0, 5),
-                            ),
-                          ]
-                        : null,
+                    color: selected ? c.brandPrimary : null,
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -520,7 +418,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       Icon(
                         item.$3,
                         size: 15,
-                        color: selected ? Colors.white : c.textMuted,
+                        color: selected ? c.onBrand : c.textMuted,
                       ),
                       const SizedBox(width: 6),
                       Flexible(
@@ -529,7 +427,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: selected ? Colors.white : c.textMuted,
+                            color: selected ? c.onBrand : c.textMuted,
                             fontSize: 12,
                             fontWeight: selected
                                 ? FontWeight.w900

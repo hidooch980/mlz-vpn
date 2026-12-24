@@ -6,11 +6,13 @@ import '../state/vpn_controller.dart';
 import '../theme/mlz_theme.dart';
 import '../widgets/biometric_lock_gate.dart';
 import 'home_screen.dart';
+import 'servers_screen.dart';
 import 'settings_screen.dart';
 
-/// Root shell with exactly two destinations — خانه and تنظیمات — over the
-/// living Aurora backdrop. Desktop gets a floating glass sidebar, mobile a
-/// floating pill bar; the halo colour follows the connection state.
+/// Wave 2.9.0 aurora-minimal shell with three destinations — خانه،
+/// سرورها، تنظیمات — over the radial navy canvas. Desktop gets a
+/// floating glass sidebar, mobile a pill bar with a solid teal active
+/// tab; the header is the MLZ VPN wordmark plus the status pill.
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key});
 
@@ -19,21 +21,19 @@ class MainShell extends ConsumerStatefulWidget {
 }
 
 class _MainShellState extends ConsumerState<MainShell> {
-  int _tabIndex = 0; // 0 = Home, 1 = Settings
+  int _tabIndex = 0; // 0 = Home, 1 = Servers, 2 = Settings
 
   Color _stateColor(MlzColors c, VpnConnectionState s) => switch (s) {
-        VpnConnectionState.connected => c.connectedGlow,
-        VpnConnectionState.connecting ||
-        VpnConnectionState.healing =>
-          c.warning,
-        VpnConnectionState.error => c.error,
-        VpnConnectionState.disconnected => c.brandPrimary,
-      };
+    VpnConnectionState.connected => c.connectedGlow,
+    VpnConnectionState.connecting || VpnConnectionState.healing => c.warning,
+    VpnConnectionState.error => c.error,
+    VpnConnectionState.disconnected => c.brandPrimary,
+  };
 
   String _stateLabel(VpnConnectionState s, MlzAppState state) {
     final strings = state.strings;
     return switch (s) {
-      VpnConnectionState.connected => strings.protectedLabel,
+      VpnConnectionState.connected => strings.connectedPill,
       VpnConnectionState.connecting => 'در حال جستجوی مسیر',
       VpnConnectionState.healing => 'در حال ترمیم اتصال',
       VpnConnectionState.error => 'اتصال ناموفق',
@@ -54,7 +54,8 @@ class _MainShellState extends ConsumerState<MainShell> {
     final ctrl = ref.read(vpnControllerProvider.notifier);
     final c = context.mlz;
     final accent = _stateColor(c, state.connState);
-    final busy = state.connState == VpnConnectionState.connecting ||
+    final busy =
+        state.connState == VpnConnectionState.connecting ||
         state.connState == VpnConnectionState.healing;
 
     if (state.appLockEnabled && !state.isUnlocked) {
@@ -64,7 +65,11 @@ class _MainShellState extends ConsumerState<MainShell> {
     final isDesktop = MediaQuery.of(context).size.width >= 760;
     final body = IndexedStack(
       index: _tabIndex,
-      children: const [HomeScreen(), SettingsScreen()],
+      children: [
+        HomeScreen(onOpenServers: () => setState(() => _tabIndex = 1)),
+        const ServersScreen(),
+        const SettingsScreen(),
+      ],
     );
 
     if (isDesktop) {
@@ -86,50 +91,44 @@ class _MainShellState extends ConsumerState<MainShell> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            children: [
-                              const BrandMark(size: 44),
-                              const SizedBox(width: 11),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'MLZ VPN',
-                                      style: TextStyle(
-                                        color: c.textPrimary,
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w900,
-                                        height: 1.2,
-                                      ),
-                                    ),
-                                    Text(
-                                      state.strings.secureAuto,
-                                      style: TextStyle(
-                                        color: c.textMuted,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+                          _Wordmark(c: c, fontSize: 22),
+                          const SizedBox(height: 4),
+                          Text(
+                            state.strings.secureAuto,
+                            style: TextStyle(color: c.textMuted, fontSize: 11),
                           ),
                           const SizedBox(height: 26),
                           _navItem(
-                              c, 0, Icons.shield_rounded, state.strings.home),
+                            c,
+                            0,
+                            Icons.shield_rounded,
+                            state.strings.home,
+                          ),
                           const SizedBox(height: 8),
                           _navItem(
-                              c, 1, Icons.tune_rounded, state.strings.settings),
+                            c,
+                            1,
+                            Icons.dns_rounded,
+                            state.strings.servers,
+                          ),
+                          const SizedBox(height: 8),
+                          _navItem(
+                            c,
+                            2,
+                            Icons.tune_rounded,
+                            state.strings.settings,
+                          ),
                           const Spacer(),
                           Container(
                             padding: const EdgeInsets.all(13),
                             decoration: BoxDecoration(
                               color: accent.withValues(alpha: 0.09),
-                              borderRadius:
-                                  BorderRadius.circular(MlzRadii.medium),
+                              borderRadius: BorderRadius.circular(
+                                MlzRadii.medium,
+                              ),
                               border: Border.all(
-                                  color: accent.withValues(alpha: 0.30)),
+                                color: accent.withValues(alpha: 0.30),
+                              ),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -157,7 +156,8 @@ class _MainShellState extends ConsumerState<MainShell> {
                               GlassIconButton(
                                 tooltip: 'تغییر تم',
                                 onPressed: () => _toggleTheme(context, ctrl),
-                                icon: Theme.of(context).brightness ==
+                                icon:
+                                    Theme.of(context).brightness ==
                                         Brightness.dark
                                     ? Icons.light_mode_rounded
                                     : Icons.dark_mode_rounded,
@@ -204,32 +204,10 @@ class _MainShellState extends ConsumerState<MainShell> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
+                padding: const EdgeInsets.fromLTRB(26, 16, 26, 4),
                 child: Row(
                   children: [
-                    const BrandMark(size: 40),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'MLZ VPN',
-                            style: TextStyle(
-                              color: c.textPrimary,
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.w900,
-                              height: 1.2,
-                            ),
-                          ),
-                          Text(
-                            state.strings.secureAuto,
-                            style:
-                                TextStyle(color: c.textMuted, fontSize: 10.5),
-                          ),
-                        ],
-                      ),
-                    ),
+                    Expanded(child: _Wordmark(c: c, fontSize: 22)),
                     StatusPill(
                       label: _stateLabel(state.connState, state),
                       color: accent,
@@ -263,12 +241,31 @@ class _MainShellState extends ConsumerState<MainShell> {
               child: Row(
                 children: [
                   Expanded(
-                      child: _navItem(
-                          c, 0, Icons.shield_rounded, state.strings.home)),
+                    child: _navItem(
+                      c,
+                      0,
+                      Icons.shield_rounded,
+                      state.strings.home,
+                    ),
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
-                      child: _navItem(
-                          c, 1, Icons.tune_rounded, state.strings.settings)),
+                    child: _navItem(
+                      c,
+                      1,
+                      Icons.dns_rounded,
+                      state.strings.servers,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _navItem(
+                      c,
+                      2,
+                      Icons.tune_rounded,
+                      state.strings.settings,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -293,35 +290,15 @@ class _MainShellState extends ConsumerState<MainShell> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 280),
             curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(MlzRadii.chip),
-              gradient: active
-                  ? LinearGradient(
-                      begin: Alignment.topRight,
-                      end: Alignment.bottomLeft,
-                      colors: [
-                        c.auroraTeal.withValues(alpha: 0.85),
-                        c.brandPrimary,
-                        c.brandSecondary,
-                      ],
-                    )
-                  : null,
-              boxShadow: active
-                  ? [
-                      BoxShadow(
-                        color: c.brandPrimary.withValues(alpha: 0.38),
-                        blurRadius: 18,
-                        offset: const Offset(0, 6),
-                      ),
-                    ]
-                  : null,
+              color: active ? c.brandPrimary : null,
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon,
-                    size: 19, color: active ? Colors.white : c.textMuted),
+                Icon(icon, size: 19, color: active ? c.onBrand : c.textMuted),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
@@ -329,7 +306,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: active ? Colors.white : c.textMuted,
+                      color: active ? c.onBrand : c.textMuted,
                       fontSize: 13.5,
                       fontWeight: active ? FontWeight.w900 : FontWeight.w700,
                     ),
@@ -337,6 +314,42 @@ class _MainShellState extends ConsumerState<MainShell> {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// MLZ VPN wordmark of design 1: plain text, VPN in brand teal.
+class _Wordmark extends StatelessWidget {
+  final MlzColors c;
+  final double fontSize;
+  const _Wordmark({required this.c, required this.fontSize});
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: RichText(
+          text: TextSpan(
+            style: TextStyle(
+              fontFamily: 'Vazirmatn',
+              color: c.textPrimary,
+              fontSize: fontSize,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1,
+              height: 1.2,
+            ),
+            children: [
+              const TextSpan(text: 'MLZ '),
+              TextSpan(
+                text: 'VPN',
+                style: TextStyle(color: c.brandPrimary),
+              ),
+            ],
           ),
         ),
       ),

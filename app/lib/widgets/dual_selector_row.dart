@@ -239,13 +239,7 @@ class DualSelectorRow extends StatelessWidget {
                   height: 16,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(MlzRadii.chip),
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: groupDisabled
-                          ? [c.textMuted, c.textMuted]
-                          : c.auroraGradient,
-                    ),
+                    color: groupDisabled ? c.textMuted : c.brandPrimary,
                   ),
                 ),
                 const SizedBox(width: 8),
