@@ -85,9 +85,64 @@ var DefaultSources = []Source{
 	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Italy.txt", "none", TierRaw},
 	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Spain.txt", "none", TierRaw},
 	// Au1rxx publishes hourly sing-box-tested nodes (research 2026-12-22).
-	{"Au1rxx/free-vpn-subscriptions", "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/by-country/v2ray-base64-TR.txt", "MIT", TierPrimary},
-	{"Au1rxx/free-vpn-subscriptions", "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/by-country/v2ray-base64-AE.txt", "MIT", TierPrimary},
+	// Its TR/AE by-country files disappeared (404, checked 2026-12-24) and
+	// were removed; TR/AE now come from the sources below.
 	{"Au1rxx/free-vpn-subscriptions", "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/v2ray-base64.txt", "MIT", TierPrimary},
+	// Per-country / per-protocol sources (2026-12-24, checked live that
+	// day; TR/AE first so the candidate cap keeps near-Iran servers).
+	// lagzian/SS-Collector (MIT) splits by country and protocol and
+	// claims 2-hourly testing: strict tier, still behind our filter+test.
+	{"lagzian/SS-Collector", "https://raw.githubusercontent.com/lagzian/SS-Collector/main/configs/tr/all.b64", "MIT", TierStrict},
+	{"lagzian/SS-Collector", "https://raw.githubusercontent.com/lagzian/SS-Collector/main/configs/ae/all.b64", "MIT", TierStrict},
+	{"lagzian/SS-Collector", "https://raw.githubusercontent.com/lagzian/SS-Collector/main/configs/de/all.b64", "MIT", TierStrict},
+	{"lagzian/SS-Collector", "https://raw.githubusercontent.com/lagzian/SS-Collector/main/configs/nl/all.b64", "MIT", TierStrict},
+	{"lagzian/SS-Collector", "https://raw.githubusercontent.com/lagzian/SS-Collector/main/configs/fi/all.b64", "MIT", TierStrict},
+	{"lagzian/SS-Collector", "https://raw.githubusercontent.com/lagzian/SS-Collector/main/configs/fr/all.b64", "MIT", TierStrict},
+	{"lagzian/SS-Collector", "https://raw.githubusercontent.com/lagzian/SS-Collector/main/configs/gb/all.b64", "MIT", TierStrict},
+	{"lagzian/SS-Collector", "https://raw.githubusercontent.com/lagzian/SS-Collector/main/configs/se/all.b64", "MIT", TierStrict},
+	{"lagzian/SS-Collector", "https://raw.githubusercontent.com/lagzian/SS-Collector/main/configs/sg/all.b64", "MIT", TierStrict},
+	{"lagzian/SS-Collector", "https://raw.githubusercontent.com/lagzian/SS-Collector/main/configs/jp/all.b64", "MIT", TierStrict},
+	// Dedicated TR/AE files found 2026-12-24 (raw tier: tiny, untested
+	// upstream, our filter drops e.g. .ir entry hosts).
+	{"rzashakeri/v2ray-configs", "https://raw.githubusercontent.com/rzashakeri/v2ray-configs/main/configs/countries/TR.txt", "none", TierRaw},
+	{"rzashakeri/v2ray-configs", "https://raw.githubusercontent.com/rzashakeri/v2ray-configs/main/configs/countries/AE.txt", "none", TierRaw},
+	{"AmirVoid12/Free-Configs", "https://raw.githubusercontent.com/AmirVoid12/Free-Configs/main/countries/IPv4/TR.txt", "MIT", TierRaw},
+	// miladtahanian splits by country, raw and untested upstream.
+	{"miladtahanian/V2RayScrapeByCountry", "https://raw.githubusercontent.com/miladtahanian/V2RayScrapeByCountry/main/Countries/Turkey.txt", "none", TierRaw},
+	{"miladtahanian/V2RayScrapeByCountry", "https://raw.githubusercontent.com/miladtahanian/V2RayScrapeByCountry/main/Countries/United_Arab_Emirates.txt", "none", TierRaw},
+	{"miladtahanian/V2RayScrapeByCountry", "https://raw.githubusercontent.com/miladtahanian/V2RayScrapeByCountry/main/Countries/Germany.txt", "none", TierRaw},
+	{"miladtahanian/V2RayScrapeByCountry", "https://raw.githubusercontent.com/miladtahanian/V2RayScrapeByCountry/main/Countries/Netherlands.txt", "none", TierRaw},
+	{"miladtahanian/V2RayScrapeByCountry", "https://raw.githubusercontent.com/miladtahanian/V2RayScrapeByCountry/main/Countries/Finland.txt", "none", TierRaw},
+	{"miladtahanian/V2RayScrapeByCountry", "https://raw.githubusercontent.com/miladtahanian/V2RayScrapeByCountry/main/Countries/France.txt", "none", TierRaw},
+	{"miladtahanian/V2RayScrapeByCountry", "https://raw.githubusercontent.com/miladtahanian/V2RayScrapeByCountry/main/Countries/United_Kingdom.txt", "none", TierRaw},
+	{"miladtahanian/V2RayScrapeByCountry", "https://raw.githubusercontent.com/miladtahanian/V2RayScrapeByCountry/main/Countries/Sweden.txt", "none", TierRaw},
+	{"miladtahanian/V2RayScrapeByCountry", "https://raw.githubusercontent.com/miladtahanian/V2RayScrapeByCountry/main/Countries/Singapore.txt", "none", TierRaw},
+	{"miladtahanian/V2RayScrapeByCountry", "https://raw.githubusercontent.com/miladtahanian/V2RayScrapeByCountry/main/Countries/Japan.txt", "none", TierRaw},
+	// Dedicated US/CA/GB files (2026-12-24, all checked live that day,
+	// every repo pushed the same day): GB was present but thin and
+	// US/CA had no dedicated country files at all. Same hard filter,
+	// our own end-to-end test and the 20% per-country share cap apply.
+	{"lagzian/SS-Collector", "https://raw.githubusercontent.com/lagzian/SS-Collector/main/configs/us/all.b64", "MIT", TierStrict},
+	{"lagzian/SS-Collector", "https://raw.githubusercontent.com/lagzian/SS-Collector/main/configs/ca/all.b64", "MIT", TierStrict},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/United_States.txt", "none", TierRaw},
+	{"SoliSpirit/v2ray-configs", "https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Canada.txt", "none", TierRaw},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/USA.txt", "none", TierRaw},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/Canada.txt", "none", TierRaw},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Country/UK.txt", "none", TierRaw},
+	{"miladtahanian/V2RayScrapeByCountry", "https://raw.githubusercontent.com/miladtahanian/V2RayScrapeByCountry/main/Countries/United_States.txt", "none", TierRaw},
+	{"miladtahanian/V2RayScrapeByCountry", "https://raw.githubusercontent.com/miladtahanian/V2RayScrapeByCountry/main/Countries/Canada.txt", "none", TierRaw},
+	{"rzashakeri/v2ray-configs", "https://raw.githubusercontent.com/rzashakeri/v2ray-configs/main/configs/countries/US.txt", "none", TierRaw},
+	{"rzashakeri/v2ray-configs", "https://raw.githubusercontent.com/rzashakeri/v2ray-configs/main/configs/countries/GB.txt", "none", TierRaw},
+	{"AmirVoid12/Free-Configs", "https://raw.githubusercontent.com/AmirVoid12/Free-Configs/main/countries/IPv4/US.txt", "MIT", TierRaw},
+	{"AmirVoid12/Free-Configs", "https://raw.githubusercontent.com/AmirVoid12/Free-Configs/main/countries/IPv4/CA.txt", "MIT", TierRaw},
+	{"AmirVoid12/Free-Configs", "https://raw.githubusercontent.com/AmirVoid12/Free-Configs/main/countries/IPv4/GB.txt", "MIT", TierRaw},
+	// Per-protocol bundles for diversity (UDP/Trojan were starved).
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Protocol/Hysteria2.txt", "none", TierRaw},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Protocol/Tuic.txt", "none", TierRaw},
+	{"Argh73/VpnConfigCollector", "https://raw.githubusercontent.com/Argh73/VpnConfigCollector/main/Splitted-By-Protocol/Trojan.txt", "none", TierRaw},
+	{"morpheusadam/v2ray-config", "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/verified-iran.txt", "MIT", TierStrict},
+	{"morpheusadam/v2ray-config", "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/tuic.txt", "MIT", TierStrict},
+	{"morpheusadam/v2ray-config", "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/hysteria2.txt", "MIT", TierStrict},
 	{"barry-far/V2ray-Config", "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub1.txt", "MIT", TierRaw},
 	{"barry-far/V2ray-Config", "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Sub2.txt", "MIT", TierRaw},
 	{"mahdibland/V2RayAggregator", "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt", "GPL-3.0", TierRaw},
