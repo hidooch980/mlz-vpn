@@ -521,6 +521,9 @@ class VpnController extends StateNotifier<MlzAppState> {
   static const Duration defaultConnectWatchdog = Duration(seconds: 200);
   final Duration _connectWatchdogDuration;
   bool _ipAutoTested = false;
+  Timer? _ipRefreshTimer;
+  static const Duration ipRefreshInterval = Duration(seconds: 5);
+  static const Duration ipRefreshIntervalLite = Duration(seconds: 15);
   bool _pollInFlight = false;
   int _pollFailures = 0;
 
@@ -1048,7 +1051,11 @@ class VpnController extends StateNotifier<MlzAppState> {
     final stats = (snap['stats'] as Map<String, dynamic>?) ?? const {};
     final lanRaw = snap['lan'] as Map<String, dynamic>?;
     final ipRaw = snap['last_ip_test'] as Map<String, dynamic>?;
-    final rawServerError = (snap['error_message_fa'] as String?)?.trim();
+    final rawServerError =
+        ((snap['error_message_fa'] as String?)?.trim().isNotEmpty == true
+                ? snap['error_message_fa'] as String?
+                : snap['last_attempt_fa'] as String?)
+            ?.trim();
     final serverError = (rawServerError == null || rawServerError.isEmpty)
         ? rawServerError
         : _cleanError(rawServerError);
@@ -1078,11 +1085,19 @@ class VpnController extends StateNotifier<MlzAppState> {
         (serverError == null || serverError.isEmpty) &&
         !silentAttemptEnd;
     // An error state must always carry a visible Persian reason.
+    final lastStage =
+        connectStageFromSnapshot(snap) ??
+        fallbackStatusFromSnapshot(snap) ??
+        state.connectStageFA ??
+        state.fallbackStatusFA;
     final effectiveError = silentAttemptEnd
-        ? 'تلاش اتصال بدون نتیجه پایان یافت؛ دوباره تلاش کنید یا عیب‌یابی را اجرا کنید.'
+        ? 'اتصال در مرحلهٔ «${lastStage ?? 'نامشخص'}» پایان یافت و هسته '
+              'دلیل دقیق‌تری نفرستاد؛ گزارش عیب‌یابی همین مرحله را ثبت '
+              'می‌کند. دوباره تلاش کنید.'
         : keepError
         ? (state.errorMessageFA ??
-              'اتصال برقرار نشد و هسته دلیل روشنی گزارش نکرد؛ دوباره تلاش کنید یا عیب‌یابی را اجرا کنید.')
+              'اتصال در مرحلهٔ «${lastStage ?? 'نامشخص'}» برقرار نشد و '
+                  'هسته دلیل دقیق‌تری نفرستاد؛ عیب‌یابی را اجرا کنید.')
         : (serverError == null || serverError.isEmpty ? null : serverError);
 
     final countries = CountryChoice.listFromStatus(snap['countries']);
@@ -1137,8 +1152,9 @@ class VpnController extends StateNotifier<MlzAppState> {
               st == VpnConnectionState.connecting
           ? fallbackStatusFromSnapshot(snap)
           : null,
-      connectStageFA: st == VpnConnectionState.connecting
-          ? connectStageFromSnapshot(snap)
+      connectStageFA:
+          st == VpnConnectionState.connecting || st == VpnConnectionState.error
+          ? (connectStageFromSnapshot(snap) ?? lastStage)
           : null,
       connectingSeconds: st == VpnConnectionState.connecting
           ? (previous == VpnConnectionState.connecting
@@ -1193,11 +1209,10 @@ class VpnController extends StateNotifier<MlzAppState> {
           ? activeNode
           : (st == VpnConnectionState.disconnected ? '' : null),
     );
-    if (st == VpnConnectionState.connected &&
-        !_ipAutoTested &&
-        !state.ipTesting) {
-      _ipAutoTested = true;
-      unawaited(testIpRectangle());
+    if (st == VpnConnectionState.connected) {
+      _startIpRefresh();
+    } else {
+      _stopIpRefresh();
     }
   }
 
@@ -1231,8 +1246,33 @@ class VpnController extends StateNotifier<MlzAppState> {
     } catch (_) {}
   }
 
+  /// Wave 3.0.1: exit IP on home refreshes every few seconds while
+  /// connected (15s in lite mode). Silent: a failed refresh keeps the
+  /// last real IP and never raises a banner or overlaps a running test.
+  void _startIpRefresh() {
+    if (_ipRefreshTimer?.isActive ?? false) return;
+    if (!_ipAutoTested && !state.ipTesting) {
+      _ipAutoTested = true;
+      unawaited(testIpRectangle(silent: true));
+    }
+    _ipRefreshTimer = Timer.periodic(
+      state.liteMode ? ipRefreshIntervalLite : ipRefreshInterval,
+      (_) {
+        if (state.connState == VpnConnectionState.connected &&
+            !state.ipTesting) {
+          unawaited(testIpRectangle(silent: true));
+        }
+      },
+    );
+  }
+
+  void _stopIpRefresh() {
+    _ipRefreshTimer?.cancel();
+    _ipRefreshTimer = null;
+  }
+
   /// Triggered when the user clicks on the IP display rectangle.
-  Future<void> testIpRectangle() async {
+  Future<void> testIpRectangle({bool silent = false}) async {
     if (state.ipTesting) return;
     state = state.copyWith(ipTesting: true);
     try {
@@ -1258,7 +1298,9 @@ class VpnController extends StateNotifier<MlzAppState> {
     } catch (e) {
       state = state.copyWith(
         ipTesting: false,
-        errorMessageFA: e is TimeoutException
+        errorMessageFA: silent
+            ? state.errorMessageFA
+            : e is TimeoutException
             ? 'تست آی‌پی بیش از حد طول کشید؛ دوباره تلاش کنید.'
             : 'تست آی‌پی ناموفق بود: ${_cleanError(e)}',
       );
@@ -2084,6 +2126,7 @@ class VpnController extends StateNotifier<MlzAppState> {
   void dispose() {
     _connectGeneration++;
     _pollTimer?.cancel();
+    _stopIpRefresh();
     _stopConnectingTimers();
     _bridge.dispose();
     super.dispose();

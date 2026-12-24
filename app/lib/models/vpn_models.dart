@@ -666,6 +666,7 @@ String buildShareableDiagnosticsReport({
   String? feedSource,
   String? errorFA,
   String? fallbackStatusFA,
+  String? stageFA,
   DiagnosticsReportModel? report,
 }) {
   final b = StringBuffer()
@@ -676,6 +677,9 @@ String buildShareableDiagnosticsReport({
         'فید سرورها: ${feedStale ? 'کهنه' : 'تازه'}، سن ${(feedAgeSeconds / 60).round()} دقیقه، منبع ${feedSource ?? 'نامشخص'}');
   if (errorFA != null && errorFA.isNotEmpty) {
     b.writeln('آخرین خطا: $errorFA');
+  }
+  if (stageFA != null && stageFA.isNotEmpty) {
+    b.writeln('مرحله پایانی تلاش: $stageFA');
   }
   if (fallbackStatusFA != null && fallbackStatusFA.isNotEmpty) {
     b.writeln('مسیر اضطراری: $fallbackStatusFA');

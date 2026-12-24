@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -69,7 +71,8 @@ class HomeScreen extends ConsumerWidget {
         state.fallbackStatusFA ??
             state.protocolStatusFA ??
             'مرحله: تونل فعال و پایدار',
-      VpnConnectionState.error => 'مرحله: اتصال برقرار نشد',
+      VpnConnectionState.error =>
+        'مرحله: ${state.connectStageFA ?? state.fallbackStatusFA ?? 'اتصال برقرار نشد'}',
       VpnConnectionState.disconnected => 'مرحله: آمادهٔ اتصال',
     };
 
@@ -85,9 +88,6 @@ class HomeScreen extends ConsumerWidget {
 
     // Card 2: exit IP + real download rate from the snapshot.
     final ipValue = state.lastIpTest?.publicIp ?? '—';
-    final speedValue = connected && state.downloadBps > 0
-        ? _formatDownload(state.downloadBps)
-        : '—';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(26, 10, 26, 22),
@@ -170,23 +170,54 @@ class HomeScreen extends ConsumerWidget {
             ),
           ],
           const SizedBox(height: 26),
+          // Wave 3.0.1 (owner reference): live download / upload /
+          // speed row. Real tunnel counters only; «—» without data.
+          Row(
+            children: [
+              Expanded(
+                child: _StatCard(
+                  label: 'دانلود',
+                  value: connected ? _formatDownload(state.downloadBps) : '—',
+                  icon: Icons.arrow_downward_rounded,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _StatCard(
+                  label: 'آپلود',
+                  value: connected ? _formatDownload(state.uploadBps) : '—',
+                  icon: Icons.arrow_upward_rounded,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _StatCard(
+                  label: 'سرعت',
+                  value: connected && state.realDelayMs > 0
+                      ? '${state.realDelayMs} ms'
+                      : '—',
+                  icon: Icons.speed_rounded,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _IpCard(
+            ip: ipValue,
+            flag: _flagFor(state.lastIpTest?.countryCode),
+            country: state.lastIpTest == null
+                ? 'در انتظار اتصال'
+                : '${state.lastIpTest!.countryNameFA} • ${state.lastIpTest!.countryCode}',
+            checking: state.ipTesting,
+            onTap: ctrl.testIpRectangle,
+          ),
+          const SizedBox(height: 12),
           _HomeInfoCard(
             label: 'سرور',
             value: serverValue,
             metric: pingValue,
             metricLabel: 'پینگ واقعی',
             onTap: onOpenServers,
-          ),
-          const SizedBox(height: 12),
-          _HomeInfoCard(
-            label: 'سرعت و آی‌پی خروجی',
-            value: ipValue,
-            valueIsLtr: state.lastIpTest != null,
-            metric: state.ipTesting ? '…' : speedValue,
-            metricLabel: state.ipTesting ? 'در حال تست آی‌پی' : 'دانلود واقعی',
-            // Tapping runs the real exit-IP test; the full result card
-            // (DNS/.ir/delay) lives on the Servers tab.
-            onTap: ctrl.testIpRectangle,
           ),
         ],
       ),
@@ -201,12 +232,154 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
+String _flagFor(String? code) {
+  if (code == null || code.length != 2) return '🌐';
+  final up = code.toUpperCase();
+  return String.fromCharCodes(up.codeUnits.map((u) => 0x1F1E6 + u - 65));
+}
+
+class _StatCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  const _StatCard({
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mlz;
+    return SpatialGlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+      child: Column(
+        children: [
+          Icon(icon, color: c.brandPrimary, size: 19),
+          const SizedBox(height: 6),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: TextStyle(
+                color: c.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(label, style: TextStyle(color: c.textMuted, fontSize: 11.5)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Wide YOUR-IP card: flag, big real exit IP, country, small wave.
+class _IpCard extends StatelessWidget {
+  final String ip;
+  final String flag;
+  final String country;
+  final bool checking;
+  final VoidCallback onTap;
+  const _IpCard({
+    required this.ip,
+    required this.flag,
+    required this.country,
+    required this.checking,
+    required this.onTap,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mlz;
+    return SpatialGlassCard(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(flag, style: const TextStyle(fontSize: 30)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'YOUR IP',
+                      style: TextStyle(
+                        color: c.textMuted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        ip,
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    Text(
+                      checking ? 'در حال چک آی‌پی…' : country,
+                      style: TextStyle(color: c.textMuted, fontSize: 12.5),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.refresh_rounded, color: c.brandPrimary, size: 20),
+            ],
+          ),
+          const SizedBox(height: 10),
+          CustomPaint(
+            size: const Size(double.infinity, 14),
+            painter: _WavePainter(color: c.brandPrimary),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WavePainter extends CustomPainter {
+  final Color color;
+  const _WavePainter({required this.color});
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path();
+    for (var x = 0.0; x <= size.width; x += 4) {
+      final y = size.height / 2 + 5 * math.sin(x / 14);
+      x == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = color.withValues(alpha: 0.55),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_WavePainter old) => old.color != color;
+}
+
 /// One of the two home cards of design 1: label + value on the start
 /// side, big real number + small caption on the end side.
 class _HomeInfoCard extends StatelessWidget {
   final String label;
   final String value;
-  final bool valueIsLtr;
   final String metric;
   final String metricLabel;
   final VoidCallback? onTap;
@@ -214,7 +387,6 @@ class _HomeInfoCard extends StatelessWidget {
   const _HomeInfoCard({
     required this.label,
     required this.value,
-    this.valueIsLtr = false,
     required this.metric,
     required this.metricLabel,
     this.onTap,
@@ -238,9 +410,7 @@ class _HomeInfoCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Directionality(
-                  textDirection: valueIsLtr
-                      ? TextDirection.ltr
-                      : TextDirection.rtl,
+                  textDirection: TextDirection.rtl,
                   child: Text(
                     value,
                     maxLines: 1,

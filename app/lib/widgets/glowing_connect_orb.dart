@@ -167,6 +167,15 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
                   ),
                 ),
               ),
+              // Wave 3.0.1: tick ring around the dark orb (owner
+              // reference), lit ticks follow state colour.
+              CustomPaint(
+                size: const Size.square(232),
+                painter: _TickRingPainter(
+                  color: accent,
+                  active: _connected || _busy,
+                ),
+              ),
               // Thin progress arc while searching / healing.
               if (_busy)
                 Transform.rotate(
@@ -309,4 +318,38 @@ class _ArcPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ArcPainter old) => old.color != color;
+}
+
+/// Tick ring: 60 short ticks around the orb; every fifth is longer.
+class _TickRingPainter extends CustomPainter {
+  final Color color;
+  final bool active;
+  const _TickRingPainter({required this.color, required this.active});
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width / 2 - 6;
+    for (var i = 0; i < 60; i++) {
+      final angle = i / 60 * math.pi * 2;
+      final len = i % 5 == 0 ? 11.0 : 6.0;
+      final lit = active && i % 5 == 0;
+      final paint = Paint()
+        ..strokeWidth = lit ? 2.4 : 1.6
+        ..strokeCap = StrokeCap.round
+        ..color = color.withValues(alpha: lit ? 0.95 : 0.35);
+      canvas.drawLine(
+        center +
+            Offset(
+              math.cos(angle) * (radius - len),
+              math.sin(angle) * (radius - len),
+            ),
+        center + Offset(math.cos(angle) * radius, math.sin(angle) * radius),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TickRingPainter old) =>
+      old.color != color || old.active != active;
 }

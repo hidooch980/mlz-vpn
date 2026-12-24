@@ -109,6 +109,7 @@ func (o *Orchestrator) abortConnect(parent context.Context, seq uint64, cause er
 		if timedOut {
 			o.state = model.StateError
 			o.errorMsgFA = "زمان اتصال به پایان رسید؛ سرور سالمی در مهلت مقرر پیدا نشد. دوباره تلاش کنید."
+			o.lastAttemptFA = o.errorMsgFA
 		} else {
 			o.state = model.StateDisconnected
 			o.errorMsgFA = ""

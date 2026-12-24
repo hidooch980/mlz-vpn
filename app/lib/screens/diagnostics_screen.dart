@@ -164,6 +164,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                           feedSource: state.feedSource,
                           errorFA: state.errorMessageFA,
                           fallbackStatusFA: state.fallbackStatusFA,
+                          stageFA: state.connectStageFA,
                           report: report,
                         );
                         await Clipboard.setData(ClipboardData(text: text));
