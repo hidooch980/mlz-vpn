@@ -100,7 +100,7 @@ func TestMASQUEConfigAndFailClosed(t *testing.T) {
 	}
 	node.Params["config_path"] = "/tmp/masque.json"
 	args, err := BuildSidecarCommand(model.CoreMASQUE, "127.0.0.1:20801", "u", "p", node)
-	if err != nil || len(args) == 0 || args[0] != "socks" {
+	if err != nil || len(args) != 7 || args[0] != "-c" || args[2] != "socks" {
 		t.Fatalf("masque args: %v %v", args, err)
 	}
 }

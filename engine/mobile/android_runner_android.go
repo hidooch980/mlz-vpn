@@ -5,8 +5,10 @@ package mobile
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"syscall"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/sagernet/sing-box/experimental/libbox"
 
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/cores"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/orchestrator"
 )
 
@@ -26,18 +29,21 @@ var (
 )
 
 type androidRunner struct {
-	cacheDir    string
-	tunFD       int32
-	protector   SocketProtector
-	networkJSON string
+	cacheDir     string
+	nativeLibDir string
+	tunFD        int32
+	protector    SocketProtector
+	networkJSON  string
 
-	mu     sync.Mutex
-	server *libbox.CommandServer
-	plat   *androidPlatform
+	mu       sync.Mutex
+	server   *libbox.CommandServer
+	plat     *androidPlatform
+	xray     *exec.Cmd
+	xrayDone chan error
 }
 
-func newAndroidRunner(cacheDir string, tunFD int32, protector SocketProtector, networkJSON string) orchestrator.CoreRunner {
-	return &androidRunner{cacheDir: cacheDir, tunFD: tunFD, protector: protector, networkJSON: networkJSON}
+func newAndroidRunner(cacheDir, nativeLibDir string, tunFD int32, protector SocketProtector, networkJSON string) orchestrator.CoreRunner {
+	return &androidRunner{cacheDir: cacheDir, nativeLibDir: nativeLibDir, tunFD: tunFD, protector: protector, networkJSON: networkJSON}
 }
 
 func (a *androidRunner) ensureServer() error {
@@ -62,7 +68,7 @@ func (a *androidRunner) ensureServer() error {
 			WorkingPath:     cache,
 			TempPath:        cache,
 			FixAndroidStack: true,
-			AppVersion:      "2.9.0",
+			AppVersion:      "3.0.0",
 		}); err != nil {
 			androidSetupMu.Unlock()
 			return err
@@ -157,13 +163,67 @@ func (a *androidRunner) StopSingBox() error {
 	return nil
 }
 
-// StartXray is intentionally unsupported: Android ships only the sing-box
-// libbox runtime. The orchestrator falls back to sing-box or reports the error.
-func (a *androidRunner) StartXray(_ context.Context, _ []byte) error {
-	return errors.New("xray dataplane is not bundled on Android; use sing-box")
+// StartXray runs the bundled, hash-pinned Xray-core binary
+// (libmlz_xray.so in nativeLibraryDir, wave 3.0.0) so XHTTP/fragment
+// nodes work on Android exactly like desktop: Xray exposes a loopback
+// SOCKS inbound and sing-box chains into it. Upstream publishes android
+// arm64/amd64 builds only; on armeabi-v7a Resolve fails closed and the
+// orchestrator moves to the next candidate instead of faking Xray.
+func (a *androidRunner) StartXray(_ context.Context, xrayJSON []byte) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.stopXrayLocked()
+	bins := cores.AndroidFallbackBinaries(a.nativeLibDir)
+	bin, err := bins.Resolve(bins.Xray)
+	if err != nil {
+		return fmt.Errorf("xray اندروید در این بسته نیست: %w", err)
+	}
+	if err := os.MkdirAll(a.cacheDir, 0o700); err != nil {
+		return err
+	}
+	cfgPath := filepath.Join(a.cacheDir, "xray.json")
+	if err := os.WriteFile(cfgPath, xrayJSON, 0o600); err != nil {
+		return err
+	}
+	cmd := exec.Command(bin, "run", "-c", cfgPath)
+	cmd.Dir = a.cacheDir
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start xray: %w", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	// A config Xray rejects exits immediately; surface that now instead
+	// of letting sing-box chain into a dead SOCKS port.
+	select {
+	case err := <-done:
+		return fmt.Errorf("xray exited immediately: %v", err)
+	case <-time.After(400 * time.Millisecond):
+	}
+	a.xray = cmd
+	a.xrayDone = done
+	return nil
 }
 
-func (a *androidRunner) StopXray() error { return nil }
+func (a *androidRunner) stopXrayLocked() {
+	if a.xray != nil && a.xray.Process != nil {
+		_ = a.xray.Process.Kill()
+		if a.xrayDone != nil {
+			select {
+			case <-a.xrayDone:
+			case <-time.After(3 * time.Second):
+			}
+		}
+	}
+	a.xray = nil
+	a.xrayDone = nil
+}
+
+func (a *androidRunner) StopXray() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.stopXrayLocked()
+	return nil
+}
 
 type androidPlatform struct {
 	tunFD     int32

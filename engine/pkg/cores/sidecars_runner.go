@@ -103,11 +103,14 @@ func BuildSidecarCommand(kind model.CoreKind, listenAddr, user, pass string, tar
 		}
 		return nil, adapterReadyErr("AmneziaWG نیازمند باینری amneziawg-go و آداپتر TUN است؛ مبهم‌سازی هندشیک بدون آن اجرا نمی‌شود")
 	case model.CoreUsque, model.CoreMASQUE:
+		// Real usque CLI (v5.0.0): usque -c <config> socks -b <ip> -p <port>.
+		// usque speaks only Cloudflare WARP MASQUE; a generic MASQUE node
+		// without a usque config is honestly adapter-ready.
 		cfgPath := strings.TrimSpace(target.Params["config_path"])
 		if cfgPath == "" {
-			return nil, adapterReadyErr("MASQUE نیازمند باینری usque و سرور MASQUE است")
+			return nil, adapterReadyErr("MASQUE فقط با کانفیگ ثبت‌شدهٔ usque (WARP) اجرا می‌شود")
 		}
-		return []string{"socks", "--config", cfgPath, "--bind", host, "--port", port}, nil
+		return []string{"-c", cfgPath, "socks", "-b", host, "-p", port}, nil
 	case model.CoreSlipstream:
 		return slipstreamArgs(host, port, target)
 	case model.CoreConjure:
@@ -130,20 +133,14 @@ func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, 
 	}
 
 	if (kind == model.CoreMASQUE || kind == model.CoreUsque) && target.Params["config_path"] == "" {
-		cfg, err := BuildMASQUEConfig(target)
-		if err != nil {
-			return nil, err
-		}
+		// Wave 3.0.0: usque registers its own free WARP MASQUE device
+		// once into the private cache; no invented MASQUE config.
 		dir := m.cacheDir
 		if dir == "" {
 			dir = os.TempDir()
 		}
-		cfgDir := filepath.Join(dir, "sidecar-config")
-		if err := os.MkdirAll(cfgDir, 0o700); err != nil {
-			return nil, err
-		}
-		cfgPath := filepath.Join(cfgDir, "masque.json")
-		if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
+		cfgPath := filepath.Join(dir, "usque", "config.json")
+		if err := EnsureUsqueConfig(ctx, binPath, cfgPath); err != nil {
 			return nil, err
 		}
 		params := make(map[string]string, len(target.Params)+1)

@@ -44,6 +44,25 @@ var (
 	pinnedLyrebirdSHA256Arm64 string
 	pinnedLyrebirdSHA256Arm   string
 	pinnedLyrebirdSHA256Amd64 string
+	// Wave 3.0.0: usque (WARP MASQUE) and ByeDPI (ciadpi) join the
+	// bundled, hash-pinned sidecars on Windows/Android (and Linux).
+	pinnedUsqueSHA256       string
+	pinnedByeDPISHA256      string
+	pinnedUsqueSHA256Arm64  string
+	pinnedUsqueSHA256Arm    string
+	pinnedUsqueSHA256Amd64  string
+	pinnedByeDPISHA256Arm64 string
+	pinnedByeDPISHA256Arm   string
+	pinnedByeDPISHA256Amd64 string
+	// Wave 3.0.0: Xray-core and dnstt-client on Android (libmlz_*.so).
+	// Xray upstream publishes android arm64/amd64 only; arm (armeabi-v7a)
+	// has no official binary and stays honestly unavailable there.
+	pinnedXraySHA256Arm64  string
+	pinnedXraySHA256Arm    string
+	pinnedXraySHA256Amd64  string
+	pinnedDNSTTSHA256Arm64 string
+	pinnedDNSTTSHA256Arm   string
+	pinnedDNSTTSHA256Amd64 string
 )
 
 func androidPin(arch, arm64, arm, amd64 string) string {
@@ -75,6 +94,10 @@ type FallbackBinaries struct {
 	Psiphon  PinnedBinary
 	Tor      PinnedBinary
 	Lyrebird PinnedBinary
+	Usque    PinnedBinary
+	ByeDPI   PinnedBinary
+	Xray     PinnedBinary
+	DNSTT    PinnedBinary
 }
 
 // DefaultFallbackBinaries returns the release layout: <exe dir>/cores with
@@ -96,6 +119,8 @@ func DefaultFallbackBinaries() FallbackBinaries {
 		Psiphon:  PinnedBinary{File: "psiphon-tunnel-core" + ext, SHA256: pinnedPsiphonSHA256},
 		Tor:      PinnedBinary{File: "tor" + ext, SHA256: pinnedTorSHA256},
 		Lyrebird: PinnedBinary{File: "lyrebird" + ext, SHA256: pinnedLyrebirdSHA256},
+		Usque:    PinnedBinary{File: "usque" + ext, SHA256: pinnedUsqueSHA256},
+		ByeDPI:   PinnedBinary{File: "ciadpi" + ext, SHA256: pinnedByeDPISHA256},
 	}
 }
 
@@ -109,6 +134,10 @@ func AndroidFallbackBinaries(nativeLibDir string) FallbackBinaries {
 		Psiphon:  PinnedBinary{File: "libmlz_psiphon.so", SHA256: androidPin(runtime.GOARCH, pinnedPsiphonSHA256Arm64, pinnedPsiphonSHA256Arm, pinnedPsiphonSHA256Amd64)},
 		Tor:      PinnedBinary{File: "libmlz_tor.so", SHA256: androidPin(runtime.GOARCH, pinnedTorSHA256Arm64, pinnedTorSHA256Arm, pinnedTorSHA256Amd64)},
 		Lyrebird: PinnedBinary{File: "libmlz_lyrebird.so", SHA256: androidPin(runtime.GOARCH, pinnedLyrebirdSHA256Arm64, pinnedLyrebirdSHA256Arm, pinnedLyrebirdSHA256Amd64)},
+		Usque:    PinnedBinary{File: "libmlz_usque.so", SHA256: androidPin(runtime.GOARCH, pinnedUsqueSHA256Arm64, pinnedUsqueSHA256Arm, pinnedUsqueSHA256Amd64)},
+		ByeDPI:   PinnedBinary{File: "libmlz_byedpi.so", SHA256: androidPin(runtime.GOARCH, pinnedByeDPISHA256Arm64, pinnedByeDPISHA256Arm, pinnedByeDPISHA256Amd64)},
+		Xray:     PinnedBinary{File: "libmlz_xray.so", SHA256: androidPin(runtime.GOARCH, pinnedXraySHA256Arm64, pinnedXraySHA256Arm, pinnedXraySHA256Amd64)},
+		DNSTT:    PinnedBinary{File: "libmlz_dnstt.so", SHA256: androidPin(runtime.GOARCH, pinnedDNSTTSHA256Arm64, pinnedDNSTTSHA256Arm, pinnedDNSTTSHA256Amd64)},
 	}
 }
 
@@ -400,4 +429,135 @@ func StartTorWithBridges(ctx context.Context, bins FallbackBinaries, dataDir str
 		return nil, err
 	}
 	return proc, nil
+}
+
+// waitListening polls the loopback SOCKS listener until it accepts or the
+// process exits. Used by sidecars whose log has no reliable ready line
+// (usque, ciadpi); the orchestrator still verifies the tunnel end-to-end
+// before calling the connection established.
+func waitListening(ctx context.Context, proc *SidecarProcess, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		select {
+		case <-proc.done:
+			proc.mu.Lock()
+			err := proc.waitEr
+			proc.mu.Unlock()
+			return fmt.Errorf("%s exited before listening: %v: %s", proc.name, err, lastLine(proc.Tail()))
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		conn, err := net.DialTimeout("tcp", proc.socks, 200*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			return nil
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return fmt.Errorf("%s did not open %s within %s: %s", proc.name, proc.socks, timeout, lastLine(proc.Tail()))
+}
+
+func neverReady(string) bool { return false }
+
+// EnsureUsqueConfig makes sure a WARP MASQUE device config exists at
+// cfgPath, registering a fresh free device with the pinned usque binary
+// when it does not. The config (with its device key) stays in the app's
+// private data dir; it is never logged or sent anywhere except to
+// Cloudflare's registration API by usque itself.
+func EnsureUsqueConfig(ctx context.Context, bin, cfgPath string) error {
+	if info, err := os.Stat(cfgPath); err == nil && info.Size() > 0 {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		return err
+	}
+	regCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(regCtx, bin, "-c", cfgPath, "register", "-a", "-n", "mlz-vpn")
+	cmd.Env = sidecarEnv()
+	hideWindow(cmd)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("usque register failed: %v: %s", err, lastLine(string(out)))
+	}
+	if info, err := os.Stat(cfgPath); err != nil || info.Size() == 0 {
+		return fmt.Errorf("usque register produced no config")
+	}
+	_ = os.Chmod(cfgPath, 0o600)
+	return nil
+}
+
+// StartUsque launches the bundled, hash-verified usque (Cloudflare WARP
+// over MASQUE/HTTP-3) as a loopback SOCKS5 proxy. It is the second
+// emergency transport, right after WARP WireGuard: same free WARP
+// network, but over QUIC/443 instead of WireGuard UDP, which survives
+// networks that block or throttle WireGuard. Registration happens once,
+// on first use, into dataDir.
+func StartUsque(ctx context.Context, bins FallbackBinaries, dataDir string, timeout time.Duration) (*SidecarProcess, error) {
+	bin, err := bins.Resolve(bins.Usque)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
+	}
+	cfgPath := filepath.Join(dataDir, "config.json")
+	if err := EnsureUsqueConfig(ctx, bin, cfgPath); err != nil {
+		return nil, err
+	}
+	port, err := AllocateLoopbackPortInt()
+	if err != nil {
+		return nil, err
+	}
+	socks := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	proc, err := startSidecarProcess("usque", bin,
+		[]string{"-c", cfgPath, "socks", "-b", "127.0.0.1", "-p", strconv.Itoa(port)},
+		dataDir, nil, nil, socks, neverReady)
+	if err != nil {
+		return nil, err
+	}
+	if err := waitListening(ctx, proc, timeout); err != nil {
+		proc.Stop()
+		return nil, err
+	}
+	return proc, nil
+}
+
+// StartByeDPI launches the bundled, hash-verified ciadpi as a loopback
+// SOCKS5 desync proxy with the given strategy params (byedpi_* keys or a
+// byedpi:// node). sing-box chains its outbound through it so the TLS
+// ClientHello is fragmented/disordered before it reaches the DPI.
+func StartByeDPI(ctx context.Context, bins FallbackBinaries, params map[string]string, timeout time.Duration) (*SidecarProcess, error) {
+	bin, err := bins.Resolve(bins.ByeDPI)
+	if err != nil {
+		return nil, err
+	}
+	port, err := AllocateLoopbackPortInt()
+	if err != nil {
+		return nil, err
+	}
+	socks := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	proc, err := startSidecarProcess("byedpi", bin,
+		byeDPIArgs("127.0.0.1", strconv.Itoa(port), params),
+		"", nil, nil, socks, neverReady)
+	if err != nil {
+		return nil, err
+	}
+	if err := waitListening(ctx, proc, timeout); err != nil {
+		proc.Stop()
+		return nil, err
+	}
+	return proc, nil
+}
+
+// AndroidXrayAvailable reports whether this build bundles a hash-pinned
+// Xray binary for the current ABI (arm64/amd64; upstream publishes no
+// android arm32 build, so armeabi-v7a honestly reports false).
+func AndroidXrayAvailable(nativeLibDir string) bool {
+	if nativeLibDir == "" {
+		return false
+	}
+	_, err := AndroidFallbackBinaries(nativeLibDir).Resolve(AndroidFallbackBinaries(nativeLibDir).Xray)
+	return err == nil
 }
