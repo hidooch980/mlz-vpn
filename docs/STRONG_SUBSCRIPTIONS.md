@@ -20,7 +20,11 @@ of the best few servers in that country.
    FI, FR, GB, SE, SG, JP) behind the full filter; raw reserves include
    miladtahanian/V2RayScrapeByCountry per-country files, Argh73
    per-protocol files (Hysteria2/TUIC/Trojan) and dedicated TR/AE files
-   (rzashakeri/v2ray-configs, AmirVoid12/Free-Configs), plus
+   (rzashakeri/v2ray-configs, AmirVoid12/Free-Configs); dedicated
+   US/CA/GB country files were added 2026-12-24 (lagzian us/ca,
+   SoliSpirit and miladtahanian United_States/Canada, Argh73
+   USA/Canada/UK, rzashakeri US/GB, AmirVoid12 US/CA/GB — all live
+   and pushed that day), plus
    (Alirewa, MatinGhanbari, barry-far, and the older collectors) feed this
    test pipeline only. Nothing from any tier is published untested, and
    `feedgen -sources` without `-test` now refuses to sign.

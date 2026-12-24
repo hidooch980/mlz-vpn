@@ -19,7 +19,7 @@ func TestFeedCountriesSources(t *testing.T) {
 		"AmirVoid12/Free-Configs":            TierRaw,
 	}
 	found := map[string]bool{}
-	tr, ae := 0, 0
+	tr, ae, us, ca, gb := 0, 0, 0, 0, 0
 	for _, src := range DefaultSources {
 		if tier, ok := want[src.Repo]; ok {
 			if src.Tier != tier {
@@ -40,6 +40,18 @@ func TestFeedCountriesSources(t *testing.T) {
 			strings.Contains(u, "/uae") || strings.Contains(u, "/ae.txt") {
 			ae++
 		}
+		if strings.Contains(u, "/us/") || strings.Contains(u, "united_states") ||
+			strings.Contains(u, "/usa") || strings.Contains(u, "/us.txt") {
+			us++
+		}
+		if strings.Contains(u, "/ca/") || strings.Contains(u, "canada") ||
+			strings.Contains(u, "/ca.txt") {
+			ca++
+		}
+		if strings.Contains(u, "/gb/") || strings.Contains(u, "united_kingdom") ||
+			strings.Contains(u, "/uk.txt") || strings.Contains(u, "/gb.txt") {
+			gb++
+		}
 	}
 	for repo := range want {
 		if !found[repo] {
@@ -48,6 +60,9 @@ func TestFeedCountriesSources(t *testing.T) {
 	}
 	if tr < 4 || ae < 4 {
 		t.Errorf("dedicated TR/AE sources: TR=%d AE=%d, want >=4 each", tr, ae)
+	}
+	if us < 5 || ca < 5 || gb < 5 {
+		t.Errorf("dedicated US/CA/GB sources: US=%d CA=%d GB=%d, want >=5 each", us, ca, gb)
 	}
 	// Per-protocol diversity bundles.
 	for _, frag := range []string{"Splitted-By-Protocol/Hysteria2", "Splitted-By-Protocol/Tuic",
