@@ -13,6 +13,7 @@ class FakeBridge implements EngineBridge {
   int disconnectCalls = 0;
   final List<Object> statusQueue = [];
   int statusCalls = 0;
+  int ipCalls = 0;
 
   @override
   Future<Map<String, dynamic>> connect({
@@ -44,14 +45,17 @@ class FakeBridge implements EngineBridge {
   }
 
   @override
-  Future<IpTestResultModel> testIpHealth() async => const IpTestResultModel(
-    publicIp: '203.0.113.5',
-    countryCode: 'DE',
-    countryNameFA: 'آلمان',
-    realDelayMs: 90,
-    dnsProtected: true,
-    iranDirectOk: true,
-  );
+  Future<IpTestResultModel> testIpHealth() async {
+    ipCalls++;
+    return const IpTestResultModel(
+      publicIp: '203.0.113.5',
+      countryCode: 'DE',
+      countryNameFA: 'آلمان',
+      realDelayMs: 90,
+      dnsProtected: true,
+      iranDirectOk: true,
+    );
+  }
 
   @override
   Future<DiagnosticsReportModel> runDiagnostics() async =>
@@ -122,7 +126,8 @@ void main() {
     bridge.statusQueue.add({'state': 'disconnected'});
     await ctrl.pollOnce();
     expect(ctrl.current.connState, VpnConnectionState.error);
-    expect(ctrl.current.errorMessageFA, contains('بدون نتیجه'));
+    expect(ctrl.current.errorMessageFA, contains('مرحله'));
+    expect(ctrl.current.errorMessageFA, isNot(contains('بدون نتیجه')));
     expect(ctrl.current.errorMessageFA, contains('عیب‌یابی'));
   });
 
@@ -304,5 +309,16 @@ void main() {
     final b = ctrl.pollOnce();
     await Future.wait([a, b]);
     expect(bridge.statusCalls, 1);
+  });
+
+  // Wave 3.0.1: exit IP refreshes every few seconds while connected.
+  test('exit IP auto-refreshes while connected', () async {
+    final (ctrl, bridge) = await make();
+    bridge.statusQueue.add({'state': 'connected'});
+    await ctrl.syncStatusFromEngine();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(bridge.ipCalls, 1);
+    expect(ctrl.current.lastIpTest?.publicIp, '203.0.113.5');
+    expect(VpnController.ipRefreshInterval, const Duration(seconds: 5));
   });
 }

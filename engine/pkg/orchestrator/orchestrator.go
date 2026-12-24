@@ -133,6 +133,10 @@ type StatusSnapshot struct {
 	// Wave 2.7.0: live connect stage so the UI never shows a bare
 	// "connecting" for minutes (feed/probe/attempt i of n/fallback).
 	StageFA string `json:"stage_fa,omitempty"`
+	// Wave 3.0.1: detailed Persian summary of the last failed attempt.
+	// It survives the fail-closed Disconnect that used to erase the
+	// only precise reason and leave the generic «بدون نتیجه» banner.
+	LastAttemptFA string `json:"last_attempt_fa,omitempty"`
 	// Countries is the ordered country picker: measured countries by best
 	// ping, then by server count, with flag-less servers grouped last.
 	// Wave 1.2.0 protocol status: honest label (e.g. ByeDPI binary missing,
@@ -196,6 +200,7 @@ type Orchestrator struct {
 	lanInfo         lan.ShareInfo
 	stats           model.TrafficStats
 	errorMsgFA      string
+	lastAttemptFA   string
 	connectedAt     time.Time
 	clashSecret     string
 	telemetryCancel context.CancelFunc
@@ -369,6 +374,7 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 		LastIPTest:           o.lastIPTest,
 		LAN:                  o.lanInfo,
 		ErrorMessageFA:       o.errorMsgFA,
+		LastAttemptFA:        o.lastAttemptFA,
 
 		KillSwitch:       o.killSwitch,
 		KillSwitchActive: o.lockdownActive,
@@ -428,7 +434,7 @@ func platformNodes(nodes []model.Node) []model.Node {
 	}
 	out := make([]model.Node, 0, len(nodes))
 	for _, n := range nodes {
-		if n.Engine == "" || n.Engine == model.CoreSingBox {
+		if n.Engine == "" || n.Engine == model.CoreSingBox || n.Engine == model.CoreXray {
 			out = append(out, n)
 		}
 	}
@@ -655,6 +661,7 @@ func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
 	o.country = req.Country
 	o.batterySaver = req.BatterySaver
 	o.errorMsgFA = ""
+	o.lastAttemptFA = ""
 	o.stageFA = "در حال آماده‌سازی اتصال…"
 	// Do not leave a previous session's exit IP on screen while reconnecting.
 	o.lastIPTest = nil
@@ -763,13 +770,13 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	if runtime.GOOS == "android" {
 		filtered := make([]probe.ProbeResult, 0, len(ranked))
 		for _, candidate := range ranked {
-			if candidate.Node.Engine != "" && candidate.Node.Engine != model.CoreSingBox {
+			if candidate.Node.Engine != "" && candidate.Node.Engine != model.CoreSingBox && candidate.Node.Engine != model.CoreXray {
 				continue
 			}
 			filtered = append(filtered, candidate)
 		}
 		if len(filtered) == 0 {
-			return nil, "در اندروید فقط سرورهای سازگار با sing-box پشتیبانی می‌شوند؛ سرور دیگری انتخاب کنید یا فید را تازه کنید.", errors.New("no sing-box compatible nodes for android")
+			return nil, "در اندروید سرور سازگار با sing-box یا Xray پیدا نشد؛ سرور دیگری انتخاب کنید یا فید را تازه کنید.", errors.New("no sing-box/xray compatible nodes for android")
 		}
 		ranked = filtered
 	}
@@ -811,7 +818,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		// them only burns the connect budget.
 		kept := untested[:0]
 		for _, a := range untested {
-			if a.Node.Engine == "" || a.Node.Engine == model.CoreSingBox {
+			if a.Node.Engine == "" || a.Node.Engine == model.CoreSingBox || a.Node.Engine == model.CoreXray {
 				kept = append(kept, a)
 			}
 		}
@@ -1308,8 +1315,14 @@ func (o *Orchestrator) Disconnect() error {
 	o.activeNode = nil
 	o.stats.UploadBPS = 0
 	o.stats.DownloadBPS = 0
-	// A deliberate disconnect ends the session: an old failure message or the
-	// tunnel's exit IP must not stay on screen afterwards.
+	// Wave 3.0.1: fail-closed teardown calls Disconnect right after a
+	// failed attempt; clearing the message here erased the precise
+	// Persian reason before UI/diagnostics could read it. Keep it as
+	// lastAttemptFA (a new connect clears it) while the live error and
+	// exit IP still end with the session.
+	if o.errorMsgFA != "" {
+		o.lastAttemptFA = o.errorMsgFA
+	}
 	o.errorMsgFA = ""
 	o.lastIPTest = nil
 	o.mu.Unlock()
@@ -1356,6 +1369,9 @@ func (o *Orchestrator) runtimeDiagnosticsContext() diagnostics.RuntimeContext {
 		rt.LastIP = &copyIP
 	}
 	rt.LastErrorFA = o.errorMsgFA
+	if rt.LastErrorFA == "" {
+		rt.LastErrorFA = o.lastAttemptFA
+	}
 	rt.ProxyPort = o.cfg.LocalMixedPort
 	o.mu.RUnlock()
 
@@ -1843,6 +1859,7 @@ func (o *Orchestrator) failWith(msgFA string) {
 	o.mu.Lock()
 	o.state = model.StateError
 	o.errorMsgFA = msgFA
+	o.lastAttemptFA = msgFA
 	o.stageFA = ""
 	o.mu.Unlock()
 }
