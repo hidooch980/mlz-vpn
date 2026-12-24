@@ -14,6 +14,12 @@ class FakeBridge implements EngineBridge {
   final List<Object> statusQueue = [];
   int statusCalls = 0;
   int ipCalls = 0;
+  int disposeCalls = 0;
+
+  @override
+  Future<void> dispose() async {
+    disposeCalls++;
+  }
 
   @override
   Future<Map<String, dynamic>> connect({
@@ -320,5 +326,31 @@ void main() {
     expect(bridge.ipCalls, 1);
     expect(ctrl.current.lastIpTest?.publicIp, '203.0.113.5');
     expect(VpnController.ipRefreshInterval, const Duration(seconds: 5));
+  });
+
+  // PR #48 CI: teardown disposed the controller twice and a late
+  // async completion touched state afterwards, throwing StateError
+  // ("Tried to use VpnController after dispose was called").
+  test('dispose is idempotent and state stays readable', () async {
+    final (ctrl, bridge) = await make();
+    ctrl.dispose();
+    ctrl.dispose(); // second dispose must be a no-op, not StateError
+    expect(bridge.disposeCalls, 1);
+    expect(ctrl.current.connState, VpnConnectionState.disconnected);
+    // Late writes from in-flight futures are harmless no-ops.
+    ctrl.clearError();
+    ctrl.markUnlocked();
+    await ctrl.pollOnce();
+    expect(ctrl.current.isUnlocked, isTrue);
+  });
+
+  test('dispose during prefs load does not throw on completion', () async {
+    final bridge = FakeBridge();
+    final ctrl = VpnController(bridge);
+    ctrl.dispose();
+    await ctrl.ready; // _loadPrefs writes state after dispose
+    ctrl.dispose();
+    expect(bridge.disposeCalls, 1);
+    expect(ctrl.current, isA<MlzAppState>());
   });
 }

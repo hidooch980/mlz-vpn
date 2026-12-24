@@ -564,6 +564,26 @@ class VpnController extends StateNotifier<MlzAppState> {
   final EngineBridge _bridge;
   Timer? _pollTimer;
 
+  /// Set once by [dispose]. StateNotifier throws a StateError on any
+  /// state access (and on a second dispose) after disposal, but this
+  /// controller has many in-flight futures (prefs load, polls, connect
+  /// replies) that can legitimately finish after teardown — in tests
+  /// and when the provider is recreated. Those late completions must
+  /// be harmless no-ops, not crashes, so state reads/writes after
+  /// dispose are served from [_lastState] and never reach super.
+  bool _disposed = false;
+  MlzAppState _lastState = const MlzAppState();
+
+  @override
+  MlzAppState get state => _disposed ? _lastState : super.state;
+
+  @override
+  set state(MlzAppState value) {
+    _lastState = value;
+    if (_disposed) return;
+    super.state = value;
+  }
+
   /// Wave 2.7.0 connecting watchdog + elapsed ticker + stage poll.
   /// All three live only while an attempt is connecting; every exit
   /// from that state (connected / error / disconnected / cancel /
@@ -795,6 +815,7 @@ class VpnController extends StateNotifier<MlzAppState> {
         }
       }
     }
+    if (_disposed) return;
     _startConnectingTimers(generation);
     // While the engine walks feed servers and then the emergency chain
     // (WARP -> Psiphon -> Tor), surface the current stage
@@ -804,7 +825,9 @@ class VpnController extends StateNotifier<MlzAppState> {
     _connectProgressTimer = Timer.periodic(const Duration(seconds: 2), (
       _,
     ) async {
-      if (state.connState != VpnConnectionState.connecting) return;
+      if (_disposed || state.connState != VpnConnectionState.connecting) {
+        return;
+      }
       try {
         final snap = await _bridge.getStatus();
         if (generation == _connectGeneration &&
@@ -973,6 +996,7 @@ class VpnController extends StateNotifier<MlzAppState> {
   /// ticker for [generation]. Re-entering while already armed for the
   /// same attempt is a no-op, so snapshot polls never reset the cap.
   void _startConnectingTimers(int generation) {
+    if (_disposed) return;
     if (_connectWatchdogTimer?.isActive ?? false) return;
     _connectElapsedTimer?.cancel();
     _connectElapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -1046,6 +1070,7 @@ class VpnController extends StateNotifier<MlzAppState> {
   }
 
   void _startTelemetryPoll() {
+    if (_disposed) return;
     _stopTelemetryPoll();
     _pollTimer = Timer.periodic(
       telemetryPollInterval(liteMode: state.liteMode),
@@ -1062,6 +1087,7 @@ class VpnController extends StateNotifier<MlzAppState> {
 
   @visibleForTesting
   Future<void> pollOnce() async {
+    if (_disposed) return;
     if (state.connState == VpnConnectionState.connected) {
       state = state.copyWith(
         connectedSeconds:
@@ -1328,6 +1354,7 @@ class VpnController extends StateNotifier<MlzAppState> {
   /// connected (15s in lite mode). Silent: a failed refresh keeps the
   /// last real IP and never raises a banner or overlaps a running test.
   void _startIpRefresh() {
+    if (_disposed) return;
     if (_ipRefreshTimer?.isActive ?? false) return;
     if (!_ipAutoTested && !state.ipTesting) {
       _ipAutoTested = true;
@@ -2267,14 +2294,32 @@ class VpnController extends StateNotifier<MlzAppState> {
   Future<void> selectUserProfile(EngineModeOption mode) =>
       selectEngineMode(mode);
 
+  /// Idempotent: Riverpod teardown, widget disposal and test
+  /// addTearDown can all reach here, and a second call must be a
+  /// no-op instead of StateNotifier's "used after dispose" StateError.
+  /// Every timer is cancelled and nulled, the bridge is disposed
+  /// exactly once, and super.dispose runs even if the bridge throws.
   @override
   void dispose() {
+    if (_disposed) return;
+    _lastState = super.state;
+    _disposed = true;
     _connectGeneration++;
     _pollTimer?.cancel();
+    _pollTimer = null;
     _stopIpRefresh();
     _stopConnectingTimers();
-    _bridge.dispose();
-    super.dispose();
+    try {
+      // Best-effort: a bridge shutdown error must not crash teardown
+      // or surface as an unhandled async error after disposal.
+      unawaited(() async {
+        try {
+          await _bridge.dispose();
+        } catch (_) {}
+      }());
+    } finally {
+      super.dispose();
+    }
   }
 }
 
