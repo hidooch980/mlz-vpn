@@ -14,7 +14,8 @@ class AndroidEngineBridge
         UserFeaturesBridge,
         SpeedTestBridge,
         WidgetStateBridge,
-        Wave240Bridge {
+        Wave240Bridge,
+        GapsBridge {
   static const _channel = MethodChannel('com.mlzvpn.app/engine');
 
   /// Calls the Kotlin bridge and decodes its JSON reply. Kotlin errors
@@ -299,6 +300,27 @@ class AndroidEngineBridge
       });
     } catch (_) {}
   }
+
+  // ── Competitor-gap wave: ad block + multihop ─────────────────────
+  // Kotlin forwards to the Go core, which answers from the persisted
+  // files even before the VPN service exists.
+  @override
+  Future<bool> getBlockAds() async =>
+      (await _invokeJson('getBlockAds'))['enabled'] == true;
+
+  @override
+  Future<bool> setBlockAds(bool enabled) async =>
+      (await _invokeJson('setBlockAds', {'enabled': enabled}))['enabled'] ==
+      true;
+
+  @override
+  Future<bool> getMultihop() async =>
+      (await _invokeJson('getMultihop'))['enabled'] == true;
+
+  @override
+  Future<bool> setMultihop(bool enabled) async =>
+      (await _invokeJson('setMultihop', {'enabled': enabled}))['enabled'] ==
+      true;
 
   @override
   Future<void> dispose() async {}

@@ -6,6 +6,7 @@ import '../models/vpn_models.dart';
 import '../services/desktop_platform.dart';
 import '../state/vpn_controller.dart';
 import '../theme/mlz_theme.dart';
+import '../widgets/help_support_card.dart';
 import '../widgets/settings_sheets.dart';
 import '../widgets/user_features_cards.dart';
 import '../widgets/wave240_cards.dart';
@@ -98,24 +99,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                _segmented<AppLanguage>(
-                  c: c,
-                  current: state.language,
-                  items: const [
-                    (AppLanguage.fa, 'فارسی', Icons.language_rounded),
-                    (AppLanguage.en, 'English', Icons.language_rounded),
-                    (
-                      AppLanguage.bal,
-                      'بلوچی (پیش‌نویس)',
-                      Icons.language_rounded,
-                    ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final language in AppLanguage.values)
+                      ChoiceChip(
+                        key: ValueKey('languageChip-${language.code}'),
+                        label: Text(language.nativeName),
+                        selected: state.language == language,
+                        onSelected: (_) => ctrl.setLanguage(language),
+                      ),
                   ],
-                  onSelect: ctrl.setLanguage,
                 ),
                 if (state.language.isDraft) ...[
                   const SizedBox(height: 6),
                   Text(
                     state.strings.balochiDraftNote,
+                    style: TextStyle(
+                      color: c.warning,
+                      fontSize: 11.5,
+                      height: 1.6,
+                    ),
+                  ),
+                ],
+                if (state.language.isPartial) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    state.strings.partialTranslationNote,
                     style: TextStyle(
                       color: c.warning,
                       fontSize: 11.5,
@@ -191,6 +202,66 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     icon: Icons.check_rounded,
                   ),
                 ),
+                Divider(height: 1, color: c.borderHairline),
+                _switchRow(
+                  c,
+                  switchKey: const ValueKey('blockAdsSwitch'),
+                  icon: Icons.shield_rounded,
+                  iconColor: c.auroraTeal,
+                  title: state.strings.blockAdsTitle,
+                  subtitle: state.strings.blockAdsSubtitle,
+                  value: state.blockAds,
+                  onChanged: state.blockAdsBusy ? null : ctrl.setBlockAds,
+                ),
+                if (state.blockAdsErrorFA != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      state.blockAdsErrorFA!,
+                      style: TextStyle(
+                        color: c.error,
+                        fontSize: 11.5,
+                        height: 1.7,
+                      ),
+                    ),
+                  ),
+                Divider(height: 1, color: c.borderHairline),
+                _switchRow(
+                  c,
+                  switchKey: const ValueKey('multihopSwitch'),
+                  icon: Icons.alt_route_rounded,
+                  iconColor: c.auroraViolet,
+                  title: state.strings.multihopTitle,
+                  subtitle: state.strings.multihopSubtitle,
+                  value: state.multihop,
+                  onChanged: state.multihopBusy ? null : ctrl.setMultihop,
+                ),
+                if (state.multihopStatusFA != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      state.multihopStatusFA!,
+                      style: TextStyle(
+                        color: state.multihopActive
+                            ? c.connectedGlow
+                            : c.warning,
+                        fontSize: 11.5,
+                        height: 1.7,
+                      ),
+                    ),
+                  ),
+                if (state.multihopErrorFA != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      state.multihopErrorFA!,
+                      style: TextStyle(
+                        color: c.error,
+                        fontSize: 11.5,
+                        height: 1.7,
+                      ),
+                    ),
+                  ),
                 Divider(height: 1, color: c.borderHairline),
                 _switchRow(
                   c,
@@ -297,6 +368,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const SizedBox(height: 12),
           const SettingsBackupCard(),
           const SizedBox(height: 12),
+          const HelpSupportCard(),
+          const SizedBox(height: 12),
 
           // ── Smart tools ─────────────────────────────────────────────
           SpatialGlassCard(
@@ -348,6 +421,62 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   subtitle: 'بررسی نسخهٔ جدید و دیدن تغییرات',
                   onTap: () => openChangelogSheet(context, state, ctrl),
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          // Bundled cores: versions shipped inside the app. Cores update
+          // automatically with a signed app release; no separate install.
+          SpatialGlassCard(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SectionHeader(
+                  title: 'هسته‌های داخل برنامه',
+                  subtitle: 'همه هسته‌ها داخل خود اپ هستند و با آپدیت برنامه خودکار تازه می‌شوند؛ نصب جدا روی گوشی لازم نیست',
+                ),
+                const SizedBox(height: 12),
+                if (state.coreVersions.isEmpty)
+                  Text(
+                    'نسخه هسته‌ها پس از اولین اتصال موتور نمایش داده می‌شود.',
+                    style: TextStyle(color: c.textMuted, fontSize: 12.5),
+                  )
+                else
+                  for (final core in state.coreVersions)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.memory_rounded,
+                            size: 18,
+                            color: c.auroraTeal,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              core.name,
+                              style: TextStyle(
+                                color: c.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Text(
+                              core.version,
+                              style: TextStyle(
+                                color: c.textMuted,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
               ],
             ),
           ),
@@ -448,6 +577,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Widget _switchRow(
     MlzColors c, {
+    Key? switchKey,
     required IconData icon,
     required Color iconColor,
     required String title,
@@ -488,7 +618,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          Switch.adaptive(value: value, onChanged: onChanged),
+          Switch.adaptive(key: switchKey, value: value, onChanged: onChanged),
         ],
       ),
     );

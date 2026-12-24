@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -36,6 +37,9 @@ func BuildAmneziaWGConfig(n model.Node) (string, error) {
 	}
 	if p["address"] == "" || n.Address == "" || n.Port == 0 {
 		return "", fmt.Errorf("amneziawg node requires address and endpoint")
+	}
+	if err := validateAmneziaJunk(p); err != nil {
+		return "", err
 	}
 	var b strings.Builder
 	b.WriteString("[Interface]\n")
@@ -159,38 +163,142 @@ func byeDPIArgs(host, port string, p map[string]string) []string {
 	return args
 }
 
-// slipstreamArgs renders slipstream-client flags: QUIC-over-DNS tunnel to
-// the delegated domain through a recursive resolver.
-func slipstreamArgs(host, port string, n model.Node) ([]string, error) {
+// validateAmneziaJunk mirrors the parser's AmneziaWG ranges so a node
+// that bypassed the parser (feed artifact, imported config) still cannot
+// render a broken .conf the sidecar would reject or misread.
+func validateAmneziaJunk(p map[string]string) error {
+	ranges := map[string][2]int{
+		"jc": {1, 128}, "jmin": {0, 1280}, "jmax": {0, 1280},
+		"s1": {0, 1280}, "s2": {0, 1280},
+		"h1": {1, 2147483647}, "h2": {1, 2147483647},
+		"h3": {1, 2147483647}, "h4": {1, 2147483647},
+	}
+	seenH := map[string]string{}
+	for key, r := range ranges {
+		v := strings.TrimSpace(p[key])
+		if v == "" {
+			continue
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < r[0] || n > r[1] {
+			return fmt.Errorf("amneziawg %s must be an integer in [%d,%d]", strings.ToUpper(key), r[0], r[1])
+		}
+		if strings.HasPrefix(key, "h") {
+			if prev, dup := seenH[v]; dup {
+				return fmt.Errorf("amneziawg %s and %s must differ", strings.ToUpper(prev), strings.ToUpper(key))
+			}
+			seenH[v] = key
+		}
+	}
+	if a, err1 := strconv.Atoi(p["jmin"]); err1 == nil {
+		if b, err2 := strconv.Atoi(p["jmax"]); err2 == nil && a > b {
+			return fmt.Errorf("amneziawg Jmin must not exceed Jmax")
+		}
+	}
+	return nil
+}
+
+// SlipstreamConfig is the validated client config for the slipstream
+// sidecar (QUIC-over-DNS tunnel to a delegated domain). It is also the
+// documented MLZ feed contract for slipstream:// nodes. The live path
+// needs the slipstream-client binary and a Slipstream server owning the
+// tunnel domain; without either, start fails with ErrAdapterReady.
+type SlipstreamConfig struct {
+	Domain            string `json:"domain"`
+	Resolver          string `json:"resolver"`
+	CongestionControl string `json:"congestion_control,omitempty"`
+	ListenHost        string `json:"listen_host,omitempty"`
+	ListenPort        int    `json:"listen_port,omitempty"`
+}
+
+// BuildSlipstreamConfig validates and renders the Slipstream config.
+func BuildSlipstreamConfig(n model.Node) (SlipstreamConfig, error) {
 	p := n.Params
 	domain := firstNonEmpty(p["domain"], n.Address)
-	if domain == "" {
-		return nil, adapterReadyErr("Slipstream بدون دامنهٔ تونل و سرور Slipstream کار نمی‌کند")
+	if domain == "" || !strings.Contains(domain, ".") || net.ParseIP(domain) != nil {
+		return SlipstreamConfig{}, adapterReadyErr("Slipstream بدون دامنهٔ تونل و سرور Slipstream کار نمی‌کند")
 	}
 	resolver := firstNonEmpty(p["resolver"], "8.8.8.8:53")
+	if _, _, err := net.SplitHostPort(resolver); err != nil {
+		return SlipstreamConfig{}, fmt.Errorf("slipstream resolver must be host:port, got %q", resolver)
+	}
+	cc := strings.ToLower(p["congestion_control"])
+	switch cc {
+	case "", "bbr", "cubic", "reno":
+	default:
+		return SlipstreamConfig{}, fmt.Errorf("slipstream congestion_control must be bbr, cubic or reno")
+	}
+	return SlipstreamConfig{Domain: domain, Resolver: resolver, CongestionControl: cc}, nil
+}
+
+// slipstreamArgs renders the full slipstream-client command line from the
+// validated config: QUIC-over-DNS tunnel to the delegated domain through
+// a recursive resolver, exposed as a local TCP (SOCKS) listener.
+func slipstreamArgs(host, port string, n model.Node) ([]string, error) {
+	cfg, err := BuildSlipstreamConfig(n)
+	if err != nil {
+		return nil, err
+	}
 	args := []string{
 		"--tcp-listen-host", host,
 		"--tcp-listen-port", port,
-		"--resolver", resolver,
-		"--domain", domain,
+		"--resolver", cfg.Resolver,
+		"--domain", cfg.Domain,
 	}
-	if cc := strings.ToLower(p["congestion_control"]); cc != "" {
-		args = append(args, "--congestion-control", cc)
+	if cfg.CongestionControl != "" {
+		args = append(args, "--congestion-control", cfg.CongestionControl)
 	}
 	return args, nil
 }
 
-// conjureArgs renders the Conjure client adapter flags. Conjure needs a
-// registrar and a refraction-networking station; without a registrar URL in
-// the node there is nothing honest to dial.
-func conjureArgs(listenAddr string, n model.Node) ([]string, error) {
+// ConjureConfig is the validated client config for the Conjure sidecar
+// (refraction networking). It is also the documented MLZ feed contract
+// for conjure:// nodes. The live path needs the conjure-client binary, a
+// registrar and a refraction station; without a registrar in the node
+// there is nothing honest to dial, so start fails with ErrAdapterReady.
+type ConjureConfig struct {
+	Registrar string `json:"registrar"`
+	Phantom   string `json:"phantom,omitempty"`
+	Transport string `json:"transport,omitempty"` // tcp | tls
+	Socks     string `json:"socks,omitempty"`
+}
+
+// BuildConjureConfig validates and renders the Conjure config.
+func BuildConjureConfig(n model.Node) (ConjureConfig, error) {
 	registrar := firstNonEmpty(n.Params["registrar"], n.Params["registrar_url"])
 	if registrar == "" {
-		return nil, adapterReadyErr("Conjure نیازمند سرور ثبت‌کننده (registrar) است و در این کانفیگ نیست")
+		return ConjureConfig{}, adapterReadyErr("Conjure نیازمند سرور ثبت‌کننده (registrar) است و در این کانفیگ نیست")
 	}
-	args := []string{"--registrar", registrar, "--socks", listenAddr}
-	if phantom := n.Params["phantom"]; phantom != "" {
-		args = append(args, "--phantom", phantom)
+	u, err := url.Parse(registrar)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
+		return ConjureConfig{}, fmt.Errorf("conjure registrar must be an https:// URL")
+	}
+	transport := strings.ToLower(n.Params["transport"])
+	switch transport {
+	case "", "tcp", "tls":
+	default:
+		return ConjureConfig{}, fmt.Errorf("conjure transport must be tcp or tls")
+	}
+	return ConjureConfig{
+		Registrar: registrar,
+		Phantom:   n.Params["phantom"],
+		Transport: transport,
+	}, nil
+}
+
+// conjureArgs renders the full conjure-client command line from the
+// validated config.
+func conjureArgs(listenAddr string, n model.Node) ([]string, error) {
+	cfg, err := BuildConjureConfig(n)
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"--registrar", cfg.Registrar, "--socks", listenAddr}
+	if cfg.Phantom != "" {
+		args = append(args, "--phantom", cfg.Phantom)
+	}
+	if cfg.Transport != "" {
+		args = append(args, "--transport", cfg.Transport)
 	}
 	return args, nil
 }

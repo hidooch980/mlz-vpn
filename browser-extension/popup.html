@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title>MLZ VPN</title>
+  <style>
+    body { font-family: Tahoma, sans-serif; width: 280px; margin: 0; padding: 16px; background: #0b0e1a; color: #f2f4ff; }
+    h1 { font-size: 16px; margin: 0 0 8px; }
+    p { font-size: 12.5px; line-height: 1.9; color: #b9c2dd; margin: 0 0 12px; }
+    button { width: 100%; padding: 10px; border: 0; border-radius: 10px; font-size: 14px; font-weight: bold; cursor: pointer; background: #2b6bff; color: #fff; }
+    button.off { background: #39415e; }
+    #status { font-size: 12px; margin-top: 10px; color: #8fe3bd; min-height: 18px; }
+    code { direction: ltr; unicode-bidi: embed; }
+  </style>
+</head>
+<body>
+  <h1>MLZ VPN — پروکسی مرورگر</h1>
+  <p>
+    این افزونه فقط ترافیک <b>همین مرورگر</b> را از پروکسی محلی برنامهٔ
+    MLZ VPN (<code>127.0.0.1:10809</code>) عبور می‌دهد.
+    اول برنامهٔ MLZ VPN را وصل کنید، بعد این را روشن کنید؛ اگر برنامه
+    وصل نباشد صفحه‌ها باز نمی‌شوند.
+  </p>
+  <button id="toggle" class="off">روشن‌کردن پروکسی مرورگر</button>
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

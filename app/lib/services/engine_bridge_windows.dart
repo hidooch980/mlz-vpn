@@ -44,7 +44,8 @@ class DesktopEngineBridge
         AutoConnectBridge,
         UserFeaturesBridge,
         SpeedTestBridge,
-        Wave240Bridge {
+        Wave240Bridge,
+        GapsBridge {
   Process? _unprivilegedProc;
   EngineHttpClient? _api;
   bool _isElevatedSession = false;
@@ -581,6 +582,32 @@ class DesktopEngineBridge
     final res = await _request('GET', '/v1/usage?days=$days');
     return UsageSummary.fromSnapshot(res['usage']);
   }
+
+  // ── Competitor-gap wave: ad block + multihop ─────────────────────
+  // Starts the unprivileged proxy engine when none is running so the
+  // choice is persisted by the engine even while disconnected; a
+  // later TUN connect restarts the engine and reads it back.
+  Future<bool> _boolSetting(String path, bool? enabled) async {
+    await _ensureApiForUserFeatures();
+    final res = enabled == null
+        ? await _request('GET', path)
+        : await _request('POST', path, {'enabled': enabled});
+    return res['enabled'] == true;
+  }
+
+  @override
+  Future<bool> getBlockAds() => _boolSetting('/v1/block-ads', null);
+
+  @override
+  Future<bool> setBlockAds(bool enabled) =>
+      _boolSetting('/v1/block-ads', enabled);
+
+  @override
+  Future<bool> getMultihop() => _boolSetting('/v1/multihop', null);
+
+  @override
+  Future<bool> setMultihop(bool enabled) =>
+      _boolSetting('/v1/multihop', enabled);
 
   @override
   Future<void> dispose() => _shutdownCurrent();

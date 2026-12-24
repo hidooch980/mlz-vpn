@@ -59,8 +59,8 @@ env:
   # Linux/macOS, pinned-source builds with the NDK on Android (usque
   # publishes android arm64 only; byedpi publishes no Android build).
   # Xray-core Android: official arm64/amd64 zips of the same pinned
-  # XRAY_VERSION; upstream has no android arm32 build, so armeabi-v7a
-  # honestly ships without Xray and fails closed there.
+  # XRAY_VERSION; armeabi-v7a is built from that pinned tag with the NDK
+  # so every core is inside the APK on every ABI.
   USQUE_VERSION: 'v5.0.0'
   USQUE_SOURCE_COMMIT: '671805cc9fd54748ace416710c886d556fb33bd0'
   USQUE_WINDOWS_SHA256: '0d0f9d9083386a3e73922839d9ade8bcdd1347d12534a5b944e1850865484dd3'
@@ -451,7 +451,13 @@ jobs:
             make -C "$RUNNER_TEMP/byedpi-src" CC="$ndk_bin/${ndk_cc[$arch]}" -j2
             cp "$RUNNER_TEMP/byedpi-src/ciadpi" "$jni/${abi_dir[$arch]}/libmlz_byedpi.so"
           done
-          # Xray-core official Android builds exist for arm64/amd64 only.
+          # Xray-core official Android builds exist for arm64/amd64 only;
+          # armeabi-v7a is built from the same pinned tag with the NDK so
+          # every core ships inside the APK on every ABI and nothing is
+          # installed or downloaded on the phone at runtime.
+          git clone -q --depth 1 --branch "$XRAY_VERSION" https://github.com/XTLS/Xray-core.git "$RUNNER_TEMP/xray-src"
+          (cd "$RUNNER_TEMP/xray-src" && GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 CC="$ndk_bin/${ndk_cc[arm]}" go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$jni/${abi_dir[arm]}/libmlz_xray.so" ./main)
+          chmod 755 "$jni/${abi_dir[arm]}/libmlz_xray.so"
           declare -A xray_asset=( [arm64]=Xray-android-arm64-v8a.zip [amd64]=Xray-android-amd64.zip )
           declare -A xray_hash=( [arm64]="$XRAY_ANDROID_ARM64_SHA256" [amd64]="$XRAY_ANDROID_AMD64_SHA256" )
           for arch in arm64 amd64; do
@@ -523,6 +529,17 @@ jobs:
             fi
             echo "::warning::Android build attempt $attempt failed (often a Maven Central 429); retrying in $((attempt * 60))s."
             sleep $((attempt * 60))
+          done
+          # Guarantee: every core is inside the APK itself. Fail the
+          # release if any libmlz_*.so is missing for the APK's ABI, so
+          # no core ever needs a separate install or runtime download.
+          for pair in "arm64-v8a app-arm64-v8a-release.apk" "armeabi-v7a app-armeabi-v7a-release.apk" "x86_64 app-x86_64-release.apk"; do
+            set -- $pair
+            listing=$(unzip -l "build/app/outputs/flutter-apk/$2")
+            for name in psiphon tor lyrebird usque byedpi xray dnstt; do
+              echo "$listing" | grep -q "lib/$1/libmlz_$name.so" || { echo "::error::$2 is missing lib/$1/libmlz_$name.so"; exit 1; }
+            done
+            echo "$2 contains all bundled cores for $1"
           done
           mkdir -p ../dist/android
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../dist/android/mlz-vpn-android-arm64.apk

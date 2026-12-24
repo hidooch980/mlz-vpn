@@ -17,11 +17,16 @@ import (
 
 var ErrUnsupportedScheme = errors.New("unsupported proxy URI scheme")
 
-// ParseSubscriptionText decodes plain or base64-encoded newline-separated proxy URIs.
+// ParseSubscriptionText decodes a subscription body in any supported
+// format (auto-detected, see subscription.go): Clash YAML, sing-box
+// JSON, V2Ray base64, or plain newline-separated proxy URIs.
 func ParseSubscriptionText(raw string) []model.Node {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return nil
+	}
+	if nodes, ok := parseSubscriptionBody(trimmed); ok {
+		return nodes
 	}
 
 	content := trimmed

@@ -32,6 +32,40 @@ type Source struct {
 	Tier    string `json:"tier,omitempty"`
 }
 
+// CountryHint returns the exit country a per-country source file claims,
+// from its path (configs/tr/, Turkey.txt, UAE.txt, ...), or "" for mixed
+// files. It is only a candidate-pool priority hint: the 2026-12-24 check
+// showed country files are heavily mislabeled (of 925 nodes in TR/AE
+// files, only 53 even carried a TR/AE flag and 175 carried none), so the
+// published region always comes from the measured exit geo.
+func (s Source) CountryHint() string {
+	u := strings.ToLower(s.URL)
+	for _, hint := range []struct {
+		code  string
+		parts []string
+	}{
+		{"TR", []string{"/tr/", "turkey", "t%c3%bcrkiye", "/tr.txt"}},
+		{"AE", []string{"/ae/", "emirates", "/uae", "/ae.txt"}},
+		{"DE", []string{"/de/", "germany"}},
+		{"NL", []string{"/nl/", "netherlands"}},
+		{"FI", []string{"/fi/", "finland"}},
+		{"FR", []string{"/fr/", "france"}},
+		{"GB", []string{"/gb/", "united_kingdom", "/uk.txt", "/gb.txt"}},
+		{"SE", []string{"/se/", "sweden"}},
+		{"SG", []string{"/sg/", "singapore"}},
+		{"JP", []string{"/jp/", "japan"}},
+		{"US", []string{"/us/", "united_states", "/usa", "/us.txt"}},
+		{"CA", []string{"/ca/", "canada", "/ca.txt"}},
+	} {
+		for _, p := range hint.parts {
+			if strings.Contains(u, p) {
+				return hint.code
+			}
+		}
+	}
+	return ""
+}
+
 // DefaultSources are actively maintained public collectors (most aimed at
 // users in Iran). Each was checked to exist and to have been updated within
 // the last few days when this list was written; dead ones fail softly at fetch

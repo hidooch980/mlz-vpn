@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android TV banner (320x180) as a text vector drawable so the
+     release builds without any binary asset in the repository. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="#07182E"
+        android:pathData="M0,0h320v180h-320z" />
+    <path
+        android:fillColor="#0E5A5A"
+        android:pathData="M0,180 L320,60 L320,180 z" />
+    <path
+        android:fillColor="#123B63"
+        android:pathData="M0,0 L320,0 L320,40 L0,120 z" />
+    <!-- Shield -->
+    <path
+        android:fillColor="#14B8A6"
+        android:pathData="M160,38 L196,52 L196,92 C196,116 180,132 160,142 C140,132 124,116 124,92 L124,52 z" />
+    <path
+        android:fillColor="#07182E"
+        android:pathData="M160,50 L184,59 L184,91 C184,108 174,120 160,128 C146,120 136,108 136,91 L136,59 z" />
+    <!-- Check mark -->
+    <path
+        android:strokeColor="#2DD4BF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M146,90 L157,101 L176,78" />
+</vector>

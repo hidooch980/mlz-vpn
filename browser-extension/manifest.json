@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "MLZ VPN — پروکسی مرورگر",
+  "version": "0.1.0",
+  "description": "ترافیک همین مرورگر را از پروکسی محلی MLZ VPN (127.0.0.1:10809) عبور می‌دهد؛ فقط وقتی برنامهٔ MLZ VPN وصل است کار می‌کند.",
+  "permissions": ["proxy", "storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "MLZ VPN"
+  },
+  "icons": {
+    "128": "icon128.png"
+  }
+}

@@ -83,6 +83,9 @@ type SplitDNSOptions struct {
 }
 
 type DNSRule struct {
+	// Action is empty for ordinary route-to-server rules; "reject" is the
+	// ad/malware block (sing-box 1.11+ DNS rule actions).
+	Action       string   `json:"action,omitempty"`
 	RuleSet      []string `json:"rule_set,omitempty"`
 	DomainSuffix []string `json:"domain_suffix,omitempty"`
 	Domain       []string `json:"domain,omitempty"`
@@ -91,7 +94,7 @@ type DNSRule struct {
 	ProcessName []string `json:"process_name,omitempty"`
 	PackageName []string `json:"package_name,omitempty"`
 	Invert      bool     `json:"invert,omitempty"`
-	Server      string   `json:"server"`
+	Server      string   `json:"server,omitempty"`
 }
 
 // RouteRule covers both matchers and sing-box 1.11+ rule actions. Action is
@@ -99,6 +102,7 @@ type DNSRule struct {
 type RouteRule struct {
 	Action       string   `json:"action,omitempty"`
 	Protocol     string   `json:"protocol,omitempty"`
+	Network      []string `json:"network,omitempty"`
 	Port         int      `json:"port,omitempty"`
 	IPIsPrivate  bool     `json:"ip_is_private,omitempty"`
 	RuleSet      []string `json:"rule_set,omitempty"`

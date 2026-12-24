@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../models/user_features.dart';
 import '../state/vpn_controller.dart';
@@ -145,11 +146,20 @@ class _SplitTunnelCardState extends ConsumerState<SplitTunnelCard> {
 
 // ── Personal servers ──────────────────────────────────────────────────
 
-class PersonalServersCard extends ConsumerWidget {
+class PersonalServersCard extends ConsumerStatefulWidget {
   const PersonalServersCard({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PersonalServersCard> createState() =>
+      _PersonalServersCardState();
+}
+
+class _PersonalServersCardState extends ConsumerState<PersonalServersCard> {
+  /// Guide QR is hidden by default; only an explicit tap shows it.
+  bool _showGuideQr = false;
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(vpnControllerProvider);
     final ctrl = ref.read(vpnControllerProvider.notifier);
     final c = context.mlz;
@@ -287,12 +297,14 @@ class PersonalServersCard extends ConsumerWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'اشتراک سرور شخصی با QR ممکن نیست: هسته اعتبار سرور '
-                    'شخصی را هرگز به رابط برنامه برنمی‌گرداند، پس QR واقعی '
-                    'نمی‌شود ساخت و QR جعلی هم ساخته نمی‌شود. اگر کانفیگ '
-                    'اصلی را دستی برای کسی می‌فرستید، بدانید حاوی اعتبار '
-                    'سرور شماست و فقط به آدم مطمئن بدهید. QR لینک دانلود '
-                    'در کارت «معرفی به دوست» هست.',
+                    'محدودیت صادقانه: هسته اعتبار سرور شخصی ذخیره‌شده را '
+                    'هرگز به رابط برنامه برنمی‌گرداند، پس از روی ورودی '
+                    'ذخیره‌شده QR واقعی نمی‌شود ساخت و QR جعلی هم ساخته '
+                    'نمی‌شود. QR کانفیگ فقط هنگام افزودن/ویرایش، از متنی '
+                    'که خودتان همان لحظه وارد کرده‌اید و فقط با زدن دکمهٔ '
+                    'نمایش ساخته می‌شود. اگر کانفیگ اصلی را دستی برای کسی '
+                    'می‌فرستید، بدانید حاوی اعتبار سرور شماست و فقط به '
+                    'آدم مطمئن بدهید.',
                     style: TextStyle(
                       color: c.textMuted,
                       fontSize: 11.5,
@@ -302,6 +314,51 @@ class PersonalServersCard extends ConsumerWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              key: const ValueKey('personalGuideQrToggle'),
+              onPressed: () => setState(() => _showGuideQr = !_showGuideQr),
+              icon: const Icon(Icons.qr_code_2_rounded, size: 17),
+              label: Text(
+                _showGuideQr
+                    ? 'پنهان‌کردن QR راهنما'
+                    : 'نمایش QR راهنمای ساخت سرور شخصی',
+              ),
+            ),
+            if (_showGuideQr) ...[
+              const SizedBox(height: 12),
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(MlzRadii.medium),
+                  ),
+                  child: QrImageView(
+                    data: kPersonalServerGuideUrl,
+                    version: QrVersions.auto,
+                    size: 148,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'این QR فقط لینک راهنمای رسمی ساخت سرور شخصی است و '
+                'هیچ اعتبار سروری در آن نیست:',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: c.textMuted,
+                  fontSize: 11.5,
+                  height: 1.7,
+                ),
+              ),
+              Text(
+                kPersonalServerGuideUrl,
+                textAlign: TextAlign.center,
+                textDirection: TextDirection.ltr,
+                style: TextStyle(color: c.brandPrimary, fontSize: 10.5),
+              ),
+            ],
             if (state.personalTestResults.isNotEmpty) ...[
               const SizedBox(height: 10),
               for (final r in state.personalTestResults)
@@ -350,6 +407,10 @@ class PersonalServersCard extends ConsumerWidget {
     final nameController = TextEditingController(text: existing?.name ?? '');
     final secretController = TextEditingController();
     var kind = existing?.kind ?? 'config';
+    // Credential QR: hidden by default, shown only on explicit tap,
+    // and built only from the text typed in this dialog right now —
+    // the stored credential is never returned by the engine.
+    var showSecretQr = false;
 
     final saved = await showDialog<bool>(
       context: context,
@@ -404,6 +465,59 @@ class PersonalServersCard extends ConsumerWidget {
                   const Text(
                     'اعتبار شما فقط روی همین دستگاه ذخیره می‌شود و هرگز در فید عمومی یا لاگ نمی‌رود. اشتراک HTTP یا ناامن پذیرفته نمی‌شود.',
                     style: TextStyle(fontSize: 11.5, height: 1.6),
+                  ),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: secretController,
+                    builder: (context, value, _) {
+                      final typed = value.text.trim();
+                      if (typed.isEmpty) return const SizedBox.shrink();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            key: const ValueKey('personalSecretQrToggle'),
+                            onPressed: () =>
+                                setLocal(() => showSecretQr = !showSecretQr),
+                            icon: Icon(
+                              showSecretQr
+                                  ? Icons.visibility_off_rounded
+                                  : Icons.qr_code_2_rounded,
+                              size: 17,
+                            ),
+                            label: Text(
+                              showSecretQr
+                                  ? 'پنهان‌کردن QR'
+                                  : 'نمایش QR کانفیگ واردشده',
+                            ),
+                          ),
+                          if (showSecretQr) ...[
+                            const SizedBox(height: 10),
+                            const Text(
+                              'هشدار: این QR حاوی اعتبار سرور شماست؛ '
+                              'هرکس اسکنش کند به سرورتان وصل می‌شود. '
+                              'فقط به دستگاه یا آدم مطمئن نشان دهید.',
+                              style: TextStyle(fontSize: 11.5, height: 1.6),
+                            ),
+                            const SizedBox(height: 8),
+                            Center(
+                              child: Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: QrImageView(
+                                  data: typed,
+                                  version: QrVersions.auto,
+                                  size: 168,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),

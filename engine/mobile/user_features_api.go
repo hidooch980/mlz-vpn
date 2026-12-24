@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
+	"github.com/mlz-vpn/mlz-vpn/engine/pkg/orchestrator"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/personal"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/probe"
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/routing"
@@ -232,4 +233,55 @@ func UsageJSON(cacheDir string, days int32) (out string) {
 	return userJSON(map[string]any{
 		"usage": usage.NewStore(path).Summary(int(days), 20, time.Now()),
 	})
+}
+
+// ── Competitor-gap wave: ad block + multihop switches ────────────────
+// Both work before the orchestrator exists (the user flips them while
+// disconnected): the persisted files in cacheDir are the same ones the
+// orchestrator reads at Init, and when it exists it is authoritative.
+
+// BlockAdsJSON reports the ad/malware block setting (default on).
+func BlockAdsJSON(cacheDir string) (out string) {
+	defer recoverJSON("BlockAdsJSON", &out)
+	enabled := orchestrator.BlockAdsSetting(cacheDir)
+	if o := currentOrch(); o != nil {
+		enabled = o.BlockAds()
+	}
+	return userJSON(map[string]any{"ok": true, "enabled": enabled, "block_ads": enabled})
+}
+
+// SetBlockAdsJSON persists the ad/malware block setting; it applies on
+// the next connect.
+func SetBlockAdsJSON(cacheDir string, enabled bool) (out string) {
+	defer recoverJSON("SetBlockAdsJSON", &out)
+	applied := enabled
+	if o := currentOrch(); o != nil {
+		applied = o.SetBlockAds(enabled)
+	} else {
+		orchestrator.SetBlockAdsSetting(cacheDir, enabled)
+	}
+	return userJSON(map[string]any{"ok": true, "enabled": applied, "block_ads": applied})
+}
+
+// MultihopJSON reports the two-hop chain setting (default off).
+func MultihopJSON(cacheDir string) (out string) {
+	defer recoverJSON("MultihopJSON", &out)
+	enabled := orchestrator.MultihopSetting(cacheDir)
+	if o := currentOrch(); o != nil {
+		enabled = o.Multihop()
+	}
+	return userJSON(map[string]any{"ok": true, "enabled": enabled, "multihop": enabled})
+}
+
+// SetMultihopJSON persists the two-hop chain setting; it applies on
+// the next connect.
+func SetMultihopJSON(cacheDir string, enabled bool) (out string) {
+	defer recoverJSON("SetMultihopJSON", &out)
+	applied := enabled
+	if o := currentOrch(); o != nil {
+		applied = o.SetMultihop(enabled)
+	} else {
+		orchestrator.SetMultihopSetting(cacheDir, enabled)
+	}
+	return userJSON(map[string]any{"ok": true, "enabled": applied, "multihop": applied})
 }

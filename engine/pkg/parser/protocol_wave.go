@@ -41,6 +41,10 @@ var waveSchemes = map[string]struct {
 	"webtunnel":  {"webtunnel", model.CoreWebTunnel},
 	"snowflake":  {"snowflake", model.CoreSnowflake},
 	"conjure":    {"conjure", model.CoreConjure},
+	// Plain SOCKS5 / HTTP proxy servers (personal configs, Clash imports).
+	"socks":  {"socks", model.CoreSingBox},
+	"socks5": {"socks", model.CoreSingBox},
+	"http":   {"http", model.CoreSingBox},
 }
 
 // IsWaveScheme reports whether scheme belongs to the 1.2.0 protocol wave.
@@ -211,6 +215,23 @@ func parseWaveURI(u *url.URL, scheme, rawURI string) (model.Node, error) {
 		params["pubkey"] = pubkey
 		node.Address = domain
 		node.Port = 53
+	case "socks", "http":
+		if host == "" {
+			return model.Node{}, errors.New(spec.protocol + " requires a server host")
+		}
+		if node.Port == 0 {
+			if spec.protocol == "socks" {
+				node.Port = 1080
+			} else {
+				node.Port = 8080
+			}
+		}
+		if user != "" {
+			params["username"] = user
+		}
+		if hasPass {
+			params["password"] = pass
+		}
 	case "slipstream":
 		domain := firstParam(params, "domain")
 		if domain == "" {

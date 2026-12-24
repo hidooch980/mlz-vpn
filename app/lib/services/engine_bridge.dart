@@ -117,3 +117,15 @@ abstract class UserFeaturesBridge {
 
   Future<UsageSummary?> usageSummary({int days = 7});
 }
+
+/// Optional competitor-gap capability: ad/malware block (default on)
+/// and multihop two-server chain (default off). Kept off [EngineBridge]
+/// so existing fakes keep compiling; the controller checks for it
+/// dynamically and the switch only moves on the engine's confirmation.
+/// Both apply on the next connect.
+abstract class GapsBridge {
+  Future<bool> getBlockAds();
+  Future<bool> setBlockAds(bool enabled);
+  Future<bool> getMultihop();
+  Future<bool> setMultihop(bool enabled);
+}

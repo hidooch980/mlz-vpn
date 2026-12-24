@@ -41,6 +41,24 @@ run() {
 }
 
 case "$CORE" in sing-box|xray) ;; *) echo "MLZ_CORE must be sing-box or xray" >&2; exit 1;; esac
+# Validate everything that lands in JSON, the systemd unit or ufw rules.
+printf '%s' "$DOMAIN" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$' \
+  || { echo "invalid MLZ_SERVER_DOMAIN: $DOMAIN" >&2; exit 1; }
+printf '%s' "$SNI" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$' \
+  || { echo "invalid MLZ_SERVER_SNI: $SNI" >&2; exit 1; }
+printf '%s' "$REGION" | grep -Eq '^[A-Za-z0-9_-]{1,16}$' \
+  || { echo "invalid MLZ_SERVER_REGION: $REGION" >&2; exit 1; }
+printf '%s' "$PORT" | grep -Eq '^[0-9]{1,5}$' && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] \
+  || { echo "invalid MLZ_SERVER_PORT: $PORT" >&2; exit 1; }
+if [ "$DRY_RUN" != "1" ]; then
+  [ "$(uname -m)" = "x86_64" ] || { echo "pinned cores are linux-amd64; this machine is $(uname -m)" >&2; exit 1; }
+  for tool in curl tar sha256sum systemctl ufw; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required" >&2; exit 1; }
+  done
+  if [ "$CORE" = "xray" ]; then
+    command -v unzip >/dev/null 2>&1 || { echo "unzip is required for Xray" >&2; exit 1; }
+  fi
+fi
 if [ "$DRY_RUN" != "1" ] && [ "$(id -u)" != "0" ]; then
   echo "run as root on the VPS" >&2; exit 1
 fi
@@ -88,12 +106,17 @@ else
   SHORT_ID="$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 fi
 
+if [ "$DRY_RUN" != "1" ] && { [ -z "$UUID" ] || [ -z "$PRIVATE_KEY" ] || [ -z "$PUBLIC_KEY" ]; }; then
+  echo "credential generation failed (empty UUID or Reality key)" >&2; exit 1
+fi
+
 # Server config (0600). No access log: a dedicated MLZ server must not
 # keep a record of who connected where.
 if [ "$DRY_RUN" = "1" ]; then
   echo "[dry-run] would write $BASE/config.json (0600) for $CORE VLESS+Reality on :$PORT"
 elif [ "$CORE" = "sing-box" ]; then
   umask 077
+  [ -f "$BASE/config.json" ] && cp -p "$BASE/config.json" "$BASE/config.json.bak"
   cat > "$BASE/config.json" <<EOF
 {
   "log": { "level": "warn", "timestamp": true },
@@ -116,6 +139,7 @@ EOF
   "$BIN_DIR/sing-box" check -c "$BASE/config.json"
 else
   umask 077
+  [ -f "$BASE/config.json" ] && cp -p "$BASE/config.json" "$BASE/config.json.bak"
   cat > "$BASE/config.json" <<EOF
 {
   "log": { "access": "none", "error": "/dev/null", "loglevel": "warning" },

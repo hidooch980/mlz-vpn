@@ -101,11 +101,18 @@ class _MlzVpnAppState extends ConsumerState<MlzVpnApp>
     return MaterialApp(
       title: 'MLZ VPN',
       debugShowCheckedModeBanner: false,
-      // Wave 1.3.0: fa/en/bal. Balochi has no framework delegate, so
-      // system widgets stay fa-IR while app strings/direction follow
-      // the chosen language.
+      // Wave 1.3.0: fa/en/bal; competitor-gap wave adds ar/tr/ru/ur.
+      // Balochi has no framework delegate, so system widgets stay
+      // fa-IR while app strings/direction follow the chosen language.
       locale: language.frameworkLocale,
-      supportedLocales: const [Locale('fa', 'IR'), Locale('en', 'US')],
+      supportedLocales: const [
+        Locale('fa', 'IR'),
+        Locale('en', 'US'),
+        Locale('ar'),
+        Locale('tr'),
+        Locale('ru'),
+        Locale('ur'),
+      ],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,

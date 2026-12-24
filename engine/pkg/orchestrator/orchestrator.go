@@ -141,10 +141,21 @@ type StatusSnapshot struct {
 	// ping, then by server count, with flag-less servers grouped last.
 	// Wave 1.2.0 protocol status: honest label (e.g. ByeDPI binary missing,
 	// multipath pair) — never claims a transport that is not running.
-	ProtocolStatusFA  string                 `json:"protocol_status_fa,omitempty"`
-	Multipath         bool                   `json:"multipath,omitempty"`
-	SecondaryNodeName string                 `json:"secondary_node_name,omitempty"`
-	Countries         []probe.CountrySummary `json:"countries,omitempty"`
+	ProtocolStatusFA  string `json:"protocol_status_fa,omitempty"`
+	Multipath         bool   `json:"multipath,omitempty"`
+	SecondaryNodeName string `json:"secondary_node_name,omitempty"`
+	// Competitor-gap wave: ad/malware block setting (default on) and
+	// the two-hop chain. BlockAds/Multihop are the persisted settings
+	// (always present so the UI switch never guesses); MultihopActive
+	// is true only while a real chain carries the connected session,
+	// and MultihopStatusFA honestly names the exit or why this
+	// connection stayed single-hop.
+	BlockAds             bool                   `json:"block_ads"`
+	Multihop             bool                   `json:"multihop"`
+	MultihopActive       bool                   `json:"multihop_active,omitempty"`
+	MultihopExitNodeName string                 `json:"multihop_exit_node_name,omitempty"`
+	MultihopStatusFA     string                 `json:"multihop_status_fa,omitempty"`
+	Countries            []probe.CountrySummary `json:"countries,omitempty"`
 	// Wave 1.3.0 user features: split-tunnel choice, personal server
 	// count / active flag, and measured usage for the daily chart.
 	SplitTunnel    routing.SplitTunnelConfig `json:"split_tunnel"`
@@ -177,6 +188,9 @@ type StatusSnapshot struct {
 	// never claims a step without its binary/server will run.
 	ShutdownPlanFA string `json:"shutdown_plan_fa,omitempty"`
 	AnonymousMode  bool   `json:"anonymous_mode"`
+	// Bundled core versions shipped inside the app; cores update only
+	// with a signed app release, never as a separate phone install.
+	CoreVersions []cores.CoreVersionInfo `json:"core_versions,omitempty"`
 }
 
 // Orchestrator owns the complete VPN runtime state machine.
@@ -349,6 +363,10 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 		health[k] = h
 	}
 	operatorID, operatorTitleFA, operatorProfileFA, learnedBestFA := o.operatorSnapshotFields()
+	multihopEnabled, multihopActive, multihopExitName, multihopStatusFA := o.multihopSnapshotFields()
+	if o.state != model.StateConnected {
+		multihopActive, multihopExitName = false, ""
+	}
 	return StatusSnapshot{
 		State:          o.state,
 		TunnelMode:     o.tunnelMode,
@@ -390,6 +408,11 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 			}
 			return ""
 		}(),
+		BlockAds:             o.BlockAds(),
+		Multihop:             multihopEnabled,
+		MultihopActive:       multihopActive,
+		MultihopExitNodeName: multihopExitName,
+		MultihopStatusFA:     multihopStatusFA,
 		Countries: probe.SummarizeCountriesWithHealth(
 			platformNodes(append(cached, o.user.personal.Nodes()...)), health),
 		LastProbeUnix:       o.lastProbeUnix,
@@ -406,6 +429,7 @@ func (o *Orchestrator) Snapshot() StatusSnapshot {
 		LearnedBestFamilyFA: learnedBestFA,
 		ShutdownPlanFA:      shutdownPlanFA,
 		AnonymousMode:       o.AnonymousMode(),
+		CoreVersions:        cores.CoreVersions(),
 		AutoReconnectCount:  o.autoReconnectCount,
 		LastAutoReconnectUnix: func() int64 {
 			if o.lastAutoReconnect.IsZero() {
@@ -666,6 +690,7 @@ func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
 	// Do not leave a previous session's exit IP on screen while reconnecting.
 	o.lastIPTest = nil
 	o.mu.Unlock()
+	o.resetMultihopAttempt() // competitor-gap wave: no stale chain claim
 	// A reconnect always starts from the feed servers again.
 	o.stopFallback()
 
@@ -674,7 +699,8 @@ func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
 		case model.EngineModeAuto, model.EngineModeSingBoxFast, model.EngineModeBatterySaver,
 			model.EngineModeProfileSpeed, model.EngineModeProfileGaming,
 			model.EngineModeProfileAntiFilter, model.EngineModeProfileEmergency,
-			model.EngineModeProfileStreaming, model.EngineModeProfileBanking:
+			model.EngineModeProfileStreaming, model.EngineModeProfileBanking,
+			model.EngineModeProfileP2P:
 		default:
 			o.failWith("این حالت هسته فقط در ویندوز پشتیبانی می‌شود؛ در اندروید حالت «اتوماتیک هوشمند» یا «سرعت و گیمینگ» را انتخاب کنید.")
 			return errors.New("engine mode is not available on android")
@@ -861,6 +887,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		candidate := attempts[i]
 		o.setStage(fmt.Sprintf("در حال تلاش با سرور %d از %d…", tried, len(attempts)))
 		o.waveAttemptSetup(req, ranked, candidate.Node) // wave 1.2.0 multipath pair
+		o.multihopAttemptSetup(ranked, candidate.Node)  // competitor-gap wave: two-hop exit pick
 		if err := o.startCoresForNode(ctx, candidate.Node, req); err != nil {
 			lastErr = err
 			failures[classifyConnectError("start", err)]++
@@ -1250,9 +1277,20 @@ func (o *Orchestrator) launchSingBox(ctx context.Context, req ConnectRequest, op
 	opts.ClashSecret = clashSecret
 	opts.RuleSetDir = o.cfg.RuleSetDir
 	opts.AutoInterface = true
+	// Competitor-gap wave: the two-hop chain wins over the multipath
+	// pair (they are mutually exclusive in one config); applyMultihop
+	// also refuses WARP/upstream-SOCKS routes honestly.
+	multihopApplied := o.applyMultihop(&opts)
 	// Wave 1.2.0: multipath pair, ByeDPI dialer chain, DoQ preference.
 	o.wave.mu.Lock()
-	if o.wave.multipath && o.wave.secondary != nil && opts.UpstreamSocks == "" && opts.WARP == nil {
+	if multihopApplied {
+		// The snapshot must not claim a multipath pair that the chain
+		// replaced.
+		o.wave.multipath = false
+		o.wave.secondary = nil
+		o.wave.secondaryName = ""
+	}
+	if !multihopApplied && o.wave.multipath && o.wave.secondary != nil && opts.UpstreamSocks == "" && opts.WARP == nil {
 		opts.Multipath = true
 		opts.SecondaryNode = o.wave.secondary
 	}
@@ -1270,6 +1308,13 @@ func (o *Orchestrator) launchSingBox(ctx context.Context, req ConnectRequest, op
 	if profile, ok := resilience.ProfileForMode(req.EngineMode); ok && profile.BankingDirect {
 		opts.BankingDirect = true
 	}
+	// Competitor-gap wave: ad/malware blocking (persisted user setting,
+	// default on) and streaming/P2P routing profiles.
+	opts.BlockAds = o.BlockAds()
+	if profile, ok := resilience.ProfileForMode(req.EngineMode); ok {
+		opts.StreamingProfile = profile.Streaming
+		opts.P2PProfile = profile.P2P
+	}
 	sbJSON, err := cores.BuildSingBoxConfig(opts)
 	if err != nil {
 		return err
@@ -1286,7 +1331,8 @@ func (o *Orchestrator) launchSingBox(ctx context.Context, req ConnectRequest, op
 
 // Disconnect cleanly tears down cores, temporary Windows firewall rules, and system proxy.
 func (o *Orchestrator) Disconnect() error {
-	o.finishUsageSession() // wave 1.3.0
+	o.clearMultihopActive() // competitor-gap wave: chain claim ends here
+	o.finishUsageSession()  // wave 1.3.0
 	o.stopHealthMonitor()
 	o.resilienceOnUserDisconnect() // resilience hook: stop automatic reconnects
 	o.ksMu.Lock()
@@ -1856,6 +1902,7 @@ func (o *Orchestrator) setStage(msgFA string) {
 }
 
 func (o *Orchestrator) failWith(msgFA string) {
+	o.clearMultihopActive() // competitor-gap wave: no chain on a failed session
 	o.mu.Lock()
 	o.state = model.StateError
 	o.errorMsgFA = msgFA

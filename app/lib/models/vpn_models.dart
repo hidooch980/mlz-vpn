@@ -694,3 +694,37 @@ String buildShareableDiagnosticsReport({
   }
   return b.toString().trim();
 }
+
+
+/// One bundled core shipped inside the app. Cores update only with a
+/// signed app release; nothing is installed separately on the phone.
+class CoreVersionInfo {
+  final String id;
+  final String name;
+  final String version;
+  final bool bundled;
+  const CoreVersionInfo({
+    required this.id,
+    required this.name,
+    required this.version,
+    this.bundled = true,
+  });
+
+  static List<CoreVersionInfo> listFromSnapshot(Object? raw) {
+    if (raw is! List) return const [];
+    final out = <CoreVersionInfo>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final name = (item['name'] as String?)?.trim() ?? '';
+      final version = (item['version'] as String?)?.trim() ?? '';
+      if (name.isEmpty || version.isEmpty) continue;
+      out.add(CoreVersionInfo(
+        id: (item['id'] as String?) ?? name,
+        name: name,
+        version: version.length > 12 ? version.substring(0, 12) : version,
+        bundled: item['bundled'] != false,
+      ));
+    }
+    return out;
+  }
+}

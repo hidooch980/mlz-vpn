@@ -126,6 +126,13 @@ func BuildSidecarCommand(kind model.CoreKind, listenAddr, user, pass string, tar
 func (m *Manager) StartProcessSidecar(ctx context.Context, kind model.CoreKind, target model.Node) (SidecarInstance, error) {
 	binPath, err := m.ResolveBinaryPath(kind)
 	if err != nil {
+		// Protocols whose config/args are complete but whose binary is
+		// not shipped in this build fail honestly as adapter-ready,
+		// never as a fabricated connection.
+		switch kind {
+		case model.CoreConjure, model.CoreSlipstream, model.CoreAmneziaWG:
+			return nil, fmt.Errorf("%w: باینری %s در این نسخه نیست (%v)", ErrAdapterReady, kind, err)
+		}
 		return nil, err
 	}
 	if binPath == "" {

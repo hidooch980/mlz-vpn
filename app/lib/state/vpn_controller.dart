@@ -161,6 +161,25 @@ class MlzAppState {
   /// Active server name from the snapshot ('' when none reported).
   final String activeNodeName;
 
+  /// Competitor-gap wave: ad/malware block (default on) and multihop
+  /// two-server chain (default off). The engine snapshot is the source
+  /// of truth once it reports `block_ads`/`multihop`; the local
+  /// preference only seeds the switches before the first snapshot.
+  /// [multihopActive]/[multihopExitNodeName] describe the live chain
+  /// only; [multihopStatusFA] is the engine's honest line (active
+  /// chain, or why this connection stayed single-hop).
+  final bool blockAds;
+  final bool blockAdsBusy;
+  final String? blockAdsErrorFA;
+  final bool multihop;
+  final bool multihopBusy;
+  final String? multihopErrorFA;
+  final bool multihopActive;
+  final String? multihopExitNodeName;
+  final String? multihopStatusFA;
+  /// Bundled core versions from the engine snapshot (inside the app).
+  final List<CoreVersionInfo> coreVersions;
+
   AppStrings get strings => AppStrings(language);
 
   const MlzAppState({
@@ -249,6 +268,16 @@ class MlzAppState {
     this.betterServerDismissedKey,
     this.betterServerDismissedAtUnix = 0,
     this.activeNodeName = '',
+    this.blockAds = true,
+    this.blockAdsBusy = false,
+    this.blockAdsErrorFA,
+    this.multihop = false,
+    this.multihopBusy = false,
+    this.multihopErrorFA,
+    this.multihopActive = false,
+    this.multihopExitNodeName,
+    this.multihopStatusFA,
+    this.coreVersions = const [],
   });
 
   static const Object _unset = Object();
@@ -332,6 +361,16 @@ class MlzAppState {
     Object? betterServerDismissedKey = _unset,
     int? betterServerDismissedAtUnix,
     String? activeNodeName,
+    bool? blockAds,
+    bool? blockAdsBusy,
+    Object? blockAdsErrorFA = _unset,
+    bool? multihop,
+    bool? multihopBusy,
+    Object? multihopErrorFA = _unset,
+    bool? multihopActive,
+    Object? multihopExitNodeName = _unset,
+    Object? multihopStatusFA = _unset,
+    List<CoreVersionInfo>? coreVersions,
   }) {
     return MlzAppState(
       connState: connState ?? this.connState,
@@ -456,6 +495,24 @@ class MlzAppState {
       betterServerDismissedAtUnix:
           betterServerDismissedAtUnix ?? this.betterServerDismissedAtUnix,
       activeNodeName: activeNodeName ?? this.activeNodeName,
+      blockAds: blockAds ?? this.blockAds,
+      blockAdsBusy: blockAdsBusy ?? this.blockAdsBusy,
+      blockAdsErrorFA: identical(blockAdsErrorFA, _unset)
+          ? this.blockAdsErrorFA
+          : blockAdsErrorFA as String?,
+      multihop: multihop ?? this.multihop,
+      multihopBusy: multihopBusy ?? this.multihopBusy,
+      multihopErrorFA: identical(multihopErrorFA, _unset)
+          ? this.multihopErrorFA
+          : multihopErrorFA as String?,
+      multihopActive: multihopActive ?? this.multihopActive,
+      multihopExitNodeName: identical(multihopExitNodeName, _unset)
+          ? this.multihopExitNodeName
+          : multihopExitNodeName as String?,
+      multihopStatusFA: identical(multihopStatusFA, _unset)
+          ? this.multihopStatusFA
+          : multihopStatusFA as String?,
+      coreVersions: coreVersions ?? this.coreVersions,
     );
   }
 
@@ -506,6 +563,26 @@ const bool kQaIranMock = bool.fromEnvironment(
 class VpnController extends StateNotifier<MlzAppState> {
   final EngineBridge _bridge;
   Timer? _pollTimer;
+
+  /// Set once by [dispose]. StateNotifier throws a StateError on any
+  /// state access (and on a second dispose) after disposal, but this
+  /// controller has many in-flight futures (prefs load, polls, connect
+  /// replies) that can legitimately finish after teardown — in tests
+  /// and when the provider is recreated. Those late completions must
+  /// be harmless no-ops, not crashes, so state reads/writes after
+  /// dispose are served from [_lastState] and never reach super.
+  bool _disposed = false;
+  MlzAppState _lastState = const MlzAppState();
+
+  @override
+  MlzAppState get state => _disposed ? _lastState : super.state;
+
+  @override
+  set state(MlzAppState value) {
+    _lastState = value;
+    if (_disposed) return;
+    super.state = value;
+  }
 
   /// Wave 2.7.0 connecting watchdog + elapsed ticker + stage poll.
   /// All three live only while an attempt is connecting; every exit
@@ -612,6 +689,8 @@ class VpnController extends StateNotifier<MlzAppState> {
     final anonymous = prefs.getBool('anonymous_mode') ?? false;
     final lite = prefs.getBool('lite_mode') ?? false;
     final healthOptIn = prefs.getBool('health_report_opt_in') ?? false;
+    final blockAds = prefs.getBool('block_ads') ?? true;
+    final multihop = prefs.getBool('multihop') ?? false;
     final language = AppLanguage.fromCode(prefs.getString('app_language'));
     var splitTunnel = SplitTunnelSettings.off;
     final splitRaw = prefs.getString('split_tunnel_json');
@@ -644,6 +723,8 @@ class VpnController extends StateNotifier<MlzAppState> {
       anonymousMode: anonymous,
       liteMode: lite,
       healthReportOptIn: healthOptIn,
+      blockAds: blockAds,
+      multihop: multihop,
       // Lite implies battery saver; heal a stored pair that drifted.
       batterySaver: lite ? true : battery,
       dismissedAnnouncementId: prefs.getString('dismissed_announcement_id'),
@@ -734,6 +815,7 @@ class VpnController extends StateNotifier<MlzAppState> {
         }
       }
     }
+    if (_disposed) return;
     _startConnectingTimers(generation);
     // While the engine walks feed servers and then the emergency chain
     // (WARP -> Psiphon -> Tor), surface the current stage
@@ -743,7 +825,9 @@ class VpnController extends StateNotifier<MlzAppState> {
     _connectProgressTimer = Timer.periodic(const Duration(seconds: 2), (
       _,
     ) async {
-      if (state.connState != VpnConnectionState.connecting) return;
+      if (_disposed || state.connState != VpnConnectionState.connecting) {
+        return;
+      }
       try {
         final snap = await _bridge.getStatus();
         if (generation == _connectGeneration &&
@@ -912,6 +996,7 @@ class VpnController extends StateNotifier<MlzAppState> {
   /// ticker for [generation]. Re-entering while already armed for the
   /// same attempt is a no-op, so snapshot polls never reset the cap.
   void _startConnectingTimers(int generation) {
+    if (_disposed) return;
     if (_connectWatchdogTimer?.isActive ?? false) return;
     _connectElapsedTimer?.cancel();
     _connectElapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -985,6 +1070,7 @@ class VpnController extends StateNotifier<MlzAppState> {
   }
 
   void _startTelemetryPoll() {
+    if (_disposed) return;
     _stopTelemetryPoll();
     _pollTimer = Timer.periodic(
       telemetryPollInterval(liteMode: state.liteMode),
@@ -1001,6 +1087,7 @@ class VpnController extends StateNotifier<MlzAppState> {
 
   @visibleForTesting
   Future<void> pollOnce() async {
+    if (_disposed) return;
     if (state.connState == VpnConnectionState.connected) {
       state = state.copyWith(
         connectedSeconds:
@@ -1129,6 +1216,10 @@ class VpnController extends StateNotifier<MlzAppState> {
           (snap['last_probe_unix'] as num?)?.toInt() ?? state.lastProbeUnix,
       countries: countries,
       country: countries == null ? null : _refreshSelected(countries),
+      coreVersions:
+          CoreVersionInfo.listFromSnapshot(snap['core_versions']).isEmpty
+          ? state.coreVersions
+          : CoreVersionInfo.listFromSnapshot(snap['core_versions']),
       connState: st,
       realDelayMs:
           (stats['real_delay_ms'] as num?)?.toInt() ?? state.realDelayMs,
@@ -1191,6 +1282,19 @@ class VpnController extends StateNotifier<MlzAppState> {
           : state.shutdownPlanFA,
       activeNodeName:
           (snap['active_node_name'] as String?)?.trim() ?? state.activeNodeName,
+      // Competitor-gap wave: only a snapshot carrying the keys may
+      // move these; an older engine keeps the previous values.
+      blockAds: snap['block_ads'] is bool
+          ? snap['block_ads'] as bool
+          : state.blockAds,
+      multihop: snap['multihop'] is bool
+          ? snap['multihop'] as bool
+          : state.multihop,
+      multihopActive: snap['multihop_active'] == true,
+      multihopExitNodeName: _nonEmptyOrNull(snap['multihop_exit_node_name']),
+      multihopStatusFA: snap.containsKey('multihop_status_fa')
+          ? _nonEmptyOrNull(snap['multihop_status_fa'])
+          : state.multihopStatusFA,
     );
     // Wave 2.7.0: arm the connecting watchdog/elapsed ticker for an
     // adopted attempt (tile/boot/reopen) and disarm on every exit
@@ -1250,6 +1354,7 @@ class VpnController extends StateNotifier<MlzAppState> {
   /// connected (15s in lite mode). Silent: a failed refresh keeps the
   /// last real IP and never raises a banner or overlaps a running test.
   void _startIpRefresh() {
+    if (_disposed) return;
     if (_ipRefreshTimer?.isActive ?? false) return;
     if (!_ipAutoTested && !state.ipTesting) {
       _ipAutoTested = true;
@@ -1399,6 +1504,63 @@ class VpnController extends StateNotifier<MlzAppState> {
         anonymousBusy: false,
         anonymousErrorFA:
             'تغییر حالت ناشناس به هسته نرسید و وضعیت قبلی ماند: ${_cleanError(e)}',
+      );
+    }
+  }
+
+  /// Competitor-gap wave ad/malware block. The switch only moves when
+  /// the engine confirms the applied state (next connect); a failure
+  /// keeps the previous state and explains itself in Persian.
+  Future<void> setBlockAds(bool enabled) async {
+    if (state.blockAdsBusy) return;
+    final bridge = _bridge;
+    if (bridge is! GapsBridge) {
+      state = state.copyWith(
+        blockAdsErrorFA: 'مسدودکننده تبلیغ در این نسخه در دسترس نیست.',
+      );
+      return;
+    }
+    state = state.copyWith(blockAdsBusy: true, blockAdsErrorFA: null);
+    try {
+      final applied = await (bridge as GapsBridge)
+          .setBlockAds(enabled)
+          .timeout(const Duration(seconds: 30));
+      state = state.copyWith(blockAdsBusy: false, blockAds: applied);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('block_ads', applied);
+    } catch (e) {
+      state = state.copyWith(
+        blockAdsBusy: false,
+        blockAdsErrorFA:
+            'تغییر مسدودکننده تبلیغ به هسته نرسید و وضعیت قبلی ماند: ${_cleanError(e)}',
+      );
+    }
+  }
+
+  /// Competitor-gap wave multihop (two servers in a row). Same
+  /// confirm-then-move rule as [setBlockAds]; applies next connect.
+  Future<void> setMultihop(bool enabled) async {
+    if (state.multihopBusy) return;
+    final bridge = _bridge;
+    if (bridge is! GapsBridge) {
+      state = state.copyWith(
+        multihopErrorFA: 'چندپرشی در این نسخه در دسترس نیست.',
+      );
+      return;
+    }
+    state = state.copyWith(multihopBusy: true, multihopErrorFA: null);
+    try {
+      final applied = await (bridge as GapsBridge)
+          .setMultihop(enabled)
+          .timeout(const Duration(seconds: 30));
+      state = state.copyWith(multihopBusy: false, multihop: applied);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('multihop', applied);
+    } catch (e) {
+      state = state.copyWith(
+        multihopBusy: false,
+        multihopErrorFA:
+            'تغییر چندپرشی به هسته نرسید و وضعیت قبلی ماند: ${_cleanError(e)}',
       );
     }
   }
@@ -1969,6 +2131,16 @@ class VpnController extends StateNotifier<MlzAppState> {
   /// Android startup). Failures keep the previous values and stay
   /// silent here; explicit actions surface their own errors.
   Future<void> refreshUserFeatures() async {
+    // Competitor-gap switches read back from the engine (source of
+    // truth) whenever settings opens, independent of user features.
+    final gaps = _bridge;
+    if (gaps is GapsBridge) {
+      try {
+        final blockAds = await (gaps as GapsBridge).getBlockAds();
+        final multihop = await (gaps as GapsBridge).getMultihop();
+        state = state.copyWith(blockAds: blockAds, multihop: multihop);
+      } catch (_) {}
+    }
     final bridge = _bridge;
     if (bridge is! UserFeaturesBridge) return;
     final uf = bridge as UserFeaturesBridge;
@@ -2122,14 +2294,32 @@ class VpnController extends StateNotifier<MlzAppState> {
   Future<void> selectUserProfile(EngineModeOption mode) =>
       selectEngineMode(mode);
 
+  /// Idempotent: Riverpod teardown, widget disposal and test
+  /// addTearDown can all reach here, and a second call must be a
+  /// no-op instead of StateNotifier's "used after dispose" StateError.
+  /// Every timer is cancelled and nulled, the bridge is disposed
+  /// exactly once, and super.dispose runs even if the bridge throws.
   @override
   void dispose() {
+    if (_disposed) return;
+    _lastState = super.state;
+    _disposed = true;
     _connectGeneration++;
     _pollTimer?.cancel();
+    _pollTimer = null;
     _stopIpRefresh();
     _stopConnectingTimers();
-    _bridge.dispose();
-    super.dispose();
+    try {
+      // Best-effort: a bridge shutdown error must not crash teardown
+      // or surface as an unhandled async error after disposal.
+      unawaited(() async {
+        try {
+          await _bridge.dispose();
+        } catch (_) {}
+      }());
+    } finally {
+      super.dispose();
+    }
   }
 }
 

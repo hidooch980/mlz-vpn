@@ -386,6 +386,27 @@ func (s *Store) resolve(ctx context.Context, kind Kind, secret string) ([]model.
 	}
 	switch kind {
 	case KindConfig:
+		// Competitor-gap formats: a pasted Clash YAML / sing-box JSON /
+		// base64 blob is parsed with the same auto-detection as
+		// subscriptions and may carry several servers in one entry.
+		if format := parser.DetectSubscriptionFormat(secret); format == parser.FormatClashYAML ||
+			format == parser.FormatSingBoxJSON || format == parser.FormatV2RayB64 {
+			parsed := parser.ParseSubscriptionText(secret)
+			nodes := make([]model.Node, 0, len(parsed))
+			for _, n := range parsed {
+				if parser.IsInsecureTLS(n) || n.Address == "" || n.Port <= 0 {
+					continue
+				}
+				nodes = append(nodes, n)
+				if len(nodes) >= MaxNodesPerEntry {
+					break
+				}
+			}
+			if len(nodes) == 0 {
+				return nil, false, fmt.Errorf("در این کانفیگ هیچ سرور معتبر و امنی پیدا نشد؛ قالب Clash یا sing-box را بررسی کنید")
+			}
+			return nodes, false, nil
+		}
 		if strings.Contains(secret, "\n") {
 			return nil, false, fmt.Errorf("برای چند کانفیگ، لینک اشتراک اضافه کنید؛ اینجا فقط یک کانفیگ تکی پذیرفته می‌شود")
 		}

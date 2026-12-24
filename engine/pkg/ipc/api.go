@@ -270,7 +270,8 @@ func validateConnect(tunnel model.TunnelMode, engine model.EngineMode, country m
 		model.EngineModeDPIDesync, model.EngineModeBatterySaver,
 		model.EngineModeProfileSpeed, model.EngineModeProfileGaming,
 		model.EngineModeProfileAntiFilter, model.EngineModeProfileEmergency,
-		model.EngineModeProfileStreaming, model.EngineModeProfileBanking:
+		model.EngineModeProfileStreaming, model.EngineModeProfileBanking,
+		model.EngineModeProfileP2P:
 	default:
 		return tunnel, engine, country, fmt.Errorf("unknown engine_mode %q", engine)
 	}
