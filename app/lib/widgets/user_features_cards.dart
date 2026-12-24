@@ -702,15 +702,8 @@ class UsageDailyChart extends StatelessWidget {
                               : 4,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(6),
-                            gradient: day.hasData
-                                ? LinearGradient(
-                                    begin: Alignment.bottomCenter,
-                                    end: Alignment.topCenter,
-                                    colors: [c.brandPrimary, c.auroraTeal],
-                                  )
-                                : null,
                             color: day.hasData
-                                ? null
+                                ? c.brandPrimary
                                 : c.borderHairline.withValues(alpha: 0.5),
                           ),
                         ),

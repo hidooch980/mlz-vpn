@@ -62,7 +62,7 @@ func (a *androidRunner) ensureServer() error {
 			WorkingPath:     cache,
 			TempPath:        cache,
 			FixAndroidStack: true,
-			AppVersion:      "2.8.0",
+			AppVersion:      "2.9.0",
 		}); err != nil {
 			androidSetupMu.Unlock()
 			return err

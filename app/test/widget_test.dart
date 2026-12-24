@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets(
-      'MLZ VPN renders cleanly on desktop and mobile with 2 tabs and drawers',
+      'MLZ VPN aurora-minimal: 3 tabs, minimal home, selectors on Servers',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     // No Kotlin side in widget tests: answer engine calls at once so the
@@ -26,13 +26,23 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: MlzVpnApp()));
     await tester.pumpAndSettle();
 
+    // Wave 2.9.0: three tabs; home is minimal (orb + two cards).
     expect(find.text('خانه'), findsOneWidget);
+    expect(find.text('سرورها'), findsOneWidget);
     expect(find.text('تنظیمات'), findsOneWidget);
     expect(find.text('اتصال'), findsOneWidget);
+    expect(find.text('سرور'), findsOneWidget);
+    expect(find.text('سرعت و آی‌پی خروجی'), findsOneWidget);
+    expect(find.text('پینگ واقعی'), findsWidgets);
+    expect(find.text('دانلود واقعی'), findsOneWidget);
+
+    // Selectors, profiles, telemetry and the IP test live on Servers.
+    await tester.tap(find.text('سرورها'));
+    await tester.pumpAndSettle();
+    expect(find.text('سرور فعلی'), findsOneWidget);
     expect(find.text('تست آی‌پی'), findsOneWidget);
     expect(find.text('کشور اتصال'), findsOneWidget);
     expect(find.text('حالت / هسته'), findsOneWidget);
-    expect(find.text('پینگ واقعی'), findsOneWidget);
 
     // Country sliding drawer
     await tester.tap(find.text('کشور اتصال'));
@@ -40,7 +50,7 @@ void main() {
     expect(find.text('انتخاب کشور (اتوماتیک یا دستی)'), findsOneWidget);
     await tester.tap(find.textContaining('آلمان').first);
     await tester.pumpAndSettle();
-    expect(find.textContaining('آلمان'), findsOneWidget);
+    expect(find.textContaining('آلمان'), findsWidgets);
 
     // Core/Auto Mode sliding drawer
     await tester.tap(find.text('حالت / هسته'));
@@ -53,7 +63,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('ضدفیلتر Xray'));
     await tester.pumpAndSettle();
-    expect(find.text('ضدفیلتر Xray'), findsOneWidget);
+    expect(find.text('ضدفیلتر Xray'), findsWidgets);
 
     // Settings screen (no overflow!)
     await tester.tap(find.text('تنظیمات'));
@@ -68,5 +78,12 @@ void main() {
     await tester.tap(find.text('خانه'));
     await tester.pumpAndSettle();
     expect(find.text('اتصال'), findsOneWidget);
+    // Servers and Settings also lay out at mobile width.
+    await tester.tap(find.text('سرورها'));
+    await tester.pumpAndSettle();
+    expect(find.text('سرور فعلی'), findsOneWidget);
+    await tester.tap(find.text('تنظیمات'));
+    await tester.pumpAndSettle();
+    expect(find.text('عیب‌یابی هوشمند و خودترمیمی'), findsOneWidget);
   });
 }

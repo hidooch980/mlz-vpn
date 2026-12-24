@@ -1,18 +1,21 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
 /// Aurora design system for MLZ VPN.
 ///
-/// One identity across Windows and Android: a deep canvas lit by a soft
-/// aurora halo whose colour follows the connection state, glass cards with a
-/// luminous hairline edge, pill navigation and large, calm Persian type.
+/// Wave 2.9.0 aurora-minimal (design 1): radial navy canvas, one soft
+/// halo, a simple glass connect orb, flat translucent cards (radius 20)
+/// and pill navigation with a solid teal active tab.
 /// Every screen is built from the tokens and primitives in this file so the
 /// two platforms and the two brightnesses never drift apart.
 class MlzColors extends ThemeExtension<MlzColors> {
   final Color canvas;
   final Color canvasDeep;
+
+  /// Wave 2.9.0 aurora-minimal: centre colour of the radial canvas
+  /// (deep navy glow at the top fading into [canvas]).
+  final Color canvasGlow;
   final Color glassCard;
   final Color elevatedSurface;
   final Color borderHairline;
@@ -28,9 +31,13 @@ class MlzColors extends ThemeExtension<MlzColors> {
   final Color error;
   final Color shadow;
 
+  /// Text/icon colour on a filled brand (teal) surface.
+  final Color onBrand;
+
   const MlzColors({
     required this.canvas,
     required this.canvasDeep,
+    required this.canvasGlow,
     required this.glassCard,
     required this.elevatedSurface,
     required this.borderHairline,
@@ -45,55 +52,61 @@ class MlzColors extends ThemeExtension<MlzColors> {
     required this.warning,
     required this.error,
     required this.shadow,
+    required this.onBrand,
   });
 
   static const dark = MlzColors(
-    canvas: Color(0xFF070B16),
-    canvasDeep: Color(0xFF04060E),
-    glassCard: Color(0xB3121A2E),
-    elevatedSurface: Color(0xFF1A2440),
-    borderHairline: Color(0x2E9DB4D8),
+    canvas: Color(0xFF071521),
+    canvasDeep: Color(0xFF071521),
+    canvasGlow: Color(0xFF123A4A),
+    glassCard: Color(0x0DFFFFFF),
+    elevatedSurface: Color(0x14FFFFFF),
+    borderHairline: Color(0x17FFFFFF),
     specularHighlight: Color(0x2EFFFFFF),
-    textPrimary: Color(0xFFF6F9FF),
-    textMuted: Color(0xFF9AA9C4),
-    brandPrimary: Color(0xFF38BDF8),
-    brandSecondary: Color(0xFF6366F1),
+    textPrimary: Color(0xFFEAF6F8),
+    textMuted: Color(0xFF93B3BC),
+    brandPrimary: Color(0xFF2DD4BF),
+    brandSecondary: Color(0xFF38BDF8),
     auroraTeal: Color(0xFF2DD4BF),
-    auroraViolet: Color(0xFFA78BFA),
-    connectedGlow: Color(0xFF34D399),
+    auroraViolet: Color(0xFF38BDF8),
+    connectedGlow: Color(0xFF2DD4BF),
     warning: Color(0xFFFBBF24),
     error: Color(0xFFFB7185),
     shadow: Color(0x66000000),
+    onBrand: Color(0xFF04211C),
   );
 
   static const light = MlzColors(
-    canvas: Color(0xFFEEF3FB),
-    canvasDeep: Color(0xFFDFE9F7),
+    canvas: Color(0xFFEFF7F7),
+    canvasDeep: Color(0xFFEFF7F7),
+    canvasGlow: Color(0xFFD9EDED),
     glassCard: Color(0xD9FFFFFF),
-    elevatedSurface: Color(0xFFE4EDFA),
-    borderHairline: Color(0x1F1E3A5F),
+    elevatedSurface: Color(0xFFE0EFEF),
+    borderHairline: Color(0x1F0B3B3B),
     specularHighlight: Color(0xE6FFFFFF),
-    textPrimary: Color(0xFF0B1730),
-    textMuted: Color(0xFF52637E),
-    brandPrimary: Color(0xFF0284C7),
-    brandSecondary: Color(0xFF4F46E5),
+    textPrimary: Color(0xFF0B2530),
+    textMuted: Color(0xFF52707A),
+    brandPrimary: Color(0xFF0D9488),
+    brandSecondary: Color(0xFF0284C7),
     auroraTeal: Color(0xFF0D9488),
-    auroraViolet: Color(0xFF7C3AED),
+    auroraViolet: Color(0xFF0284C7),
     connectedGlow: Color(0xFF059669),
     warning: Color(0xFFD97706),
     error: Color(0xFFE11D48),
-    shadow: Color(0x1F1E3A5F),
+    shadow: Color(0x1F0B3B3B),
+    onBrand: Color(0xFFFFFFFF),
   );
 
   bool get isDark => canvas.computeLuminance() < 0.2;
 
   /// The three-stop aurora sweep used for the logo, active pills and rings.
-  List<Color> get auroraGradient => [auroraTeal, brandPrimary, auroraViolet];
+  List<Color> get auroraGradient => [auroraTeal, brandSecondary];
 
   @override
   MlzColors copyWith({
     Color? canvas,
     Color? canvasDeep,
+    Color? canvasGlow,
     Color? glassCard,
     Color? elevatedSurface,
     Color? borderHairline,
@@ -108,10 +121,12 @@ class MlzColors extends ThemeExtension<MlzColors> {
     Color? warning,
     Color? error,
     Color? shadow,
+    Color? onBrand,
   }) {
     return MlzColors(
       canvas: canvas ?? this.canvas,
       canvasDeep: canvasDeep ?? this.canvasDeep,
+      canvasGlow: canvasGlow ?? this.canvasGlow,
       glassCard: glassCard ?? this.glassCard,
       elevatedSurface: elevatedSurface ?? this.elevatedSurface,
       borderHairline: borderHairline ?? this.borderHairline,
@@ -126,6 +141,7 @@ class MlzColors extends ThemeExtension<MlzColors> {
       warning: warning ?? this.warning,
       error: error ?? this.error,
       shadow: shadow ?? this.shadow,
+      onBrand: onBrand ?? this.onBrand,
     );
   }
 
@@ -136,6 +152,7 @@ class MlzColors extends ThemeExtension<MlzColors> {
     return MlzColors(
       canvas: mix(canvas, other.canvas),
       canvasDeep: mix(canvasDeep, other.canvasDeep),
+      canvasGlow: mix(canvasGlow, other.canvasGlow),
       glassCard: mix(glassCard, other.glassCard),
       elevatedSurface: mix(elevatedSurface, other.elevatedSurface),
       borderHairline: mix(borderHairline, other.borderHairline),
@@ -150,6 +167,7 @@ class MlzColors extends ThemeExtension<MlzColors> {
       warning: mix(warning, other.warning),
       error: mix(error, other.error),
       shadow: mix(shadow, other.shadow),
+      onBrand: mix(onBrand, other.onBrand),
     );
   }
 }
@@ -159,7 +177,7 @@ abstract final class MlzRadii {
   static const double chip = 999;
   static const double small = 14;
   static const double medium = 20;
-  static const double card = 26;
+  static const double card = 20;
   static const double sheet = 32;
 }
 
@@ -182,27 +200,31 @@ class MlzTheme {
   static ThemeData light() => _build(MlzColors.light, Brightness.light);
 
   static ThemeData _build(MlzColors c, Brightness brightness) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: c.brandPrimary,
-      brightness: brightness,
-    ).copyWith(
-      primary: c.brandPrimary,
-      secondary: c.connectedGlow,
-      tertiary: c.auroraViolet,
-      error: c.error,
-      surface: c.glassCard,
-      onSurface: c.textPrimary,
-    );
-
-    TextStyle style(double size, FontWeight weight, Color color,
-            {double height = 1.45}) =>
-        TextStyle(
-          fontFamily: 'Vazirmatn',
-          fontSize: size,
-          fontWeight: weight,
-          color: color,
-          height: height,
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: c.brandPrimary,
+          brightness: brightness,
+        ).copyWith(
+          primary: c.brandPrimary,
+          secondary: c.connectedGlow,
+          tertiary: c.auroraViolet,
+          error: c.error,
+          surface: c.glassCard,
+          onSurface: c.textPrimary,
         );
+
+    TextStyle style(
+      double size,
+      FontWeight weight,
+      Color color, {
+      double height = 1.45,
+    }) => TextStyle(
+      fontFamily: 'Vazirmatn',
+      fontSize: size,
+      fontWeight: weight,
+      color: color,
+      height: height,
+    );
 
     return ThemeData(
       useMaterial3: true,
@@ -231,14 +253,14 @@ class MlzTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: c.brandPrimary,
-          foregroundColor: Colors.white,
+          foregroundColor: c.onBrand,
           disabledBackgroundColor: c.elevatedSurface,
           disabledForegroundColor: c.textMuted,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(MlzRadii.chip),
           ),
-          textStyle: style(13, FontWeight.w800, Colors.white),
+          textStyle: style(13, FontWeight.w800, c.onBrand),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -307,10 +329,10 @@ class MlzTheme {
   }
 }
 
-/// The living Aurora backdrop: deep canvas, two soft colour fields and a
-/// faint star grid. [accent] is the connection-state colour, so the whole
-/// room changes mood with the tunnel — calm blue, amber while searching,
-/// emerald when protected, rose on failure.
+/// Wave 2.9.0 aurora-minimal backdrop (design 1): one radial navy
+/// gradient — [MlzColors.canvasGlow] at the top fading into
+/// [MlzColors.canvas] — plus a single soft halo in the connection-state
+/// colour behind the top of the screen. No star grid, no stacked glows.
 class AuroraBackground extends StatelessWidget {
   final Widget child;
   final Color? accent;
@@ -321,62 +343,45 @@ class AuroraBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.mlz;
     final glow = accent ?? c.brandPrimary;
-    final dark = c.isDark;
-    // Wave 2.4.0 lite mode: plain canvas gradient, no halos/star grid.
-    if (MediaQuery.disableAnimationsOf(context)) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [c.canvas, c.canvasDeep],
-          ),
+    final base = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: const Alignment(0, -1.25),
+          radius: 1.35,
+          colors: [c.canvasGlow, c.canvas],
+          stops: const [0, 0.62],
         ),
-        child: child,
-      );
+      ),
+      child: const SizedBox.expand(),
+    );
+    // Lite mode: plain radial canvas, no halo layer.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return Stack(fit: StackFit.expand, children: [base, child]);
     }
     return Stack(
       fit: StackFit.expand,
       children: [
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 700),
-          curve: Curves.easeOutCubic,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [c.canvas, c.canvasDeep],
-            ),
-          ),
-        ),
-        PositionedDirectional(
-          top: -190,
-          start: -130,
-          child: _Halo(
-            size: 430,
-            color: glow.withValues(alpha: dark ? 0.30 : 0.20),
-          ),
-        ),
-        PositionedDirectional(
-          top: -120,
-          end: -170,
-          child: _Halo(
-            size: 400,
-            color: c.auroraViolet.withValues(alpha: dark ? 0.20 : 0.14),
-          ),
-        ),
-        PositionedDirectional(
-          bottom: -240,
-          start: -80,
-          child: _Halo(
-            size: 460,
-            color: c.auroraTeal.withValues(alpha: dark ? 0.13 : 0.10),
-          ),
-        ),
-        Positioned.fill(
-          child: CustomPaint(
-            painter: _StarGridPainter(
-              color: c.textPrimary.withValues(alpha: dark ? 0.045 : 0.05),
+        base,
+        Positioned(
+          top: -170,
+          left: 0,
+          right: 0,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 700),
+              curve: Curves.easeOutCubic,
+              width: 380,
+              height: 380,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    glow.withValues(alpha: c.isDark ? 0.16 : 0.12),
+                    glow.withValues(alpha: 0),
+                  ],
+                  stops: const [0, 1],
+                ),
+              ),
             ),
           ),
         ),
@@ -386,50 +391,10 @@ class AuroraBackground extends StatelessWidget {
   }
 }
 
-class _Halo extends StatelessWidget {
-  final double size;
-  final Color color;
-  const _Halo({required this.size, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 700),
-      curve: Curves.easeOutCubic,
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(
-          colors: [color, color.withValues(alpha: 0)],
-          stops: const [0, 1],
-        ),
-      ),
-    );
-  }
-}
-
-class _StarGridPainter extends CustomPainter {
-  final Color color;
-  const _StarGridPainter({required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = color;
-    const step = 34.0;
-    for (var x = step / 2; x < size.width; x += step) {
-      for (var y = step / 2; y < size.height; y += step) {
-        canvas.drawCircle(Offset(x, y), 1, paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_StarGridPainter old) => old.color != color;
-}
-
-/// Glass card: blurred fill, luminous hairline, top specular edge and a soft
-/// drop shadow. [accent] tints the edge and adds a faint outer glow.
+/// Wave 2.9.0 aurora-minimal card: flat translucent fill, one hairline
+/// border, radius 20. [accent] tints the border. No backdrop blur —
+/// the preview cards are plain glass and blur was the expensive part
+/// on weak GPUs.
 class SpatialGlassCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -452,57 +417,16 @@ class SpatialGlassCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.mlz;
     final radius = BorderRadius.circular(borderRadius);
-    final edge = borderColorOverride ??
+    final edge =
+        borderColorOverride ??
         (accent != null ? accent!.withValues(alpha: 0.45) : c.borderHairline);
-    // Wave 2.4.0 lite mode: no backdrop blur or soft shadows, which
-    // are the expensive parts on weak GPUs.
-    final lite = MediaQuery.disableAnimationsOf(context);
-
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: lite
-            ? null
-            : [
-                BoxShadow(
-                  color: c.shadow,
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
-                ),
-                if (accent != null)
-                  BoxShadow(
-                    color: accent!.withValues(alpha: c.isDark ? 0.16 : 0.10),
-                    blurRadius: 30,
-                    spreadRadius: -6,
-                    offset: const Offset(0, 6),
-                  ),
-              ],
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: _glassInner(context, c, radius, edge, lite),
-      ),
-    );
-  }
-
-  Widget _glassInner(BuildContext context, MlzColors c, BorderRadius radius,
-      Color edge, bool lite) {
-    final inner = AnimatedContainer(
+    return AnimatedContainer(
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         borderRadius: radius,
+        color: c.glassCard,
         border: Border.all(color: edge, width: 1),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color.alphaBlend(
-                c.specularHighlight.withValues(alpha: c.isDark ? 0.10 : 0.35),
-                c.glassCard),
-            c.glassCard,
-          ],
-        ),
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -512,21 +436,17 @@ class SpatialGlassCard extends StatelessWidget {
                 onTap: onTap,
                 borderRadius: radius,
                 splashColor: (accent ?? c.brandPrimary).withValues(alpha: 0.10),
-                highlightColor:
-                    (accent ?? c.brandPrimary).withValues(alpha: 0.05),
+                highlightColor: (accent ?? c.brandPrimary).withValues(
+                  alpha: 0.05,
+                ),
                 child: Padding(padding: padding, child: child),
               ),
       ),
     );
-    if (lite) return inner;
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-      child: inner,
-    );
   }
 }
 
-/// Gradient icon tile used at the head of cards and rows.
+/// Flat tinted icon tile used at the head of cards and rows.
 class IconBadge extends StatelessWidget {
   final IconData icon;
   final Color color;
@@ -547,14 +467,7 @@ class IconBadge extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(size * 0.36),
-        gradient: LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [
-            color.withValues(alpha: c.isDark ? 0.30 : 0.18),
-            color.withValues(alpha: c.isDark ? 0.12 : 0.08),
-          ],
-        ),
+        color: color.withValues(alpha: c.isDark ? 0.12 : 0.10),
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Icon(icon, size: size * 0.52, color: color),
@@ -663,7 +576,8 @@ class _PulseDotState extends State<_PulseDot>
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: widget.color.withValues(
-              alpha: widget.pulsing ? 0.45 + _ctrl.value * 0.55 : 1),
+            alpha: widget.pulsing ? 0.45 + _ctrl.value * 0.55 : 1,
+          ),
           boxShadow: [
             BoxShadow(
               color: widget.color.withValues(alpha: 0.55),
@@ -701,11 +615,7 @@ class SectionHeader extends StatelessWidget {
           margin: const EdgeInsets.only(top: 2),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(MlzRadii.chip),
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: c.auroraGradient,
-            ),
+            color: c.brandPrimary,
           ),
         ),
         const SizedBox(width: 10),
@@ -727,7 +637,10 @@ class SectionHeader extends StatelessWidget {
                 Text(
                   subtitle!,
                   style: TextStyle(
-                      color: c.textMuted, fontSize: 11.5, height: 1.55),
+                    color: c.textMuted,
+                    fontSize: 11.5,
+                    height: 1.55,
+                  ),
                 ),
               ],
             ],
@@ -768,12 +681,7 @@ class AuroraSheet extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              Color.alphaBlend(
-                  c.brandPrimary.withValues(alpha: c.isDark ? 0.10 : 0.06),
-                  c.canvas),
-              c.canvas,
-            ],
+            colors: [Color.alphaBlend(c.canvasGlow, c.canvas), c.canvas],
           ),
         ),
         child: SafeArea(
@@ -790,7 +698,7 @@ class AuroraSheet extends StatelessWidget {
                     height: 5,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(MlzRadii.chip),
-                      gradient: LinearGradient(colors: c.auroraGradient),
+                      color: c.brandPrimary,
                     ),
                   ),
                 ),
@@ -877,7 +785,7 @@ class GlassIconButton extends StatelessWidget {
   }
 }
 
-/// Brand mark: aurora tile with the shield logo.
+/// Brand mark: shield logo on a flat tinted tile.
 class BrandMark extends StatelessWidget {
   final double size;
   const BrandMark({super.key, this.size = 38});
@@ -891,25 +799,13 @@ class BrandMark extends StatelessWidget {
       padding: EdgeInsets.all(size * 0.16),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(size * 0.34),
-        gradient: LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [
-            c.auroraTeal.withValues(alpha: 0.9),
-            c.brandPrimary,
-            c.brandSecondary,
-          ],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: c.brandPrimary.withValues(alpha: 0.40),
-            blurRadius: 16,
-            offset: const Offset(0, 5),
-          ),
-        ],
+        color: c.brandPrimary.withValues(alpha: c.isDark ? 0.14 : 0.12),
+        border: Border.all(color: c.brandPrimary.withValues(alpha: 0.35)),
       ),
-      child:
-          Image.asset('assets/icon/logo_shield.png', semanticLabel: 'MLZ VPN'),
+      child: Image.asset(
+        'assets/icon/logo_shield.png',
+        semanticLabel: 'MLZ VPN',
+      ),
     );
   }
 }
