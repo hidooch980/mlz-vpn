@@ -13,8 +13,14 @@ of the best few servers in that country.
    URI parser (vless, vmess, trojan, ss, hysteria2, tuic). Wave 2.5.0 tiers
    (research 2026-12-22): primary = CNT-Cafe/Public-Configs (claimed
    Iran-IP testing, monitored, never the only source), 0xRadikal
-   verified/top100, Au1rxx; strict = itsyebekhe/PSG and
-   morpheusadam/v2ray-config behind the full filter; raw reserves
+   verified/top100, Au1rxx (its TR/AE by-country files 404ed and were
+   removed 2026-12-24); strict = itsyebekhe/PSG and
+   morpheusadam/v2ray-config (incl. verified-iran/tuic/hysteria2
+   bundles) and lagzian/SS-Collector per-country files (TR, AE, DE, NL,
+   FI, FR, GB, SE, SG, JP) behind the full filter; raw reserves include
+   miladtahanian/V2RayScrapeByCountry per-country files, Argh73
+   per-protocol files (Hysteria2/TUIC/Trojan) and dedicated TR/AE files
+   (rzashakeri/v2ray-configs, AmirVoid12/Free-Configs), plus
    (Alirewa, MatinGhanbari, barry-far, and the older collectors) feed this
    test pipeline only. Nothing from any tier is published untested, and
    `feedgen -sources` without `-test` now refuses to sign.
@@ -46,8 +52,11 @@ of the best few servers in that country.
    best server of each transport family present (Reality, XHTTP, CDN, UDP,
    other), then fill by score; at most 2 per exit IP and at most half of a
    country's slots from one upstream source; Iranian exits excluded.
-   Countries are ordered DE, NL, FI, FR, GB, US, TR, AE, SE, CA, SG, JP, then
-   the rest by number of passing servers.
+   Countries are ordered TR, AE, DE, NL, FI, FR, GB, SE, SG, JP, US, CA
+   (near-Iran first, 2026-12-24), then the rest by number of passing
+   servers. Global share caps on the published feed: no country over
+   20%, no transport over 40%, no protocol over 45%; if healthy nodes
+   are scarce the feed is smaller and balanced, never padded.
 7. **Publish**: region = exit country, weight = score, tags =
    `["verified", <transport>]`, and the display name is rewritten to e.g.
    `🇩🇪 DE-01 reality` (removes Telegram channel adverts; the flag keeps

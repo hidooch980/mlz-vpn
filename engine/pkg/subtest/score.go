@@ -63,7 +63,9 @@ func Score(r Result) float64 {
 
 // PreferredCountries come first in the feed, in this order; every other
 // country found follows, ordered by how many servers passed.
-var PreferredCountries = []string{"DE", "NL", "FI", "FR", "GB", "US", "TR", "AE", "SE", "CA", "SG", "JP"}
+// Near-Iran exits first (2026-12-24): TR/AE were starved (1 and 0 nodes)
+// while DE led the list.
+var PreferredCountries = []string{"TR", "AE", "DE", "NL", "FI", "FR", "GB", "SE", "SG", "JP", "US", "CA"}
 
 // ExcludedCountries are exits that defeat the purpose (an Iranian exit is
 // still behind the national filter).
@@ -196,16 +198,24 @@ func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
 
 func round3(v float64) float64 { return math.Round(v*1000) / 1000 }
 
-// CapFeedShare applies the global share caps to the final selected feed
-// (wave 2.5.0): no transport and no single credential/operator may hold
-// more than half / maxPerIdentity of the published nodes, and the feed
-// is truncated to limit. Order is preserved (best first per country).
+// CapFeedShare applies the global share caps to the final selected feed:
+// no transport over 40%, no protocol over 45%, no exit country over 20%
+// and no single credential/operator over maxPerIdentity of the published
+// nodes (2026-12-24: tightened from "half the feed", which let
+// VLESS/Reality dominate and starved TR/AE). If healthy nodes are scarce
+// the feed is simply smaller and balanced; nothing is padded. Order is
+// preserved (near-Iran countries first, best first inside each country),
+// so TR/AE keep their share before the caps bind.
 func CapFeedShare(selected []Result, limit int) []Result {
 	if limit <= 0 {
 		limit = len(selected)
 	}
-	perTransportCap := max(2, (limit+1)/2)
+	perTransportCap := max(2, limit*2/5)
+	perProtocolCap := max(2, limit*9/20)
+	perCountryCap := max(4, limit/5)
 	perTransport := map[string]int{}
+	perProtocol := map[string]int{}
+	perCountry := map[string]int{}
 	perIdentity := map[string]int{}
 	out := make([]Result, 0, min(limit, len(selected)))
 	for _, r := range selected {
@@ -215,11 +225,19 @@ func CapFeedShare(selected []Result, limit int) []Result {
 		if perTransport[r.Transport] >= perTransportCap {
 			continue
 		}
+		if r.Node.Protocol != "" && perProtocol[r.Node.Protocol] >= perProtocolCap {
+			continue
+		}
+		if r.Country != "" && perCountry[r.Country] >= perCountryCap {
+			continue
+		}
 		id := IdentityKey(r.Node)
 		if id != "" && perIdentity[id] >= maxPerIdentity {
 			continue
 		}
 		perTransport[r.Transport]++
+		perProtocol[r.Node.Protocol]++
+		perCountry[r.Country]++
 		if id != "" {
 			perIdentity[id]++
 		}
