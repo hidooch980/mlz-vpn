@@ -66,6 +66,23 @@ func bundledSidecarSHA256(base string) string {
 	switch base {
 	case "dnstt-client":
 		return strings.ToLower(strings.TrimSpace(pinnedDNSTTClientSHA256))
+	case "usque":
+		return strings.ToLower(strings.TrimSpace(pinnedUsqueSHA256))
+	case "ciadpi":
+		return strings.ToLower(strings.TrimSpace(pinnedByeDPISHA256))
+	}
+	return ""
+}
+
+// androidLibSHA256 maps a bundled Android libmlz_*.so to its per-ABI
+// pinned digest (wave 3.0.0). Empty means this build does not ship that
+// binary for this ABI and it must never execute.
+func androidLibSHA256(lib string) string {
+	bins := AndroidFallbackBinaries(".")
+	for _, p := range []PinnedBinary{bins.Psiphon, bins.Tor, bins.Lyrebird, bins.Usque, bins.ByeDPI, bins.Xray, bins.DNSTT} {
+		if p.File == lib {
+			return strings.ToLower(strings.TrimSpace(p.SHA256))
+		}
 	}
 	return ""
 }

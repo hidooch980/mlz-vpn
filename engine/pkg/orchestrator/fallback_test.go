@@ -256,7 +256,7 @@ func TestDefaultChainPerPlatform(t *testing.T) {
 		return out
 	}
 	desktop := kinds(fallback.DefaultChain(fallback.ChainConfig{StateDir: t.TempDir()}))
-	if len(desktop) != 3 || desktop[0] != model.CoreWARP || desktop[1] != model.CorePsiphon || desktop[2] != model.CoreTor {
+	if len(desktop) != 4 || desktop[0] != model.CoreWARP || desktop[1] != model.CoreUsque || desktop[2] != model.CorePsiphon || desktop[3] != model.CoreTor {
 		t.Fatalf("desktop chain = %v", desktop)
 	}
 	android := kinds(fallback.DefaultChain(fallback.ChainConfig{StateDir: t.TempDir(), Android: true}))
@@ -266,9 +266,9 @@ func TestDefaultChainPerPlatform(t *testing.T) {
 	if o := New(Config{DisableFallback: true}, nil); len(o.fallbacks) != 0 {
 		t.Fatal("DisableFallback must leave the chain empty")
 	}
-	// Wave 2.1.0: with native-library sidecars bundled, Android gets the
-	// full WARP -> Psiphon -> Tor chain (fail-closed at Resolve time).
-	if o := New(Config{AndroidLibDir: "/data/lib"}, nil); len(o.fallbacks) != 3 {
+	// Wave 3.0.0: with native-library sidecars bundled, Android gets the
+	// full WARP -> usque -> Psiphon -> Tor chain (fail-closed at Resolve).
+	if o := New(Config{AndroidLibDir: "/data/lib"}, nil); len(o.fallbacks) != 4 {
 		t.Fatalf("android orchestrator chain = %v", kinds(o.fallbacks))
 	}
 }

@@ -29,10 +29,12 @@ type Transport interface {
 	Stop()
 }
 
-// Order is the failover order after the signed feed servers: WARP is fastest
-// and needs no extra binary, Psiphon has the widest transport mix, Tor over
-// Snowflake/obfs4 is the slow last resort.
-var Order = []model.CoreKind{model.CoreWARP, model.CorePsiphon, model.CoreTor}
+// Order is the failover order after the signed feed servers: WARP
+// WireGuard is fastest and needs no extra binary; usque is the same free
+// WARP network over MASQUE/HTTP-3 (QUIC/443) for networks that block
+// WireGuard UDP; Psiphon has the widest transport mix; Tor over
+// Snowflake/obfs4/WebTunnel is the slow last resort.
+var Order = []model.CoreKind{model.CoreWARP, model.CoreUsque, model.CorePsiphon, model.CoreTor}
 
 // ChainConfig selects and configures the default transports.
 type ChainConfig struct {
@@ -52,6 +54,9 @@ func DefaultChain(cfg ChainConfig) []Transport {
 		return chain
 	}
 	tor := &torTransport{cfg: cfg}
+	chain = append(chain, &sidecarTransport{kind: model.CoreUsque, budget: 75 * time.Second, start: func(ctx context.Context) (*cores.SidecarProcess, error) {
+		return cores.StartUsque(ctx, cfg.Binaries, filepath.Join(cfg.StateDir, "usque"), 30*time.Second)
+	}})
 	return append(chain,
 		&sidecarTransport{kind: model.CorePsiphon, budget: 90 * time.Second, start: func(ctx context.Context) (*cores.SidecarProcess, error) {
 			return cores.StartPsiphon(ctx, cfg.Binaries, filepath.Join(cfg.StateDir, "psiphon"), 75*time.Second)
@@ -110,6 +115,8 @@ func DisplayName(kind model.CoreKind) string {
 	switch kind {
 	case model.CoreWARP:
 		return "Cloudflare WARP"
+	case model.CoreUsque:
+		return "Cloudflare WARP MASQUE (usque)"
 	case model.CorePsiphon:
 		return "سایفون (Psiphon)"
 	case model.CoreTor:

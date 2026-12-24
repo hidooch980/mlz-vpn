@@ -1039,7 +1039,7 @@ func (o *Orchestrator) tryFallback(ctx context.Context, t fallback.Transport, re
 	// Tor circuits and fresh Psiphon tunnels are slow to carry the first
 	// request; give the end-to-end probe more room than for feed servers.
 	perProbe := 8 * time.Second
-	if t.Kind() == model.CoreTor || t.Kind() == model.CorePsiphon {
+	if t.Kind() == model.CoreTor || t.Kind() == model.CorePsiphon || t.Kind() == model.CoreUsque {
 		perProbe = 15 * time.Second
 	}
 	delay, err := o.verifyTunnel(ctx, perProbe)
@@ -1389,14 +1389,15 @@ func (o *Orchestrator) diagnose(ctx context.Context) (model.DiagnosticsReport, d
 }
 
 // resilientEngineMode keeps automatic repairs runnable on every platform.
-// Android ships only sing-box (no Xray binary), so the Windows-oriented
-// anti-DPI Xray mode must degrade to the automatic sing-box selection instead
+// Wave 3.0.0: Android bundles a hash-pinned Xray binary (arm64/amd64), so
+// the anti-DPI Xray mode runs there too; only ABIs without an official
+// Xray build (armeabi-v7a) degrade to automatic sing-box selection instead
 // of leaving the user disconnected with an unsupported-mode error.
 func (o *Orchestrator) resilientEngineMode(mode model.EngineMode) model.EngineMode {
 	if mode == "" {
 		return model.EngineModeAuto
 	}
-	if o.cfg.AndroidLibDir != "" && mode == model.EngineModeXrayAntiDPI {
+	if o.cfg.AndroidLibDir != "" && mode == model.EngineModeXrayAntiDPI && !cores.AndroidXrayAvailable(o.cfg.AndroidLibDir) {
 		return model.EngineModeAuto
 	}
 	return mode

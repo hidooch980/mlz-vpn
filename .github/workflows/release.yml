@@ -54,6 +54,24 @@ env:
   # pinned source module zip from proxy.golang.org is SHA-256 checked and built here.
   DNSTT_VERSION: 'v1.20260501.0'
   DNSTT_MODULE_SHA256: 'e19ef0719ec5de95b5fc38f6ea36646a46e815e22c78b56f25a8dbb399866ee5'
+  # Wave 3.0.0 real cores. usque (WARP MASQUE, Diniboy1123/usque) and
+  # ByeDPI (ciadpi, hufrea/byedpi): official release zips on Windows/
+  # Linux/macOS, pinned-source builds with the NDK on Android (usque
+  # publishes android arm64 only; byedpi publishes no Android build).
+  # Xray-core Android: official arm64/amd64 zips of the same pinned
+  # XRAY_VERSION; upstream has no android arm32 build, so armeabi-v7a
+  # honestly ships without Xray and fails closed there.
+  USQUE_VERSION: 'v5.0.0'
+  USQUE_SOURCE_COMMIT: '671805cc9fd54748ace416710c886d556fb33bd0'
+  USQUE_WINDOWS_SHA256: '0d0f9d9083386a3e73922839d9ade8bcdd1347d12534a5b944e1850865484dd3'
+  USQUE_LINUX_SHA256: '5a59df1db181e4bb3b8f362534c033d5a547477656c231b6bea906b01ce7be72'
+  USQUE_DARWIN_ARM64_SHA256: '839cf55b34e16ea3b5746c5a097b569f3f89302681cd1cf293e42d5928ec6fa0'
+  BYEDPI_VERSION: 'v0.17.3'
+  BYEDPI_SOURCE_COMMIT: '7efde1b1296eaaa187b70e951894dde17527489c'
+  BYEDPI_WINDOWS_SHA256: '70d2c94147193cb915f9c6eb5144b8d404dacbcfa90bda2383b6b211afafa456'
+  BYEDPI_LINUX_SHA256: '98f73c32eacb571ebd88d790f6376ed9e70f02d44c1fe862472ecea75cd7117d'
+  XRAY_ANDROID_ARM64_SHA256: 'edcefc25b9b3195b11e18624c8269a969d6aabc39c6298a9a5ab29de15d46f3b'
+  XRAY_ANDROID_AMD64_SHA256: '48c266cdb9660dade968814e2f91d84e6aff534b7c3762ca3e385fb8aa475bd8'
 
 jobs:
   # Run the full CI suite (Go tests on Linux/Windows, sing-box/Xray config
@@ -136,6 +154,23 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP\tor\tor\tor.exe" "$fbDir\tor.exe" -Force
           Copy-Item "$env:RUNNER_TEMP\tor\tor\pluggable_transports\lyrebird.exe" "$fbDir\lyrebird.exe" -Force
 
+          # Wave 3.0.0: usque (WARP MASQUE) + ciadpi (ByeDPI), official zips.
+          $usqueUrl = "https://github.com/Diniboy1123/usque/releases/download/$env:USQUE_VERSION/usque_$($env:USQUE_VERSION.TrimStart('v'))_windows_amd64.zip"
+          Invoke-WebRequest -UseBasicParsing -Uri $usqueUrl -OutFile "$env:RUNNER_TEMP\usque.zip"
+          if ((Get-FileHash "$env:RUNNER_TEMP\usque.zip" -Algorithm SHA256).Hash.ToLower() -ne $env:USQUE_WINDOWS_SHA256) { throw "usque checksum mismatch" }
+          Expand-Archive "$env:RUNNER_TEMP\usque.zip" -DestinationPath "$env:RUNNER_TEMP\usque" -Force
+          $usqueExe = Get-ChildItem "$env:RUNNER_TEMP\usque" -Recurse -Filter "usque.exe" | Select-Object -First 1
+          if (-not $usqueExe) { throw "usque.exe missing from $usqueUrl" }
+          Copy-Item $usqueExe.FullName "$fbDir\usque.exe" -Force
+
+          $byedpiUrl = "https://github.com/hufrea/byedpi/releases/download/$env:BYEDPI_VERSION/byedpi-$($env:BYEDPI_VERSION.TrimStart('v').Substring(2))-x86_64-w64.zip"
+          Invoke-WebRequest -UseBasicParsing -Uri $byedpiUrl -OutFile "$env:RUNNER_TEMP\byedpi.zip"
+          if ((Get-FileHash "$env:RUNNER_TEMP\byedpi.zip" -Algorithm SHA256).Hash.ToLower() -ne $env:BYEDPI_WINDOWS_SHA256) { throw "byedpi checksum mismatch" }
+          Expand-Archive "$env:RUNNER_TEMP\byedpi.zip" -DestinationPath "$env:RUNNER_TEMP\byedpi" -Force
+          $ciadpiExe = Get-ChildItem "$env:RUNNER_TEMP\byedpi" -Recurse -Filter "ciadpi*.exe" | Select-Object -First 1
+          if (-not $ciadpiExe) { throw "ciadpi exe missing from $byedpiUrl" }
+          Copy-Item $ciadpiExe.FullName "$fbDir\ciadpi.exe" -Force
+
           $pins = @{ 'tor.exe' = $env:TOR_EXE_SHA256; 'lyrebird.exe' = $env:LYREBIRD_EXE_SHA256; 'psiphon-tunnel-core.exe' = $env:PSIPHON_WINDOWS_SHA256 }
           foreach ($pin in $pins.GetEnumerator()) {
             $h = (Get-FileHash (Join-Path $fbDir $pin.Key) -Algorithm SHA256).Hash.ToLower()
@@ -179,7 +214,7 @@ jobs:
           if (-not $xr) { throw "xray.exe missing from $xrUrl" }
           Copy-Item $xr.FullName "$coresDir\xray.exe" -Force
 
-          foreach ($fb in 'psiphon-tunnel-core.exe', 'tor.exe', 'lyrebird.exe') {
+          foreach ($fb in 'psiphon-tunnel-core.exe', 'tor.exe', 'lyrebird.exe', 'usque.exe', 'ciadpi.exe') {
             Copy-Item "$env:RUNNER_TEMP\fallback\$fb" "$coresDir\$fb" -Force
           }
 
@@ -209,7 +244,10 @@ jobs:
           Write-Host "sing-box.exe sha256=$sbExeSha xray.exe sha256=$xrExeSha dnstt-client.exe sha256=$dnsttExeSha"
           # Fallback sidecars are verified against digests embedded in the engine.
           $pkg = 'github.com/mlz-vpn/mlz-vpn/engine/pkg/cores'
-          $pinFlags = "-X $pkg.pinnedPsiphonSHA256=$env:PSIPHON_WINDOWS_SHA256 -X $pkg.pinnedTorSHA256=$env:TOR_EXE_SHA256 -X $pkg.pinnedLyrebirdSHA256=$env:LYREBIRD_EXE_SHA256 -X $pkg.pinnedDNSTTClientSHA256=$dnsttExeSha"
+          $usqueExeSha = (Get-FileHash "$coresDir\usque.exe" -Algorithm SHA256).Hash.ToLower()
+          $ciadpiExeSha = (Get-FileHash "$coresDir\ciadpi.exe" -Algorithm SHA256).Hash.ToLower()
+          Write-Host "usque.exe sha256=$usqueExeSha ciadpi.exe sha256=$ciadpiExeSha"
+          $pinFlags = "-X $pkg.pinnedPsiphonSHA256=$env:PSIPHON_WINDOWS_SHA256 -X $pkg.pinnedTorSHA256=$env:TOR_EXE_SHA256 -X $pkg.pinnedLyrebirdSHA256=$env:LYREBIRD_EXE_SHA256 -X $pkg.pinnedDNSTTClientSHA256=$dnsttExeSha -X $pkg.pinnedUsqueSHA256=$usqueExeSha -X $pkg.pinnedByeDPISHA256=$ciadpiExeSha"
           Push-Location engine
           New-Item -ItemType Directory -Force -Path bin | Out-Null
           go build -trimpath -ldflags="-s -w -H=windowsgui -X main.version=$env:APP_VERSION -X main.buildNumber=$env:APP_BUILD -X main.singBoxSHA256=$sbExeSha -X main.xraySHA256=$xrExeSha $pinFlags" -o bin\mlz-engine.exe .\cmd\mlz-engine
@@ -367,7 +405,7 @@ jobs:
       # Wave 2.6.0: bundle real Psiphon + Tor + lyrebird executables in
       # the APK as jniLibs (libmlz_*.so, the only place Android will
       # exec from) and pin their per-ABI SHA-256 into the engine.
-      - name: Bundle Android emergency sidecars (Psiphon, Tor, lyrebird)
+      - name: Bundle Android sidecars (Psiphon, Tor, lyrebird, usque, ByeDPI, Xray, dnstt)
         shell: bash
         run: |
           set -euo pipefail
@@ -395,13 +433,43 @@ jobs:
             test -x "$ndk_bin/${ndk_cc[$arch]}"
             (cd "$RUNNER_TEMP/psiphon-src/ConsoleClient" && GOOS=android GOARCH=$arch CGO_ENABLED=1 CC="$ndk_bin/${ndk_cc[$arch]}" go build -trimpath -ldflags=-checklinkname=0 -o "$GITHUB_WORKSPACE/$jni/${abi_dir[$arch]}/libmlz_psiphon.so" .)
           done
+          # Wave 3.0.0: usque + ByeDPI + dnstt from pinned sources with
+          # the NDK (like Psiphon), Xray from the official pinned zips.
+          git clone -q https://github.com/Diniboy1123/usque.git "$RUNNER_TEMP/usque-src"
+          git -C "$RUNNER_TEMP/usque-src" checkout -q "$USQUE_SOURCE_COMMIT"
+          git clone -q https://github.com/hufrea/byedpi.git "$RUNNER_TEMP/byedpi-src"
+          git -C "$RUNNER_TEMP/byedpi-src" checkout -q "$BYEDPI_SOURCE_COMMIT"
+          curl -fsSL "https://proxy.golang.org/www.bamsoftware.com/git/dnstt.git/@v/$DNSTT_VERSION.zip" -o "$RUNNER_TEMP/dnstt.zip"
+          echo "$DNSTT_MODULE_SHA256  $RUNNER_TEMP/dnstt.zip" | sha256sum -c -
+          unzip -q -o "$RUNNER_TEMP/dnstt.zip" -d "$RUNNER_TEMP/dnstt-src"
+          dnstt_client=$(find "$RUNNER_TEMP/dnstt-src" -type d -name dnstt-client | head -n1)
+          test -n "$dnstt_client"
+          for arch in arm64 arm amd64; do
+            (cd "$RUNNER_TEMP/usque-src" && GOOS=android GOARCH=$arch CGO_ENABLED=1 CC="$ndk_bin/${ndk_cc[$arch]}" go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$jni/${abi_dir[$arch]}/libmlz_usque.so" .)
+            (cd "$dnstt_client" && GOOS=android GOARCH=$arch CGO_ENABLED=1 CC="$ndk_bin/${ndk_cc[$arch]}" go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$jni/${abi_dir[$arch]}/libmlz_dnstt.so" .)
+            make -C "$RUNNER_TEMP/byedpi-src" clean >/dev/null
+            make -C "$RUNNER_TEMP/byedpi-src" CC="$ndk_bin/${ndk_cc[$arch]}" -j2
+            cp "$RUNNER_TEMP/byedpi-src/ciadpi" "$jni/${abi_dir[$arch]}/libmlz_byedpi.so"
+          done
+          # Xray-core official Android builds exist for arm64/amd64 only.
+          declare -A xray_asset=( [arm64]=Xray-android-arm64-v8a.zip [amd64]=Xray-android-amd64.zip )
+          declare -A xray_hash=( [arm64]="$XRAY_ANDROID_ARM64_SHA256" [amd64]="$XRAY_ANDROID_AMD64_SHA256" )
+          for arch in arm64 amd64; do
+            curl -fsSL "https://github.com/XTLS/Xray-core/releases/download/$XRAY_VERSION/${xray_asset[$arch]}" -o "$RUNNER_TEMP/xray-$arch.zip"
+            echo "${xray_hash[$arch]}  $RUNNER_TEMP/xray-$arch.zip" | sha256sum -c -
+            unzip -q -o "$RUNNER_TEMP/xray-$arch.zip" xray -d "$RUNNER_TEMP/xray-$arch"
+            cp "$RUNNER_TEMP/xray-$arch/xray" "$jni/${abi_dir[$arch]}/libmlz_xray.so"
+            chmod 755 "$jni/${abi_dir[$arch]}/libmlz_xray.so"
+          done
           pkg=github.com/mlz-vpn/mlz-vpn/engine/pkg/cores
           flags=""
           for arch in arm64 arm amd64; do
             cap=$(echo "$arch" | sed 's/arm64/Arm64/;s/^arm$/Arm/;s/amd64/Amd64/')
-            for name in psiphon tor lyrebird; do
-              capname=$(echo "$name" | sed 's/psiphon/Psiphon/;s/tor/Tor/;s/lyrebird/Lyrebird/')
-              hash=$(sha256sum "$jni/${abi_dir[$arch]}/libmlz_$name.so" | cut -d' ' -f1)
+            for name in psiphon tor lyrebird usque byedpi xray dnstt; do
+              lib="$jni/${abi_dir[$arch]}/libmlz_$name.so"
+              if [ ! -f "$lib" ]; then echo "$arch $name not bundled (no official build)"; continue; fi
+              capname=$(echo "$name" | sed 's/psiphon/Psiphon/;s/tor/Tor/;s/lyrebird/Lyrebird/;s/usque/Usque/;s/byedpi/ByeDPI/;s/xray/Xray/;s/dnstt/DNSTT/')
+              hash=$(sha256sum "$lib" | cut -d' ' -f1)
               flags="$flags -X $pkg.pinned${capname}SHA256${cap}=$hash"
               echo "$arch $name $hash"
             done
@@ -518,10 +586,22 @@ jobs:
           echo "$XRAY_LINUX_SHA256  /tmp/xray.zip" | sha256sum -c -
           unzip -q -o /tmp/xray.zip xray -d /tmp/xray
           install -m 0755 /tmp/xray/xray "$relDir/cores/xray"
+          # Wave 3.0.0: usque + ciadpi official Linux builds, hash-pinned.
+          curl -fsSL -o /tmp/usque.zip "https://github.com/Diniboy1123/usque/releases/download/$USQUE_VERSION/usque_${USQUE_VERSION#v}_linux_amd64.zip"
+          echo "$USQUE_LINUX_SHA256  /tmp/usque.zip" | sha256sum -c -
+          unzip -q -o /tmp/usque.zip usque -d /tmp/usque
+          install -m 0755 /tmp/usque/usque "$relDir/cores/usque"
+          curl -fsSL -o /tmp/byedpi.tgz "https://github.com/hufrea/byedpi/releases/download/$BYEDPI_VERSION/byedpi-${BYEDPI_VERSION#v0.}-x86_64.tar.gz"
+          echo "$BYEDPI_LINUX_SHA256  /tmp/byedpi.tgz" | sha256sum -c -
+          tar -xzf /tmp/byedpi.tgz -C /tmp
+          install -m 0755 /tmp/ciadpi-x86_64 "$relDir/cores/ciadpi"
           SB_SHA=$(sha256sum "$relDir/cores/sing-box" | awk '{print $1}')
           XR_SHA=$(sha256sum "$relDir/cores/xray" | awk '{print $1}')
+          USQUE_SHA=$(sha256sum "$relDir/cores/usque" | awk '{print $1}')
+          CIADPI_SHA=$(sha256sum "$relDir/cores/ciadpi" | awk '{print $1}')
+          pkg=github.com/mlz-vpn/mlz-vpn/engine/pkg/cores
           (cd engine && CGO_ENABLED=0 go build -trimpath \
-            -ldflags="-s -w -X main.version=$APP_VERSION -X main.buildNumber=$APP_BUILD -X main.singBoxSHA256=$SB_SHA -X main.xraySHA256=$XR_SHA" \
+            -ldflags="-s -w -X main.version=$APP_VERSION -X main.buildNumber=$APP_BUILD -X main.singBoxSHA256=$SB_SHA -X main.xraySHA256=$XR_SHA -X $pkg.pinnedUsqueSHA256=$USQUE_SHA -X $pkg.pinnedByeDPISHA256=$CIADPI_SHA" \
             -o "../$relDir/mlz-engine" ./cmd/mlz-engine)
           for rule in geosite-ir.srs geoip-ir.srs; do
             curl -fsSL -o "$relDir/rules/$rule" \
@@ -592,10 +672,18 @@ jobs:
           echo "$XRAY_MACOS_ARM64_SHA256  /tmp/xray.zip" | shasum -a 256 -c -
           unzip -q -o /tmp/xray.zip xray -d /tmp/xray
           install -m 0755 /tmp/xray/xray "$macDir/cores/xray"
+          # Wave 3.0.0: usque official darwin/arm64 build, hash-pinned.
+          # ByeDPI has no official macOS build and stays absent (fail-closed).
+          curl -fsSL -o /tmp/usque.zip "https://github.com/Diniboy1123/usque/releases/download/$USQUE_VERSION/usque_${USQUE_VERSION#v}_darwin_arm64.zip"
+          echo "$USQUE_DARWIN_ARM64_SHA256  /tmp/usque.zip" | shasum -a 256 -c -
+          unzip -q -o /tmp/usque.zip usque -d /tmp/usque
+          install -m 0755 /tmp/usque/usque "$macDir/cores/usque"
           SB_SHA=$(shasum -a 256 "$macDir/cores/sing-box" | awk '{print $1}')
           XR_SHA=$(shasum -a 256 "$macDir/cores/xray" | awk '{print $1}')
+          USQUE_SHA=$(shasum -a 256 "$macDir/cores/usque" | awk '{print $1}')
+          pkg=github.com/mlz-vpn/mlz-vpn/engine/pkg/cores
           (cd engine && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
-            -ldflags="-s -w -X main.version=$APP_VERSION -X main.buildNumber=$APP_BUILD -X main.singBoxSHA256=$SB_SHA -X main.xraySHA256=$XR_SHA" \
+            -ldflags="-s -w -X main.version=$APP_VERSION -X main.buildNumber=$APP_BUILD -X main.singBoxSHA256=$SB_SHA -X main.xraySHA256=$XR_SHA -X $pkg.pinnedUsqueSHA256=$USQUE_SHA" \
             -o "../$macDir/mlz-engine" ./cmd/mlz-engine)
           for rule in geosite-ir.srs geoip-ir.srs; do
             curl -fsSL -o "$macDir/rules/$rule" \

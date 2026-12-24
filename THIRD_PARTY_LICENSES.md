@@ -44,6 +44,10 @@ not claim endorsement by, or association with, the sing-box project.
 |---|---|---|---|
 | `libmlz_tor.so` / `libmlz_lyrebird.so` (per ABI) | Tor Expert Bundle 16.0.4 | BSD-3-Clause / BSD-2-Clause | https://gitlab.torproject.org/tpo/core/tor |
 | `libmlz_psiphon.so` (per ABI, built from pinned source) | psiphon-tunnel-core commit `515c9365` | GPL-3.0 | https://github.com/Psiphon-Labs/psiphon-tunnel-core |
+| `libmlz_usque.so` (per ABI, built from pinned source) | usque v5.0.0, commit `671805c` | MIT | https://github.com/Diniboy1123/usque |
+| `libmlz_byedpi.so` (per ABI, built from pinned source) | ByeDPI v0.17.3, commit `7efde1b` | MIT | https://github.com/hufrea/byedpi |
+| `libmlz_xray.so` (arm64/amd64 official builds; no arm32 upstream) | Xray-core v26.11.9 | MPL-2.0 | https://github.com/XTLS/Xray-core |
+| `libmlz_dnstt.so` (per ABI, built from the pinned module zip) | dnstt v1.20260501.0 | MIT | https://www.bamsoftware.com/software/dnstt/ |
 
 Linux/macOS releases bundle the same pinned sing-box/Xray cores as Windows.
 
@@ -62,6 +66,8 @@ whose SHA-256 does not match.
 | `tor.exe` | Tor Expert Bundle 16.0.4 | BSD-3-Clause | https://gitlab.torproject.org/tpo/core/tor |
 | `lyrebird.exe` | Tor Expert Bundle 16.0.4 | BSD-2-Clause | https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird |
 | `dnstt-client.exe` | v1.20260501.0, built from the pinned module zip | MIT | https://www.bamsoftware.com/software/dnstt/ |
+| `usque.exe` / `usque` (Windows/Linux/macOS official builds) | usque v5.0.0 | MIT | https://github.com/Diniboy1123/usque |
+| `ciadpi.exe` / `ciadpi` (Windows/Linux official builds) | ByeDPI v0.17.3 | MIT | https://github.com/hufrea/byedpi |
 
 ## Data files
 

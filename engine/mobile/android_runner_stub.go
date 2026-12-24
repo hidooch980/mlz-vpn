@@ -11,7 +11,7 @@ import (
 
 type unsupportedAndroidRunner struct{}
 
-func newAndroidRunner(_ string, _ int32, _ SocketProtector, _ string) orchestrator.CoreRunner {
+func newAndroidRunner(_ string, _ string, _ int32, _ SocketProtector, _ string) orchestrator.CoreRunner {
 	return &unsupportedAndroidRunner{}
 }
 
