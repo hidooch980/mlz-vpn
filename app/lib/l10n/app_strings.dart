@@ -243,7 +243,7 @@ class AppStrings {
     'servers': 'الخوادم',
     'connectedPill': 'متصل',
     'settings': 'الإعدادات',
-    'connect': 'اتصال',
+    'connect': 'اتصل الآن',
     'disconnect': 'قطع الاتصال',
     'connecting': 'جارٍ الاتصال',
     'connectedHeadline': 'اتصالك آمن',

@@ -93,7 +93,7 @@ class HelpSupportCard extends ConsumerWidget {
             c,
             icon: Icons.health_and_safety_outlined,
             iconColor: c.auroraTeal,
-            title: 'عیب‌یابی هوشمند و خودترمیمی',
+            title: 'بررسی سلامت و خودترمیمی',
             subtitle: '۹ بررسی خودکار و رفع مشکلات با یک لمس',
             onTap: () => openDiagnosticsSheet(context, state, ctrl),
           ),

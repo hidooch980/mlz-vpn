@@ -245,8 +245,13 @@ void main() {
     addTearDown(tester.view.reset);
     final bridge = _Bridge();
     final ctrl = VpnController(bridge, announcementFetcher: () async => null);
-    await ctrl.ready;
-    await ctrl.refreshUserFeatures();
+    // testWidgets runs in fake-async: awaiting controller startup (which
+    // arms real timers) directly would never advance and timed out in CI.
+    // runAsync lets startup complete in real time before pumping.
+    await tester.runAsync(() async {
+      await ctrl.ready;
+      await ctrl.refreshUserFeatures();
+    });
     await tester.pumpWidget(
       ProviderScope(
         overrides: [vpnControllerProvider.overrideWith((ref) => ctrl)],
