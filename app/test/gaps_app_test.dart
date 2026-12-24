@@ -244,11 +244,15 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final bridge = _Bridge();
-    final ctrl = VpnController(bridge, announcementFetcher: () async => null);
-    // testWidgets runs in fake-async: awaiting controller startup (which
-    // arms real timers) directly would never advance and timed out in CI.
-    // runAsync lets startup complete in real time before pumping.
+    // testWidgets runs in fake-async. The controller must be CONSTRUCTED
+    // inside runAsync too: its constructor starts _loadPrefs, and if that
+    // future chain is created in the fake zone its continuations stay
+    // queued there, so awaiting ctrl.ready inside runAsync deadlocks
+    // (the 10-minute CI timeout). Creating and awaiting it entirely in
+    // the real zone lets startup finish before pumping.
+    late final VpnController ctrl;
     await tester.runAsync(() async {
+      ctrl = VpnController(bridge, announcementFetcher: () async => null);
       await ctrl.ready;
       await ctrl.refreshUserFeatures();
     });
@@ -268,6 +272,10 @@ void main() {
     expect(find.textContaining('محدودیت صادقانه'), findsOneWidget);
     expect(find.byType(QrImageView), findsNothing);
 
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('personalGuideQrToggle')),
+    );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('personalGuideQrToggle')));
     await tester.pump();
     expect(find.byType(QrImageView), findsOneWidget);
