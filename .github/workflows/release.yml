@@ -93,6 +93,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # SHAH icons are generated from the text logo source
+      # (tools/shah_logo.png.b64) so no binary icon is committed.
+      - name: Generate SHAH icons from text logo source
+        shell: bash
+        run: |
+          python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
+          python3 tools/generate_icons.py || python tools/generate_icons.py
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
@@ -363,6 +371,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # SHAH icons are generated from the text logo source
+      # (tools/shah_logo.png.b64) so no binary icon is committed.
+      - name: Generate SHAH icons from text logo source
+        shell: bash
+        run: |
+          python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
+          python3 tools/generate_icons.py || python tools/generate_icons.py
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
@@ -563,6 +579,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # SHAH icons are generated from the text logo source
+      # (tools/shah_logo.png.b64) so no binary icon is committed.
+      - name: Generate SHAH icons from text logo source
+        shell: bash
+        run: |
+          python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
+          python3 tools/generate_icons.py || python tools/generate_icons.py
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
@@ -652,6 +676,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # SHAH icons are generated from the text logo source
+      # (tools/shah_logo.png.b64) so no binary icon is committed.
+      - name: Generate SHAH icons from text logo source
+        shell: bash
+        run: |
+          python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
+          python3 tools/generate_icons.py || python tools/generate_icons.py
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
@@ -737,6 +769,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # SHAH icons are generated from the text logo source
+      # (tools/shah_logo.png.b64) so no binary icon is committed.
+      - name: Generate SHAH icons from text logo source
+        shell: bash
+        run: |
+          python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
+          python3 tools/generate_icons.py || python tools/generate_icons.py
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: 'v3.1.7'
