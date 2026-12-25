@@ -434,6 +434,13 @@ func (o *Orchestrator) resilienceAppendDiagnostics(ctx context.Context, report *
 		r = o.DetectFilteringMode(dctx)
 		cancel()
 	}
+	// Wave 3.1.1: the filtering verdict must agree with the UDP check in
+	// the same report; a stale "open network" result is reconciled.
+	for _, st := range report.Steps {
+		if st.ID == "dpi" && st.Status == "failed" {
+			r = r.WithUDPBlocked()
+		}
+	}
 	report.Steps = append(report.Steps, filteringStep(r, rt.Connected))
 }
 
@@ -445,6 +452,8 @@ func filteringStep(r resilience.Result, connected bool) model.DiagnosticStep {
 	switch r.Mode {
 	case resilience.ModeOpen:
 		st.Status, st.Severity = "ok", "ok"
+	case resilience.ModeUDPBlocked:
+		st.Status, st.Severity = "failed", "warning"
 	case resilience.ModeWhitelist:
 		st.Status, st.Severity = "failed", "warning"
 		st.CanAutoFix, st.FixLabelFA = true, "اسکن خودکار IP تمیز Cloudflare"

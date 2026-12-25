@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -232,6 +233,10 @@ type Orchestrator struct {
 	fallbackKind     model.CoreKind
 	fallbackStatusFA string
 	stageFA          string // wave 2.7.0 live connect stage
+	// Wave 3.1.1: last measured UDP state from the ranking round, so the
+	// attempt order and diagnostics agree with the UDP check.
+	lastUDPKnown   bool
+	lastUDPBlocked bool
 	// history is the per-endpoint EWMA success/failure record used by the
 	// automatic priority; lastDelays holds the last probe round (NodeKey -> ms)
 	// for the country picker.
@@ -503,6 +508,10 @@ func (o *Orchestrator) rankForConnect(ctx context.Context, nodes []model.Node, m
 	o.recordHealth(healthResults, delays, now)
 
 	conditions := probe.InferNetworkConditions(all, &udpOK)
+	o.mu.Lock()
+	o.lastUDPKnown = conditions.UDPKnown
+	o.lastUDPBlocked = conditions.UDPBlocked
+	o.mu.Unlock()
 	familyBonus, burned := o.waveLearningInputs() // wave 1.2.0 smart selector + 2.2.0 operator profile
 	// Wave 2.2.0: per-server learned bonus on this operator/network.
 	candidateNodes := make([]model.Node, 0, len(all))
@@ -766,7 +775,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	o.mu.RUnlock()
 
 	o.setStage("در حال سنجش سرورها…")
-	rankCtx, rankCancel := context.WithTimeout(ctx, 15*time.Second)
+	rankCtx, rankCancel := boundedStageCtx(ctx, 15*time.Second, 75*time.Second)
 	ranked := o.rankForConnect(rankCtx, nodes, req.EngineMode, req.Country, dialer)
 	rankCancel()
 	if len(ranked) == 0 {
@@ -774,10 +783,12 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		o.mu.Lock()
 		o.state = model.StateHealing
 		o.mu.Unlock()
-		_, healAction := diagnostics.RunDiagnostics(ctx, o.prober)
+		diagCtx, diagCancel := boundedStageCtx(ctx, 9*time.Second, 70*time.Second)
+		_, healAction := diagnostics.RunDiagnostics(diagCtx, o.prober)
+		diagCancel()
 		healMode := o.resilientEngineMode(healAction.RecommendedMode)
 		if healMode != "" && healMode != req.EngineMode {
-			healCtx, healCancel := context.WithTimeout(ctx, 20*time.Second)
+			healCtx, healCancel := boundedStageCtx(ctx, 20*time.Second, 65*time.Second)
 			ranked = o.rankForConnect(healCtx, nodes, healMode, req.Country, dialer)
 			healCancel()
 		}
@@ -787,9 +798,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 			// network, ICMP/TCP interference) must not stop the app
 			// from really trying servers end to end.
 			o.setStage("سنجش اولیه نتیجه نداد؛ سرورها را مستقیم امتحان می‌کنم…")
-			for _, n := range nodes {
-				ranked = append(ranked, probe.ProbeResult{Node: n})
-			}
+			ranked = unrankedFallbackAttempts(nodes, o.udpBlocked())
 		}
 	}
 
@@ -834,7 +843,9 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	// Wave 2.5.0: UDP candidates the TCP-only Android ranking could
 	// not measure get reserved slots in the attempt loop (health-check
 	// gated like every candidate), instead of being silently dropped.
-	attempts = reserveUDPCandidates(attempts, nodes, ranked, 16)
+	if !o.udpBlocked() {
+		attempts = reserveUDPCandidates(attempts, nodes, ranked, 16)
+	}
 	// Wave 2.4.0: in whitelist/intranet the shutdown sidecars
 	// (dnstt/slipstream/conjure) are tried ahead of the ordinary
 	// untested sidecars.
@@ -851,6 +862,9 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		untested = kept
 	}
 	attempts = append(attempts, untested...) // wave 1.2.0 sidecars, health-check gated
+	if o.udpBlocked() {
+		attempts = tcpAttemptsFirst(attempts)
+	}
 	if dnsTunnelTried {
 		// The feed dnstt nodes were already part of the early DNS-tunnel
 		// attempt; do not retry the same transport in the loop.
@@ -917,6 +931,11 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		}
 	}
 	msg := fmt.Sprintf("هیچ‌کدام از %d مسیر برتر اتصال سالم برقرار نکردند؛ ممکن است سرورها در شبکهٔ شما مسدود یا خاموش باشند. فید را تازه کنید یا حالت هسته/کشور را تغییر دهید.", tried)
+	if tried == 0 {
+		// Wave 3.1.1: never report "0 paths tried" as if servers were
+		// tested; name the real cause (budget spent before the loop).
+		msg = "زمان اتصال پیش از امتحان‌کردن سرورها تمام شد؛ دوباره تلاش کنید تا سرورهای فید مستقیم امتحان شوند."
+	}
 	if summary := connectFailureSummaryFA(failures); summary != "" {
 		msg += " " + summary
 	}
@@ -1790,6 +1809,81 @@ func (o *Orchestrator) DownloadAppUpdate(ctx context.Context, assetKey string) (
 		DestDir:          updateDir,
 		LocalProxyPort:   port,
 	})
+}
+
+// udpBlocked reports the last measured UDP state (wave 3.1.1).
+func (o *Orchestrator) udpBlocked() bool {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return o.lastUDPKnown && o.lastUDPBlocked
+}
+
+// boundedStageCtx caps a pre-attempt stage (feed/rank/diagnostics) so it can
+// never consume the whole connect budget: at least reserve stays for really
+// trying servers and the emergency chain. Wave 3.1.1 root cause of the
+// "0 top paths" report: pre-attempt stages could spend the budget and the
+// attempt loop then broke on the expired context before trying any server.
+func boundedStageCtx(ctx context.Context, max, reserve time.Duration) (context.Context, context.CancelFunc) {
+	d := max
+	if deadline, ok := ctx.Deadline(); ok {
+		if left := time.Until(deadline) - reserve; left < d {
+			d = left
+		}
+		if d < 2*time.Second {
+			d = 2 * time.Second
+		}
+	}
+	return context.WithTimeout(ctx, d)
+}
+
+// unrankedFallbackAttempts orders feed servers for direct end-to-end attempts
+// when ranking measured nothing (wave 3.1.1). Ranking is never a gate: the
+// servers are really tried, best quality first. With UDP restricted the
+// TCP/Xray paths go first and UDP-only protocols (Hysteria2/TUIC) go last.
+func unrankedFallbackAttempts(nodes []model.Node, udpBlocked bool) []probe.ProbeResult {
+	mode := resilience.ModeOpen
+	if udpBlocked {
+		mode = resilience.ModeUDPBlocked
+	}
+	ordered := resilience.OrderNodes(append([]model.Node(nil), nodes...), resilience.Result{Mode: mode, UDPBlocked: udpBlocked})
+	sort.SliceStable(ordered, func(i, j int) bool {
+		a, b := ordered[i], ordered[j]
+		if udpBlocked {
+			if ua, ub := probe.IsUDPProtocol(a), probe.IsUDPProtocol(b); ua != ub {
+				return ub // TCP before UDP-only
+			}
+			if xa, xb := a.Engine == model.CoreXray, b.Engine == model.CoreXray; xa != xb {
+				return xa // Xray TCP paths first under UDP restriction
+			}
+		}
+		if a.Weight != b.Weight {
+			return a.Weight > b.Weight
+		}
+		return a.Score > b.Score
+	})
+	out := make([]probe.ProbeResult, 0, len(ordered))
+	for _, n := range ordered {
+		out = append(out, probe.ProbeResult{Node: n})
+	}
+	return out
+}
+
+// tcpAttemptsFirst stable-partitions attempts so TCP paths are tried before
+// UDP-only protocols when UDP is restricted (wave 3.1.1); the protocol-
+// diversity shortlist must not re-promote Hysteria2/TUIC to the front.
+func tcpAttemptsFirst(attempts []probe.ProbeResult) []probe.ProbeResult {
+	out := make([]probe.ProbeResult, 0, len(attempts))
+	for _, a := range attempts {
+		if !probe.IsUDPProtocol(a.Node) {
+			out = append(out, a)
+		}
+	}
+	for _, a := range attempts {
+		if probe.IsUDPProtocol(a.Node) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // shortlistConnectionAttempts returns up to limit candidates with distinct
