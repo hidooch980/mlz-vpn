@@ -82,7 +82,7 @@ func BuildAmneziaWGConfig(n model.Node) (string, error) {
 
 // MASQUEConfig is the client config handed to the usque-style MASQUE sidecar
 // (RFC 9298 CONNECT-UDP / RFC 9484 CONNECT-IP over HTTP/3). It is also the
-// documented MLZ feed contract for masque:// nodes.
+// documented SHAH feed contract for masque:// nodes.
 type MASQUEConfig struct {
 	Server            string `json:"server"`
 	ServerPort        int    `json:"server_port"`
@@ -200,7 +200,7 @@ func validateAmneziaJunk(p map[string]string) error {
 
 // SlipstreamConfig is the validated client config for the slipstream
 // sidecar (QUIC-over-DNS tunnel to a delegated domain). It is also the
-// documented MLZ feed contract for slipstream:// nodes. The live path
+// documented SHAH feed contract for slipstream:// nodes. The live path
 // needs the slipstream-client binary and a Slipstream server owning the
 // tunnel domain; without either, start fails with ErrAdapterReady.
 type SlipstreamConfig struct {
@@ -252,7 +252,7 @@ func slipstreamArgs(host, port string, n model.Node) ([]string, error) {
 }
 
 // ConjureConfig is the validated client config for the Conjure sidecar
-// (refraction networking). It is also the documented MLZ feed contract
+// (refraction networking). It is also the documented SHAH feed contract
 // for conjure:// nodes. The live path needs the conjure-client binary, a
 // registrar and a refraction station; without a registrar in the node
 // there is nothing honest to dial, so start fails with ErrAdapterReady.

@@ -1,4 +1,4 @@
-// Package fallback implements the emergency transports MLZ VPN falls back to
+// Package fallback implements the emergency transports SHAH falls back to
 // when no server from the signed feed works: Cloudflare WARP (sing-box
 // WireGuard endpoint), Psiphon and Tor (bridged with Snowflake/obfs4).
 package fallback

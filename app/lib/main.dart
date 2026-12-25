@@ -23,7 +23,7 @@ Future<void> main(List<String> args) async {
     try {
       final window = WindowManager.instance.getCurrent();
       if (window != null) {
-        window.title = 'MLZ VPN';
+        window.title = 'SHAH';
         window.minimumSize = const Size(760, 560).toNative();
         window.setSize(const Size(920, 640).toNative(), false);
         window.center();
@@ -99,7 +99,7 @@ class _MlzVpnAppState extends ConsumerState<MlzVpnApp>
     final liteMode = ref.watch(vpnControllerProvider.select((s) => s.liteMode));
 
     return MaterialApp(
-      title: 'MLZ VPN',
+      title: 'SHAH',
       debugShowCheckedModeBanner: false,
       // Wave 1.3.0: fa/en/bal; competitor-gap wave adds ar/tr/ru/ur.
       // Balochi has no framework delegate, so system widgets stay

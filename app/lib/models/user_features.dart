@@ -87,7 +87,7 @@ class SplitTunnelSettings {
     if (app.isEmpty) return 'نام برنامه خالی است';
     if (app.length > 128) return 'نام برنامه بیش از حد طولانی است';
     if (_selfApps.contains(app.toLowerCase())) {
-      return 'برنامهٔ MLZ VPN خودش نمی‌تواند در فهرست تقسیم تونل باشد';
+      return 'برنامهٔ SHAH خودش نمی‌تواند در فهرست تقسیم تونل باشد';
     }
     if (android) {
       if (!_packageRe.hasMatch(app)) {

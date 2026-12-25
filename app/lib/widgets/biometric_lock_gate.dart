@@ -27,7 +27,7 @@ class _BiometricLockGateState extends State<BiometricLockGate> {
     final auth = LocalAuthentication();
     try {
       final ok = await auth.authenticate(
-        localizedReason: 'برای ورود به MLZ VPN احراز هویت کنید',
+        localizedReason: 'برای ورود به SHAH احراز هویت کنید',
         biometricOnly: false,
         persistAcrossBackgrounding: true,
       );
@@ -114,7 +114,7 @@ class _BiometricLockGateState extends State<BiometricLockGate> {
                       ),
                       const SizedBox(height: 20),
                       Text(
-                        'MLZ VPN قفل شده است',
+                        'SHAH قفل شده است',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: c.textPrimary,

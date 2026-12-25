@@ -487,7 +487,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 const BrandMark(size: 34),
                 const SizedBox(height: 9),
                 Text(
-                  'MLZ VPN • نسخه ${state.appVersion}',
+                  'SHAH • نسخه ${state.appVersion}',
                   style: TextStyle(
                     color: c.textPrimary,
                     fontSize: 12,
@@ -496,7 +496,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'MLZ VPN • متن‌باز تحت مجوز GPL-3.0',
+                  'SHAH • متن‌باز تحت مجوز GPL-3.0',
                   style: TextStyle(color: c.textMuted, fontSize: 11.5),
                 ),
               ],

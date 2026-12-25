@@ -84,7 +84,7 @@ String widgetNodeLabelFA(VpnConnectionState state, String? nodeName) {
   final node = nodeName?.trim() ?? '';
   final showNode = state == VpnConnectionState.connected ||
       state == VpnConnectionState.healing;
-  return showNode && node.isNotEmpty ? node : 'MLZ VPN';
+  return showNode && node.isNotEmpty ? node : 'SHAH';
 }
 
 /// The 1-second telemetry poll republishes only on a real transition,
@@ -132,11 +132,11 @@ String widgetActionLabelFA(VpnConnectionState state) => switch (state) {
 /// Persistent notification text while the tunnel runs.
 String notificationTextFA(VpnConnectionState state, {String? nodeName}) {
   final base = switch (state) {
-    VpnConnectionState.connected => 'MLZ VPN متصل و امن است',
+    VpnConnectionState.connected => 'SHAH متصل و امن است',
     VpnConnectionState.connecting => 'در حال آماده‌سازی هسته...',
     VpnConnectionState.healing => 'در حال ترمیم خودکار اتصال...',
     VpnConnectionState.error => 'اتصال برقرار نشد',
-    VpnConnectionState.disconnected => 'MLZ VPN قطع است',
+    VpnConnectionState.disconnected => 'SHAH قطع است',
   };
   final node = nodeName?.trim() ?? '';
   if ((state == VpnConnectionState.connected ||

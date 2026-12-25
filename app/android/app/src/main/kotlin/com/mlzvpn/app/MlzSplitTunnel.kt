@@ -82,7 +82,7 @@ object MlzSplitTunnel {
                 }
                 if (allowed == 0) {
                     // Empty allowed set means NO restriction in Android:
-                    // every app (including MLZ itself) would enter the
+                    // every app (including SHAH itself) would enter the
                     // TUN. Fail closed instead (wave 2.8.0).
                     throw IllegalStateException(
                         "هیچ‌کدام از برنامه‌های انتخاب‌شده برای تونل یافت نشد"

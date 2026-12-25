@@ -3,7 +3,7 @@
 // nothing is recorded for sending and nothing is sent. Reports contain
 // only aggregate counters per protocol/carrier/result — never an IP,
 // identifier, server address, or config. The receiving endpoint does
-// not exist yet (no MLZ server), so the sender is adapter-ready: with
+// not exist yet (no SHAH server), so the sender is adapter-ready: with
 // no endpoint configured, Flush is a no-op and the queue stays local.
 package healthreport
 

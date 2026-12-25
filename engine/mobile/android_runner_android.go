@@ -68,7 +68,7 @@ func (a *androidRunner) ensureServer() error {
 			WorkingPath:     cache,
 			TempPath:        cache,
 			FixAndroidStack: true,
-			AppVersion:      "3.1.1",
+			AppVersion:      "3.2.0",
 		}); err != nil {
 			androidSetupMu.Unlock()
 			return err
@@ -384,7 +384,7 @@ func (p *androidPlatform) GetInterfaces() (libbox.NetworkInterfaceIterator, erro
 
 func (p *androidPlatform) UnderNetworkExtension() bool { return false }
 
-// UnderAppStore (sing-box 1.14.10 libbox interface): MLZ VPN is sideloaded
+// UnderAppStore (sing-box 1.14.10 libbox interface): SHAH is sideloaded
 // as an APK, never distributed through an app store sandbox.
 func (p *androidPlatform) UnderAppStore() bool                                      { return false }
 func (p *androidPlatform) IncludeAllNetworks() bool                                 { return false }

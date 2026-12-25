@@ -1,4 +1,4 @@
-// Package orchestrator coordinates the full MLZ VPN connection lifecycle:
+// Package orchestrator coordinates the full SHAH connection lifecycle:
 // 5-minute signed feed refresh, Real Delay probing, hybrid sing-box + Xray + All-In Sidecar startup,
 // self-healing diagnostics, LAN sharing, and Windows/Android tunnel setup.
 package orchestrator
@@ -162,7 +162,7 @@ type StatusSnapshot struct {
 	SplitTunnel    routing.SplitTunnelConfig `json:"split_tunnel"`
 	PersonalCount  int                       `json:"personal_count"`
 	ActivePersonal bool                      `json:"active_personal,omitempty"`
-	// Wave 2.0.0 dedicated MLZ servers (adapter-ready: zero/false until
+	// Wave 2.0.0 dedicated SHAH servers (adapter-ready: zero/false until
 	// a real dedicated server is in the signed feed).
 	DedicatedCount  int                    `json:"dedicated_count"`
 	ActiveDedicated bool                   `json:"active_dedicated,omitempty"`

@@ -139,7 +139,7 @@ object MlzWidgetState {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(context, MlzVpnService.CHANNEL_ID)
-            .setContentTitle("MLZ VPN")
+            .setContentTitle("SHAH")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentIntent(openPending)
@@ -195,11 +195,11 @@ object MlzWidgetState {
     /** Persistent notification text. Mirrors notificationTextFA. */
     fun notificationTextFA(state: String, nodeName: String = ""): String {
         val base = when (state) {
-            STATE_CONNECTED -> "MLZ VPN متصل و امن است"
+            STATE_CONNECTED -> "SHAH متصل و امن است"
             STATE_CONNECTING -> "در حال آماده‌سازی هسته..."
             STATE_HEALING -> "در حال ترمیم خودکار اتصال..."
             STATE_ERROR -> "اتصال برقرار نشد"
-            else -> "MLZ VPN قطع است"
+            else -> "SHAH قطع است"
         }
         return if ((state == STATE_CONNECTED || state == STATE_HEALING) &&
             nodeName.isNotBlank()
@@ -221,7 +221,7 @@ object MlzWidgetState {
         ) {
             nodeName
         } else {
-            "MLZ VPN"
+            "SHAH"
         }
 
     fun isActive(state: String): Boolean = state == STATE_CONNECTED

@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-/// Aurora design system for MLZ VPN.
+/// Aurora design system for SHAH.
 ///
 /// Wave 2.9.0 aurora-minimal (design 1): radial navy canvas, one soft
 /// halo, a simple glass connect orb, flat translucent cards (radius 20)
@@ -785,7 +785,7 @@ class GlassIconButton extends StatelessWidget {
   }
 }
 
-/// Brand mark: shield logo on a flat tinted tile.
+/// Brand mark: Shahin-Homa SHAH logo on a flat tinted tile.
 class BrandMark extends StatelessWidget {
   final double size;
   const BrandMark({super.key, this.size = 38});
@@ -804,7 +804,7 @@ class BrandMark extends StatelessWidget {
       ),
       child: Image.asset(
         'assets/icon/logo_shield.png',
-        semanticLabel: 'MLZ VPN',
+        semanticLabel: 'SHAH',
       ),
     );
   }

@@ -1,4 +1,4 @@
-/* MLZ VPN official site — Aurora theme, no external dependencies. */
+/* SHAH official site — Aurora theme, no external dependencies. */
 :root {
   --bg: #070b16;
   --panel: rgba(255, 255, 255, 0.055);
@@ -33,6 +33,7 @@ header.site {
   gap: 16px; padding: 22px 0; flex-wrap: wrap;
 }
 .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 1.25rem; }
+.brand-logo { width: 52px; height: 52px; object-fit: contain; }
 .brand .shield {
   width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center;
   background: linear-gradient(135deg, var(--teal), var(--blue) 55%, var(--violet));

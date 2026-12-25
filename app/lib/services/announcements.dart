@@ -3,7 +3,7 @@ import 'dart:io';
 
 import '../models/wave240.dart';
 
-/// Public announcements file in the MLZ VPN repo. Read-only, no
+/// Public announcements file in the SHAH repo. Read-only, no
 /// account, no identifier sent beyond a plain HTTPS GET.
 const String kAnnouncementsUrl =
     'https://raw.githubusercontent.com/hidooch980/mlz-vpn/main/announcements.json';

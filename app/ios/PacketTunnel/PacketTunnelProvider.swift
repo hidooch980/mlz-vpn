@@ -1,4 +1,4 @@
-// MLZ VPN — iOS Packet Tunnel Provider SKELETON.
+// SHAH — iOS Packet Tunnel Provider SKELETON.
 //
 // This file is NOT compiled by any Xcode project yet and does not make
 // a working iOS VPN. It marks the exact integration points for when an
@@ -26,7 +26,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 code: -1,
                 userInfo: [
                     NSLocalizedDescriptionKey:
-                        "MLZ VPN iOS is a skeleton; the tunnel is not implemented yet."
+                        "SHAH iOS is a skeleton; the tunnel is not implemented yet."
                 ]
             )
         )

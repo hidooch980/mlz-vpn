@@ -12,7 +12,7 @@ import (
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 )
 
-// DNSTunnelSettingsFile stores the user's own dnstt server details. MLZ ships
+// DNSTunnelSettingsFile stores the user's own dnstt server details. SHAH ships
 // no default server and no keys: only the user (or a signed feed node) can
 // supply a tunnel domain and the server's public key.
 const DNSTunnelSettingsFile = "dns-tunnel.v1.json"

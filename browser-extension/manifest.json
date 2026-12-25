@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "MLZ VPN — پروکسی مرورگر",
+  "name": "SHAH — پروکسی مرورگر",
   "version": "0.1.0",
-  "description": "ترافیک همین مرورگر را از پروکسی محلی MLZ VPN (127.0.0.1:10809) عبور می‌دهد؛ فقط وقتی برنامهٔ MLZ VPN وصل است کار می‌کند.",
+  "description": "ترافیک همین مرورگر را از پروکسی محلی SHAH (127.0.0.1:10809) عبور می‌دهد؛ فقط وقتی برنامهٔ SHAH وصل است کار می‌کند.",
   "permissions": ["proxy", "storage"],
   "background": {
     "service_worker": "background.js"
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "MLZ VPN"
+    "default_title": "SHAH"
   },
   "icons": {
     "128": "icon128.png"

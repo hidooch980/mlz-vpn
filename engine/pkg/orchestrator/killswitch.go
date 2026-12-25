@@ -147,7 +147,7 @@ func (o *Orchestrator) KillSwitchSelfTest() KillSwitchSelfTestResult {
 	case !logicOK:
 		detail = "خودآزمایی قطع‌کن اضطراری ناموفق بود: منطق تشخیص مرگ هسته درست کار نکرد."
 	case !supported && (runtime.GOOS == "android" || o.cfg.AndroidLibDir != ""):
-		detail = "کانفیگ block-all و منطق تشخیص مرگ هسته راستی‌آزمایی شد، اما روی اندروید قطع‌کن اضطراری داخلی MLZ پشتیبانی نمی‌شود؛ از تنظیم سیستمی «Always-on VPN / Block connections without VPN» استفاده کنید. اینترنت شما در این آزمون قطع نشد."
+		detail = "کانفیگ block-all و منطق تشخیص مرگ هسته راستی‌آزمایی شد، اما روی اندروید قطع‌کن اضطراری داخلی SHAH پشتیبانی نمی‌شود؛ از تنظیم سیستمی «Always-on VPN / Block connections without VPN» استفاده کنید. اینترنت شما در این آزمون قطع نشد."
 	case !supported:
 		detail = "کانفیگ block-all و منطق تشخیص مرگ هسته راستی‌آزمایی شد، اما این نشست امکان پایش زندهٔ هسته را ندارد و lockdown واقعی روی آن پشتیبانی نمی‌شود. اینترنت شما در این آزمون قطع نشد."
 	default:

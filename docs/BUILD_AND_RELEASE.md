@@ -1,4 +1,4 @@
-# ساخت، امضا و انتشار MLZ VPN
+# ساخت، امضا و انتشار SHAH
 
 این سند دستورهای تکرارپذیر برای ساخت ویندوز و اندروید، امضای بدون کلید ماندگار (keyless) و انتشار امن را توضیح می‌دهد.
 
@@ -45,7 +45,7 @@ flutter build windows --release
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows_installer.ps1
 ```
-خروجی پیش‌فرض `dist\windows-x64\mlz-vpn-windows-x64-setup.exe` است. نصب‌کننده per-machine است و با دسترسی Administrator (UAC) در `C:\Program Files\MLZ VPN` نصب می‌کند تا کاربر عادی نتواند فایل‌هایی را که موتور ادمین اجرا می‌کند جایگزین کند. کلیدهای Uninstall در `HKLM` ثبت می‌شوند، میان‌برها برای همهٔ کاربران ساخته می‌شوند و نصب قدیمی per-user همان حساب (`%LOCALAPPDATA%\Programs\MLZ VPN`) هنگام ارتقا حذف می‌شود. صفحهٔ پایانی برنامه را بدون دسترسی ادمین اجرا می‌کند. به‌روزرسانی داخل برنامه نصب‌کننده را با UAC اجرا می‌کند. برای اتصال TUN، خود برنامه هنگام Connect درخواست UAC می‌دهد؛ حالت Proxy بدون UAC کار می‌کند.
+خروجی پیش‌فرض `dist\windows-x64\mlz-vpn-windows-x64-setup.exe` است. نصب‌کننده per-machine است و با دسترسی Administrator (UAC) در `C:\Program Files\SHAH` نصب می‌کند تا کاربر عادی نتواند فایل‌هایی را که موتور ادمین اجرا می‌کند جایگزین کند. کلیدهای Uninstall در `HKLM` ثبت می‌شوند، میان‌برها برای همهٔ کاربران ساخته می‌شوند و نصب قدیمی per-user همان حساب (`%LOCALAPPDATA%\Programs\SHAH`) هنگام ارتقا حذف می‌شود. صفحهٔ پایانی برنامه را بدون دسترسی ادمین اجرا می‌کند. به‌روزرسانی داخل برنامه نصب‌کننده را با UAC اجرا می‌کند. برای اتصال TUN، خود برنامه هنگام Connect درخواست UAC می‌دهد؛ حالت Proxy بدون UAC کار می‌کند.
 
 > نصب‌کننده با گواهی Code Signing امضا نشده است؛ ویندوز ممکن است پیام SmartScreen نشان دهد. برای انتشار عمومی، `setup.exe` را با گواهی EV/Code Signing امضا کنید. تا آن زمان، SHA-256 فایل را در یادداشت release منتشر کنید تا کاربر بتواند با `Get-FileHash` تطبیق دهد.
 

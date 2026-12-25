@@ -1,4 +1,4 @@
-// Package resilience keeps MLZ VPN usable under Iran's shifting filtering
+// Package resilience keeps SHAH usable under Iran's shifting filtering
 // regimes. It classifies the current network (open, heavy DPI, UDP blocked,
 // whitelist-only, national-intranet-only), scans Cloudflare for clean edge IPs,
 // orders candidate servers by what can survive the detected mode, and runs a

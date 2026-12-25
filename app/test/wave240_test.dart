@@ -220,7 +220,7 @@ void main() {
       expect(SettingsBackup.decode('').$2, isNotNull);
       expect(SettingsBackup.decode('hello').$2, contains('JSON'));
       expect(SettingsBackup.decode('{"format":"other","version":1}').$2,
-          contains('MLZ'));
+          contains('SHAH'));
       final smuggled = jsonDecode(_backup().encode()) as Map<String, dynamic>;
       smuggled['personal_servers'] = [
         {'secret': 'vless://uuid@host'}

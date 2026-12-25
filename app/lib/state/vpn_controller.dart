@@ -95,7 +95,7 @@ class MlzAppState {
   final bool personalBusy;
   final bool activePersonal;
 
-  /// Wave 2.0.0 dedicated MLZ servers (adapter-ready: 0/false until a
+  /// Wave 2.0.0 dedicated SHAH servers (adapter-ready: 0/false until a
   /// real dedicated server is in the signed feed).
   final int dedicatedCount;
   final bool activeDedicated;
@@ -1429,7 +1429,7 @@ class VpnController extends StateNotifier<MlzAppState> {
   }
 
   /// Wave 2.6.0: explicit consent for anonymous aggregate health
-  /// reports. The receiver is adapter-ready (no MLZ server yet), so
+  /// reports. The receiver is adapter-ready (no SHAH server yet), so
   /// even with consent nothing leaves the phone until it exists.
   Future<void> setHealthReportOptIn(bool enabled) async {
     state = state.copyWith(healthReportOptIn: enabled);
