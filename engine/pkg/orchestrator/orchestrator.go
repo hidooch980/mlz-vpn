@@ -734,6 +734,19 @@ func (o *Orchestrator) connect(ctx context.Context, req ConnectRequest) error {
 	return feedErr
 }
 
+// Connect budget allocation (wave 3.3.1, owner's SHAH 3.2.0 report:
+// "زمان اتصال پیش از امتحان‌کردن سرورها تمام شد" with a fresh feed and the
+// emergency chain also failing). Inside the 170 s Android budget the
+// pre-attempt stages may spend at most the remainder after these reserves:
+// real feed-server attempts and the emergency chain are guaranteed time,
+// and the first feed servers are tried directly before any ranking.
+const (
+	attemptReserve  = 45 * time.Second // real feed-server attempts
+	fallbackReserve = 80 * time.Second // WARP/usque/Psiphon/Tor chain
+	preStageReserve = attemptReserve + fallbackReserve
+	directAttempts  = 4 // feed servers tried before ranking
+)
+
 // connectFeedServers tries the signed feed's servers. On failure it returns
 // the error and the Persian message that would be shown if no fallback works.
 func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectRequest) (*probe.ProbeResult, string, error) {
@@ -741,7 +754,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	// blocks the attempt; cached/seed servers start the search and the
 	// background sync keeps refreshing. Its failure is named in the stage.
 	o.setStage("در حال گرفتن فهرست سرورها…")
-	syncCtx, syncCancel := context.WithTimeout(ctx, 8*time.Second)
+	syncCtx, syncCancel := boundedStageCtx(ctx, 5*time.Second, preStageReserve)
 	if _, err := o.fetcher.SyncIfDue(syncCtx, false, req.BatterySaver, 0); err != nil && ctx.Err() == nil {
 		o.setStage("فهرست سرورها تازه نشد؛ با فهرست قبلی تلاش می‌کنم…")
 	}
@@ -750,17 +763,66 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	// Wave 1.3.0: the user's own servers join the same candidate pool,
 	// probing and ranking as the public feed (labelled personal, never
 	// published back). They also keep connect working with an empty feed.
-	nodes = append(nodes, o.personalNodesForConnect(ctx)...)
+	personalCtx, personalCancel := boundedStageCtx(ctx, 5*time.Second, preStageReserve)
+	nodes = append(nodes, o.personalNodesForConnect(personalCtx)...)
+	personalCancel()
 	nodes = o.live.filterDead(nodes)
 	if len(nodes) == 0 {
 		return nil, "هیچ سروری در مخزن آفلاین و فید پیدا نشد؛ اتصال اینترنت را بررسی کنید.", errors.New("no candidate nodes")
 	}
-	nodes = o.resiliencePrepareNodes(ctx, req, nodes) // resilience hook: detect mode, clean-IP clones
-	nodes = o.prepareWaveNodes(req, nodes)            // wave 1.2.0: bridges/ByeDPI extraction, profile hints
+	resCtx, resCancel := boundedStageCtx(ctx, 10*time.Second, preStageReserve)
+	nodes = o.resiliencePrepareNodes(resCtx, req, nodes) // resilience hook: detect mode, clean-IP clones
+	resCancel()
+	nodes = o.prepareWaveNodes(req, nodes) // wave 1.2.0: bridges/ByeDPI extraction, profile hints
+
+	// Wave 3.3.1 direct-first: really try the best feed servers end to end
+	// BEFORE probing/ranking/diagnostics. Whatever those stages do later,
+	// the report can never again say time ran out before any server was
+	// tried, and on a healthy network this connects in seconds.
+	// Know the UDP state before ordering direct attempts, so under UDP
+	// restriction TCP/Xray really goes first (wave 3.1.1 evidence).
+	o.mu.RLock()
+	udpKnown := o.lastUDPKnown
+	o.mu.RUnlock()
+	if !udpKnown {
+		udpCtx, udpCancel := boundedStageCtx(ctx, 3*time.Second, preStageReserve)
+		udpOK := o.prober.TestUDPReachable(udpCtx)
+		udpCancel()
+		o.mu.Lock()
+		o.lastUDPKnown = true
+		o.lastUDPBlocked = !udpOK
+		o.mu.Unlock()
+	}
+	direct := shortlistConnectionAttempts(unrankedFallbackAttempts(nodes, o.udpBlocked()), directAttempts)
+	if runtime.GOOS == "android" {
+		kept := direct[:0]
+		for _, a := range direct {
+			if a.Node.Engine == "" || a.Node.Engine == model.CoreSingBox || a.Node.Engine == model.CoreXray {
+				kept = append(kept, a)
+			}
+		}
+		direct = kept
+	}
+	// Direct-first is for the tight Android budget (170 s). Desktop keeps
+	// ranking-first (quality sampling, multipath, learned order) inside
+	// its longer budget, still hard-capped by the reserves above.
+	directOut := attemptOutcome{failures: map[connectFailureCategory]int{}, triedEndpoints: map[string]bool{}}
+	_, hasQuality := o.runner.(nodeQualityProber)
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= 200*time.Second && !hasQuality {
+		directCtx, directCancel := boundedStageCtx(ctx, 40*time.Second, fallbackReserve)
+		directOut = o.tryAttempts(directCtx, req, direct, direct, 0)
+		directCancel()
+	}
+	if directOut.chosen != nil {
+		return directOut.chosen, "", nil
+	}
+	if ctx.Err() != nil {
+		return nil, "زمان اتصال به پایان رسید؛ سرور سالمی در مهلت مقرر پیدا نشد. دوباره تلاش کنید.", ctx.Err()
+	}
 
 	// Protocol-aware local core probing gives true end-to-end Real Delay.
 	if coreProber, ok := o.runner.(nodeDelayProber); ok {
-		probeCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		probeCtx, cancel := boundedStageCtx(ctx, 10*time.Second, preStageReserve)
 		delays, err := coreProber.ProbeNodeDelays(probeCtx, nodes)
 		cancel()
 		if err == nil && len(delays) > 0 {
@@ -775,7 +837,7 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 	o.mu.RUnlock()
 
 	o.setStage("در حال سنجش سرورها…")
-	rankCtx, rankCancel := boundedStageCtx(ctx, 15*time.Second, 75*time.Second)
+	rankCtx, rankCancel := boundedStageCtx(ctx, 12*time.Second, fallbackReserve+20*time.Second)
 	ranked := o.rankForConnect(rankCtx, nodes, req.EngineMode, req.Country, dialer)
 	rankCancel()
 	if len(ranked) == 0 {
@@ -783,12 +845,12 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		o.mu.Lock()
 		o.state = model.StateHealing
 		o.mu.Unlock()
-		diagCtx, diagCancel := boundedStageCtx(ctx, 9*time.Second, 70*time.Second)
+		diagCtx, diagCancel := boundedStageCtx(ctx, 6*time.Second, fallbackReserve+15*time.Second)
 		_, healAction := diagnostics.RunDiagnostics(diagCtx, o.prober)
 		diagCancel()
 		healMode := o.resilientEngineMode(healAction.RecommendedMode)
 		if healMode != "" && healMode != req.EngineMode {
-			healCtx, healCancel := boundedStageCtx(ctx, 20*time.Second, 65*time.Second)
+			healCtx, healCancel := boundedStageCtx(ctx, 10*time.Second, fallbackReserve+10*time.Second)
 			ranked = o.rankForConnect(healCtx, nodes, healMode, req.Country, dialer)
 			healCancel()
 		}
@@ -876,57 +938,30 @@ func (o *Orchestrator) connectFeedServers(ctx context.Context, req ConnectReques
 		}
 		attempts = kept
 	}
-	var lastErr error
-	failures := map[connectFailureCategory]int{}
-	tried := 0
-	for i := range attempts {
-		// Budget discipline (wave 2.5.0): stop starting new candidates
-		// when the overall deadline is near, reserving time for the
-		// emergency fallback chain instead of searching forever.
-		if deadline, ok := ctx.Deadline(); ok && i > 0 {
-			reserve := 5 * time.Second
-			if len(o.fallbacks) > 0 {
-				// Wave 2.7.0: real reserve so WARP and Psiphon can
-				// actually run inside the overall budget.
-				reserve = 70 * time.Second
-			}
-			if time.Until(deadline) < reserve {
-				break
-			}
+	// Skip endpoints the direct-first wave already really tried.
+	remaining := attempts[:0]
+	for _, a := range attempts {
+		if !directOut.triedEndpoints[endpointKey(a.Node)] {
+			remaining = append(remaining, a)
 		}
-		if ctx.Err() != nil {
-			break
-		}
-		tried++
-		candidate := attempts[i]
-		o.setStage(fmt.Sprintf("در حال تلاش با سرور %d از %d…", tried, len(attempts)))
-		o.waveAttemptSetup(req, ranked, candidate.Node) // wave 1.2.0 multipath pair
-		o.multihopAttemptSetup(ranked, candidate.Node)  // competitor-gap wave: two-hop exit pick
-		if err := o.startCoresForNode(ctx, candidate.Node, req); err != nil {
-			lastErr = err
-			failures[classifyConnectError("start", err)]++
-			o.recordConnectOutcome(candidate.Node, false, 0) // wave 2.4.0: anonymous-aware
-			o.stopCores()
-			continue
-		}
-		delay, err := o.verifyTunnel(ctx, attemptVerifyTimeout(ctx, len(attempts)-i))
-		if err != nil {
-			lastErr = err
-			failures[classifyConnectError("verify", err)]++
-			o.recordConnectOutcome(candidate.Node, false, 0)
-			o.stopCores()
-			continue
-		}
-		if delay > 0 {
-			attempts[i].RealDelayMS = delay
-		}
-		o.recordConnectOutcome(candidate.Node, true, attempts[i].RealDelayMS)
-		o.saveHistory()
-		return &attempts[i], "", nil
+	}
+	attempts = remaining
+	out := o.tryAttempts(ctx, req, attempts, ranked, directOut.tried)
+	lastErr := out.lastErr
+	failures := directOut.failures
+	for k, v := range out.failures {
+		failures[k] += v
+	}
+	tried := directOut.tried + out.tried
+	if out.chosen != nil {
+		return out.chosen, "", nil
 	}
 	o.saveHistory()
 	if !dnsTunnelTried {
-		if chosen := o.resilienceLastResort(ctx, req); chosen != nil { // resilience hook: DNS tunnel last resort
+		lastCtx, lastCancel := boundedStageCtx(ctx, 20*time.Second, fallbackReserve)
+		chosen := o.resilienceLastResort(lastCtx, req) // resilience hook: DNS tunnel last resort
+		lastCancel()
+		if chosen != nil {
 			return chosen, "", nil
 		}
 	}
@@ -1051,7 +1086,7 @@ func (o *Orchestrator) connectFallbackChain(ctx context.Context, req ConnectRequ
 	o.wave.mu.Unlock()
 
 	var failures []string
-	for _, t := range o.fallbacks {
+	for i, t := range o.fallbacks {
 		if chainCtx.Err() != nil {
 			failures = append(failures, string(t.Kind())+": skipped (time budget exhausted)")
 			continue
@@ -1063,7 +1098,13 @@ func (o *Orchestrator) connectFallbackChain(ctx context.Context, req ConnectRequ
 		o.stageFA = o.fallbackStatusFA
 		o.mu.Unlock()
 
-		err := o.tryFallback(chainCtx, t, req)
+		// Wave 3.3.1: share the remaining chain time so an early transport
+		// (WARP/usque) cannot eat the whole reserve and leave Psiphon/Tor
+		// "skipped (time budget exhausted)" without a real try.
+		share := fallbackShare(chainCtx, t.Budget(), len(o.fallbacks)-i-1)
+		tCtx, tCancel := context.WithTimeout(chainCtx, share)
+		err := o.tryFallback(tCtx, t, req)
+		tCancel()
 		if err == nil {
 			return nil
 		}
@@ -1818,6 +1859,79 @@ func (o *Orchestrator) udpBlocked() bool {
 	return o.lastUDPKnown && o.lastUDPBlocked
 }
 
+// fallbackShare caps one emergency transport so every later transport
+// keeps at least 18 s of real try time inside the chain deadline. With no
+// deadline (desktop) the transport's own budget stands.
+func fallbackShare(ctx context.Context, budget time.Duration, later int) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return budget
+	}
+	share := time.Until(deadline) - time.Duration(later)*18*time.Second
+	if share > budget {
+		share = budget
+	}
+	if share < 5*time.Second {
+		share = 5 * time.Second
+	}
+	return share
+}
+
+type attemptOutcome struct {
+	chosen         *probe.ProbeResult
+	tried          int
+	failures       map[connectFailureCategory]int
+	lastErr        error
+	triedEndpoints map[string]bool
+}
+
+// tryAttempts really tries candidates end to end (core start + tunnel
+// health check). It stops starting new candidates when only the emergency
+// reserve remains, but always tries at least the first candidate it is
+// given while the context is alive.
+func (o *Orchestrator) tryAttempts(ctx context.Context, req ConnectRequest, attempts []probe.ProbeResult, ranked []probe.ProbeResult, alreadyTried int) attemptOutcome {
+	out := attemptOutcome{failures: map[connectFailureCategory]int{}, triedEndpoints: map[string]bool{}}
+	for i := range attempts {
+		if ctx.Err() != nil {
+			break
+		}
+		if i > 0 && len(o.fallbacks) > 0 {
+			if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < fallbackReserve {
+				break
+			}
+		}
+		out.tried++
+		candidate := attempts[i]
+		out.triedEndpoints[endpointKey(candidate.Node)] = true
+		o.setStage(fmt.Sprintf("در حال تلاش با سرور %d از %d…", alreadyTried+out.tried, alreadyTried+len(attempts)))
+		o.waveAttemptSetup(req, ranked, candidate.Node)
+		o.multihopAttemptSetup(ranked, candidate.Node)
+		if err := o.startCoresForNode(ctx, candidate.Node, req); err != nil {
+			out.lastErr = err
+			out.failures[classifyConnectError("start", err)]++
+			o.recordConnectOutcome(candidate.Node, false, 0)
+			o.stopCores()
+			continue
+		}
+		delay, err := o.verifyTunnel(ctx, attemptVerifyTimeout(ctx, len(attempts)-i))
+		if err != nil {
+			out.lastErr = err
+			out.failures[classifyConnectError("verify", err)]++
+			o.recordConnectOutcome(candidate.Node, false, 0)
+			o.stopCores()
+			continue
+		}
+		if delay > 0 {
+			attempts[i].RealDelayMS = delay
+		}
+		o.recordConnectOutcome(candidate.Node, true, attempts[i].RealDelayMS)
+		o.saveHistory()
+		out.chosen = &attempts[i]
+		return out
+	}
+	return out
+}
+
 // boundedStageCtx caps a pre-attempt stage (feed/rank/diagnostics) so it can
 // never consume the whole connect budget: at least reserve stays for really
 // trying servers and the emergency chain. Wave 3.1.1 root cause of the
@@ -1829,8 +1943,10 @@ func boundedStageCtx(ctx context.Context, max, reserve time.Duration) (context.C
 		if left := time.Until(deadline) - reserve; left < d {
 			d = left
 		}
-		if d < 2*time.Second {
-			d = 2 * time.Second
+		if d < 0 {
+			// Reserve already reached: the stage gets no time at all
+			// instead of a minimum that eats the attempt reserve.
+			d = 0
 		}
 	}
 	return context.WithTimeout(ctx, d)
