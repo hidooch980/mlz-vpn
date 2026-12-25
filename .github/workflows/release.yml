@@ -456,7 +456,10 @@ jobs:
           # every core ships inside the APK on every ABI and nothing is
           # installed or downloaded on the phone at runtime.
           git clone -q --depth 1 --branch "$XRAY_VERSION" https://github.com/XTLS/Xray-core.git "$RUNNER_TEMP/xray-src"
-          (cd "$RUNNER_TEMP/xray-src" && GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 CC="$ndk_bin/${ndk_cc[arm]}" go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/$jni/${abi_dir[arm]}/libmlz_xray.so" ./main)
+          # -checklinkname=0: Xray pulls github.com/wlynxg/anet, which
+          # linknames net.zoneCache; Go's linkname check rejects it
+          # (v3.1.0 release failed exactly there), same fix as Psiphon.
+          (cd "$RUNNER_TEMP/xray-src" && GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 CC="$ndk_bin/${ndk_cc[arm]}" go build -trimpath -ldflags="-s -w -checklinkname=0" -o "$GITHUB_WORKSPACE/$jni/${abi_dir[arm]}/libmlz_xray.so" ./main)
           chmod 755 "$jni/${abi_dir[arm]}/libmlz_xray.so"
           declare -A xray_asset=( [arm64]=Xray-android-arm64-v8a.zip [amd64]=Xray-android-amd64.zip )
           declare -A xray_hash=( [arm64]="$XRAY_ANDROID_ARM64_SHA256" [amd64]="$XRAY_ANDROID_AMD64_SHA256" )
