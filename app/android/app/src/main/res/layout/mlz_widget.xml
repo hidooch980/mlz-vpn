@@ -12,7 +12,7 @@
         android:id="@+id/mlz_widget_node"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="MLZ VPN"
+        android:text="SHAH"
         android:textColor="#FFFFFF"
         android:textSize="13sp"
         android:textStyle="bold" />

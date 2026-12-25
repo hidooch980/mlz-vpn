@@ -257,7 +257,7 @@ func RunDiagnostics(ctx context.Context, prober Prober, runtime ...RuntimeContex
 		dnsStep.DetailFA = "آزمون DNS محلی کامل نشد؛ تونل همچنان از DoH داخلی استفاده می‌کند."
 	} else if poisoned {
 		dnsStep.Status, dnsStep.Severity = "failed", "critical"
-		dnsStep.DetailFA = "DNS اپراتور مسموم است و دامنه‌های فیلترشده را به آدرس اشتباه هدایت می‌کند. MLZ می‌تواند پرس‌وجوها را به DoH امن منتقل کند."
+		dnsStep.DetailFA = "DNS اپراتور مسموم است و دامنه‌های فیلترشده را به آدرس اشتباه هدایت می‌کند. SHAH می‌تواند پرس‌وجوها را به DoH امن منتقل کند."
 		dnsStep.CanAutoFix, dnsStep.FixLabelFA = true, "فعال‌سازی DoH و بازسازی اتصال"
 		action.SwitchToDoH = true
 		action.Reconnect = true
@@ -269,7 +269,7 @@ func RunDiagnostics(ctx context.Context, prober Prober, runtime ...RuntimeContex
 		steps = append(steps, model.DiagnosticStep{
 			ID: "conflict", TitleFA: "بررسی تداخل پورت و پراکسی دیگر",
 			Status: "fixed", Severity: "info", AutoApplied: true,
-			DetailFA: "پراکسی/متغیر محیطی خارجی شناسایی شد؛ MLZ از پورت محلی اختصاصی خود استفاده می‌کند و تنظیمات شما را تغییر نمی‌دهد.",
+			DetailFA: "پراکسی/متغیر محیطی خارجی شناسایی شد؛ SHAH از پورت محلی اختصاصی خود استفاده می‌کند و تنظیمات شما را تغییر نمی‌دهد.",
 		})
 	} else {
 		steps = append(steps, model.DiagnosticStep{

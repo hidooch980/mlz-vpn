@@ -12,7 +12,7 @@ import 'settings_screen.dart';
 /// Wave 2.9.0 aurora-minimal shell with three destinations — خانه،
 /// سرورها، تنظیمات — over the radial navy canvas. Desktop gets a
 /// floating glass sidebar, mobile a pill bar with a solid teal active
-/// tab; the header is the MLZ VPN wordmark plus the status pill.
+/// tab; the header is the SHAH wordmark plus the status pill.
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key});
 
@@ -321,7 +321,7 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 }
 
-/// MLZ VPN wordmark of design 1: plain text, VPN in brand teal.
+/// SHAH wordmark: Shahin-Homa logo plus the SHAH name.
 class _Wordmark extends StatelessWidget {
   final MlzColors c;
   final double fontSize;
@@ -333,21 +333,32 @@ class _Wordmark extends StatelessWidget {
       alignment: AlignmentDirectional.centerStart,
       child: Directionality(
         textDirection: TextDirection.ltr,
-        child: RichText(
-          text: TextSpan(
-            style: TextStyle(
-              fontFamily: 'Vazirmatn',
-              color: c.textPrimary,
-              fontSize: fontSize,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1,
-              height: 1.2,
-            ),
+        // Scale down instead of overflowing when the header row is
+        // narrow (mobile: wordmark + status pill + theme button).
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              const TextSpan(text: 'MLZ '),
-              TextSpan(
-                text: 'VPN',
-                style: TextStyle(color: c.brandPrimary),
+              Image.asset(
+                'assets/icon/shah_logo.png',
+                width: fontSize * 1.9,
+                height: fontSize * 1.9,
+                semanticLabel: 'SHAH',
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'SHAH',
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: 'Vazirmatn',
+                  color: c.textPrimary,
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2,
+                  height: 1.2,
+                ),
               ),
             ],
           ),

@@ -1,7 +1,7 @@
 package parser
 
 // Wave 1.2.0 protocol-wave URI schemes. Every scheme here is a real,
-// documented MLZ feed format: the signed feed (or a user subscription) may
+// documented SHAH feed format: the signed feed (or a user subscription) may
 // carry these URIs, the parser validates the credentials/keys the transport
 // cannot work without, and the config builders / sidecar adapters consume
 // exactly the Params produced here. A node whose server or binary is absent

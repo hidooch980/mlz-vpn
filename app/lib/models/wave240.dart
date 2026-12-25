@@ -23,9 +23,9 @@ const String kOfficialRepoUrl = 'https://github.com/hidooch980/mlz-vpn';
 const String kOfficialIssuesUrl =
     'https://github.com/hidooch980/mlz-vpn/issues';
 
-/// Persian invite text shared/copied by the user. MLZ VPN is free;
+/// Persian invite text shared/copied by the user. SHAH is free;
 /// the text says so plainly and promises nothing the app cannot do.
-String buildInviteText() => 'MLZ VPN رو امتحان کن؛ یه VPN رایگان و متن‌باز '
+String buildInviteText() => 'SHAH رو امتحان کن؛ یه VPN رایگان و متن‌باز '
     'برای اندروید و ویندوز که خودش بهترین سرور رو پیدا می‌کنه و وصل می‌شه، '
     'بدون هیچ تنظیم دستی. دانلود رسمی:\n$kOfficialDownloadUrl';
 
@@ -141,7 +141,7 @@ class Announcement {
 const List<Announcement> bundledAnnouncements = [
   Announcement(
     id: 'free-forever',
-    titleFA: 'MLZ VPN رایگان است و رایگان می‌ماند',
+    titleFA: 'SHAH رایگان است و رایگان می‌ماند',
     bodyFA: 'هیچ نسخه پولی، اشتراک یا پرداختی در کار نیست. اولویت ما کیفیت '
         'اتصال و وصل‌شدن روی شبکه‌های ایران است، به‌خصوص هنگام قطعی و '
         'فیلترینگ شدید.',
@@ -324,11 +324,11 @@ class SettingsBackup {
       return (
         null,
         'این فایل حاوی کلید حساس (رمز/توکن/اعتبار سرور) است و برای امنیت '
-            'خوانده نشد؛ پشتیبان تنظیمات MLZ هرگز چنین چیزی ندارد.'
+            'خوانده نشد؛ پشتیبان تنظیمات SHAH هرگز چنین چیزی ندارد.'
       );
     }
     if (j['format'] != formatMarker) {
-      return (null, 'این پشتیبانِ تنظیمات MLZ VPN نیست.');
+      return (null, 'این پشتیبانِ تنظیمات SHAH نیست.');
     }
     final version = j['version'];
     if (version is! num || version.toInt() != formatVersion) {

@@ -90,7 +90,7 @@ class TutorialScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'آموزش گام‌به‌گام MLZ VPN',
+                                'آموزش گام‌به‌گام SHAH',
                                 style: TextStyle(
                                   color: c.textPrimary,
                                   fontSize: 19,
@@ -162,7 +162,7 @@ class TutorialScreen extends StatelessWidget {
                           const SizedBox(width: 11),
                           Expanded(
                             child: Text(
-                              'MLZ VPN رایگان است و رایگان می‌ماند؛ هیچ نسخهٔ '
+                              'SHAH رایگان است و رایگان می‌ماند؛ هیچ نسخهٔ '
                               'پولی یا اشتراکی در کار نیست. اگر به دردتان '
                               'خورد، از تنظیمات با «معرفی به دوست» لینک '
                               'دانلود رسمی را برای دیگران بفرستید.',

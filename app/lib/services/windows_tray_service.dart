@@ -6,7 +6,7 @@ import 'desktop_platform.dart';
 
 /// Manages the desktop system tray menu (Windows / Linux / macOS, wave
 /// 2.0.0) and graceful window close cleanup so elevated TUN processes
-/// never stay orphaned when the user exits MLZ VPN.
+/// never stay orphaned when the user exits SHAH.
 ///
 /// Uses tray_manager 0.9's native API (the 0.2.x `trayManager` singleton
 /// is gone). On Linux the tray is a StatusNotifierItem and needs a panel
@@ -42,7 +42,7 @@ class DesktopTrayService {
           break;
         }
       }
-      trayIcon.setTooltip('MLZ VPN');
+      trayIcon.setTooltip('SHAH');
       trayIcon.addListener((event) {
         if (event is TrayIconClickedEvent ||
             event is TrayIconDoubleClickedEvent) {
@@ -53,7 +53,7 @@ class DesktopTrayService {
       final menu = Menu.create();
       if (menu != null) {
         _menu = menu;
-        menu.addItem(_item('باز کردن MLZ VPN', _showWindow));
+        menu.addItem(_item('باز کردن SHAH', _showWindow));
         menu.addItem(_item('اتصال / قطع سریع', () => onToggleConnect()));
         menu.addSeparator();
         menu.addItem(_item('خروج کامل', _shutdownAndExit));

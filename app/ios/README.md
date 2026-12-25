@@ -1,4 +1,4 @@
-# MLZ VPN for iOS — skeleton only (not a working app)
+# SHAH for iOS — skeleton only (not a working app)
 
 وضعیت صادقانه: این پوشه فقط **اسکلت** است. هیچ نسخهٔ iOS زنده، قابل نصب
 یا منتشرشده‌ای وجود ندارد و این فایل‌ها به‌تنهایی برنامهٔ iOS نمی‌سازند.

@@ -76,7 +76,7 @@ func ValidateAppID(app string, android bool) error {
 		return fmt.Errorf("نام برنامه بیش از حد طولانی است")
 	}
 	if selfApps[strings.ToLower(app)] {
-		return fmt.Errorf("برنامهٔ MLZ VPN خودش نمی‌تواند در فهرست تقسیم تونل باشد")
+		return fmt.Errorf("برنامهٔ SHAH خودش نمی‌تواند در فهرست تقسیم تونل باشد")
 	}
 	if android {
 		if !androidPackageRe.MatchString(app) {

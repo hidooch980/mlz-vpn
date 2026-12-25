@@ -103,7 +103,7 @@ class _AnnouncementCardState extends ConsumerState<AnnouncementCard> {
             children: [
               const Expanded(
                 child: SectionHeader(
-                  title: 'اطلاعیه‌های MLZ VPN',
+                  title: 'اطلاعیه‌های SHAH',
                   subtitle: 'خبرهای مهم برنامه، بدون نیاز به حساب کاربری',
                 ),
               ),
@@ -169,7 +169,7 @@ class _AnnouncementCardState extends ConsumerState<AnnouncementCard> {
 
   String _sourceLabel(MlzAppState state) {
     if (state.announcementSource == AnnouncementSource.remote) {
-      return 'منبع: اطلاعیه تازه از مخزن عمومی MLZ VPN خوانده شد.';
+      return 'منبع: اطلاعیه تازه از مخزن عمومی SHAH خوانده شد.';
     }
     if (state.announcementFetchFailed) {
       return 'اطلاعیه تازه خوانده نشد (شاید اینترنت یا گیت‌هاب در دسترس '
@@ -218,7 +218,7 @@ class InviteFriendCard extends StatelessWidget {
         children: [
           const SectionHeader(
             title: 'معرفی به دوست',
-            subtitle: 'MLZ VPN رایگان است؛ لینک دانلود رسمی را بفرستید',
+            subtitle: 'SHAH رایگان است؛ لینک دانلود رسمی را بفرستید',
           ),
           const SizedBox(height: 14),
           Row(

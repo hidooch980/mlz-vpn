@@ -391,7 +391,7 @@ func blendScore(n model.Node, delayMS int, success, quality float64, in Priority
 	return score
 }
 
-// DedicatedBonus is the bounded ranking priority for MLZ dedicated
+// DedicatedBonus is the bounded ranking priority for SHAH dedicated
 // servers (wave 2.0.0).
 const DedicatedBonus = 0.06
 

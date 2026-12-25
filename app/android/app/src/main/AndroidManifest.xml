@@ -11,7 +11,7 @@
 
     <!-- Competitor-gap wave: Android TV. Leanback + touchscreen are
          optional so the same APK installs on phones and TVs; the
-         launcher category below puts MLZ VPN on the TV home row.
+         launcher category below puts SHAH on the TV home row.
          The connect button is an InkWell, already D-pad focusable. -->
     <uses-feature
         android:name="android.software.leanback"
@@ -22,7 +22,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="MLZ VPN"
+        android:label="SHAH"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/tv_banner"
@@ -77,7 +77,7 @@
         <receiver
             android:name=".MlzWidgetProvider"
             android:exported="true"
-            android:label="MLZ VPN">
+            android:label="SHAH">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.mlzvpn.app.WIDGET_TOGGLE" />

@@ -29,7 +29,7 @@ class MlzTileService : TileService() {
             } else {
                 Tile.STATE_INACTIVE
             }
-            label = "MLZ VPN"
+            label = "SHAH"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 subtitle = MlzWidgetState.statusLabelFA(state)
             }

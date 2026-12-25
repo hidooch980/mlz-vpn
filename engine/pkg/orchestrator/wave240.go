@@ -6,7 +6,7 @@ package orchestrator
 // pkg/resilience (ShutdownPlan); the kill-switch self-test lives in
 // killswitch.go.
 //
-// MLZ VPN is free; nothing here is gated.
+// SHAH is free; nothing here is gated.
 
 import (
 	"context"

@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets(
-    'MLZ VPN aurora-minimal: 3 tabs, minimal home, selectors on Servers',
+    'SHAH aurora-minimal: 3 tabs, minimal home, selectors on Servers',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
       // No Kotlin side in widget tests: answer engine calls at once so the

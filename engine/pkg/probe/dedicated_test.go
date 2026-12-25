@@ -6,7 +6,7 @@ import (
 	"github.com/mlz-vpn/mlz-vpn/engine/pkg/model"
 )
 
-// Wave 2.0.0: dedicated MLZ servers get a bounded priority — preferred at
+// Wave 2.0.0: dedicated SHAH servers get a bounded priority — preferred at
 // equal health, never ahead of a much faster public server, and a dead
 // dedicated server is dropped like any other.
 func TestDedicatedBonusIsBounded(t *testing.T) {

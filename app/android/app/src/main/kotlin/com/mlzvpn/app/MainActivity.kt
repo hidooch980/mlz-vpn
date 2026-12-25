@@ -113,7 +113,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, text)
                             }
-                            startActivity(Intent.createChooser(send, "معرفی MLZ VPN به دوست"))
+                            startActivity(Intent.createChooser(send, "معرفی SHAH به دوست"))
                             result.success(true)
                         } catch (e: Throwable) {
                             result.success(false)
@@ -423,7 +423,7 @@ class MainActivity : FlutterFragmentActivity() {
         // URL and SHA-256 come from the engine's own Ed25519-verified manifest;
         // nothing from the method call is trusted for the download.
         ensureUpdateChannel()
-        showUpdateNotification("در حال دانلود نسخه جدید MLZ VPN...", true, null)
+        showUpdateNotification("در حال دانلود نسخه جدید SHAH...", true, null)
         Thread {
             try {
                 val raw = MlzCoreBridge.downloadUpdate(this, cacheDir.absolutePath)
@@ -462,7 +462,7 @@ class MainActivity : FlutterFragmentActivity() {
                 "به‌روزرسانی برنامه",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "اطلاع‌رسانی دانلود و نصب نسخه جدید MLZ VPN"
+                description = "اطلاع‌رسانی دانلود و نصب نسخه جدید SHAH"
             }
             mgr.createNotificationChannel(channel)
         }
@@ -492,7 +492,7 @@ class MainActivity : FlutterFragmentActivity() {
                 if (ongoing) android.R.drawable.stat_sys_download
                 else android.R.drawable.stat_sys_download_done
             )
-            .setContentTitle("MLZ VPN")
+            .setContentTitle("SHAH")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(contentIntent)
@@ -531,7 +531,7 @@ class MainActivity : FlutterFragmentActivity() {
             awaitingInstallPermission = true
             Toast.makeText(
                 this,
-                "برای نصب به‌روزرسانی، اجازه نصب برنامه‌ها را برای MLZ VPN فعال کنید.",
+                "برای نصب به‌روزرسانی، اجازه نصب برنامه‌ها را برای SHAH فعال کنید.",
                 Toast.LENGTH_LONG
             ).show()
             startActivity(

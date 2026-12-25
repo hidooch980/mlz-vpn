@@ -69,8 +69,8 @@ String macosTunScript({
 String linuxAutostartDesktopEntry(String exePath) => '''
 [Desktop Entry]
 Type=Application
-Name=MLZ VPN
-Comment=MLZ VPN auto-connect on sign-in
+Name=SHAH
+Comment=SHAH auto-connect on sign-in
 Exec="$exePath" --autostart
 Terminal=false
 X-GNOME-Autostart-enabled=true

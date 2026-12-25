@@ -176,7 +176,7 @@ class MlzVpnService : VpnService() {
             var tun: ParcelFileDescriptor? = null
             try {
                 tun = synchronized(tunLock) { tunInterface } ?: Builder()
-                    .setSession("MLZ VPN")
+                    .setSession("SHAH")
                     .setMtu(1360)
                     .addAddress("172.19.0.1", 30)
                     .addAddress("fdfe:dcba:9876::1", 126)
@@ -491,7 +491,7 @@ class MlzVpnService : VpnService() {
             val mgr = getSystemService(NotificationManager::class.java)
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "MLZ VPN Tunnel",
+                "SHAH Tunnel",
                 NotificationManager.IMPORTANCE_LOW
             )
             mgr.createNotificationChannel(ch)

@@ -142,9 +142,9 @@ void main() {
       expect(widgetNodeLabelFA(VpnConnectionState.connected, 'DE-1'), 'DE-1');
       expect(widgetNodeLabelFA(VpnConnectionState.healing, 'DE-1'), 'DE-1');
       expect(widgetNodeLabelFA(VpnConnectionState.disconnected, 'DE-1'),
-          'MLZ VPN');
-      expect(widgetNodeLabelFA(VpnConnectionState.error, 'DE-1'), 'MLZ VPN');
-      expect(widgetNodeLabelFA(VpnConnectionState.connected, '  '), 'MLZ VPN');
+          'SHAH');
+      expect(widgetNodeLabelFA(VpnConnectionState.error, 'DE-1'), 'SHAH');
+      expect(widgetNodeLabelFA(VpnConnectionState.connected, '  '), 'SHAH');
       expect(notificationTextFA(VpnConnectionState.healing, nodeName: 'DE-1'),
           contains('DE-1'));
     });

@@ -1,4 +1,4 @@
-// Live feed status for the MLZ VPN site (wave 2.0.0, extended 2.3.0).
+// Live feed status for the SHAH site (wave 2.0.0, extended 2.3.0).
 // Reads only the public signed feed's metadata: server count, feed age,
 // distinct countries (region) and protocols, and how many MLZ-operated
 // dedicated servers the feed really carries. The signature itself is
@@ -82,14 +82,14 @@
       setFact(
         facts.dedicated,
         dedicated > 0
-          ? faNum(dedicated) + ' سرور اختصاصی MLZ'
+          ? faNum(dedicated) + ' سرور اختصاصی SHAH'
           : 'هنوز سرور اختصاصی زنده نیست'
       );
 
       if (nodes.length === 0) {
         pill.textContent = 'فید خالی است';
         detail.textContent =
-          'فایل فید خوانده شد اما سروری در آن نیست؛ برنامه مسیرهای اضطراری را امتحان می‌کند. سرور اختصاصی MLZ هنوز زنده نیست.';
+          'فایل فید خوانده شد اما سروری در آن نیست؛ برنامه مسیرهای اضطراری را امتحان می‌کند. سرور اختصاصی SHAH هنوز زنده نیست.';
         return;
       }
       pill.textContent =
@@ -114,8 +114,8 @@
       }
       parts.push(
         dedicated > 0
-          ? faNum(dedicated) + ' سرور اختصاصی MLZ در فید هست.'
-          : 'سرور اختصاصی MLZ هنوز زنده نیست؛ همهٔ سرورهای فید عمومی‌اند.'
+          ? faNum(dedicated) + ' سرور اختصاصی SHAH در فید هست.'
+          : 'سرور اختصاصی SHAH هنوز زنده نیست؛ همهٔ سرورهای فید عمومی‌اند.'
       );
       parts.push('امضای فید داخل برنامه بررسی می‌شود.');
       detail.textContent = parts.join(' ');

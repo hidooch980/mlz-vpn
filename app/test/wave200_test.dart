@@ -40,12 +40,12 @@ void main() {
 
     test('macOS TUN script quotes paths with spaces', () {
       final script = macosTunScript(
-        enginePath: '/Applications/MLZ VPN.app/Contents/MacOS/mlz-engine',
+        enginePath: '/Applications/SHAH.app/Contents/MacOS/mlz-engine',
         engineArgs: const ['--mode=tun'],
       );
       expect(script, contains('with administrator privileges'));
       expect(script,
-          contains("'/Applications/MLZ VPN.app/Contents/MacOS/mlz-engine'"));
+          contains("'/Applications/SHAH.app/Contents/MacOS/mlz-engine'"));
     });
 
     test('autostart entries carry the --autostart flag', () {
@@ -60,7 +60,7 @@ void main() {
     });
   });
 
-  group('dedicated MLZ servers', () {
+  group('dedicated SHAH servers', () {
     test('country summary parses dedicated counts and labels them', () {
       final row = CountryChoice.fromSummary({
         'code': 'DE',
@@ -73,8 +73,8 @@ void main() {
       });
       expect(row.dedicatedCount, 2);
       expect(row.dedicatedHealthyCount, 1);
-      expect(row.detailFA, contains('اختصاصی MLZ'));
-      expect(row.healthDetailFA(), contains('اختصاصی MLZ: 1 از 2 سالم'));
+      expect(row.detailFA, contains('اختصاصی SHAH'));
+      expect(row.healthDetailFA(), contains('اختصاصی SHAH: 1 از 2 سالم'));
     });
 
     test('no dedicated servers means no dedicated label (honest zero)', () {
@@ -92,9 +92,9 @@ void main() {
 
     test('dedicated label exists in fa/en', () {
       expect(
-          const AppStrings(AppLanguage.fa).dedicatedLabel, 'سرور اختصاصی MLZ');
+          const AppStrings(AppLanguage.fa).dedicatedLabel, 'سرور اختصاصی SHAH');
       expect(const AppStrings(AppLanguage.en).dedicatedLabel,
-          'MLZ dedicated server');
+          'SHAH dedicated server');
     });
   });
 }

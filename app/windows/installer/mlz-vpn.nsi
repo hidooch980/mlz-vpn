@@ -2,7 +2,7 @@ Unicode true
 ManifestDPIAware true
 
 ; -----------------------------------------------------------------------------
-; MLZ VPN Windows installer (NSIS 3.x)
+; SHAH Windows installer (NSIS 3.x)
 ; Per-machine install into Program Files (admin-only ACLs). The UAC-elevated
 ; TUN engine loads sing-box/xray from $INSTDIR\cores and verifies their
 ; embedded SHA-256, so a standard user process must not be able to replace
@@ -37,8 +37,10 @@ ManifestDPIAware true
   !define LICENSE_FILE "..\..\..\LICENSE"
 !endif
 
-!define APP_NAME "MLZ VPN"
-!define APP_PUBLISHER "MLZ VPN"
+!define APP_NAME "SHAH"
+; Legacy install folder/registry of MLZ VPN, kept so SHAH upgrades in place.
+!define LEGACY_APP_NAME "MLZ VPN"
+!define APP_PUBLISHER "SHAH"
 !define APP_URL "https://github.com/hidooch980/mlz-vpn"
 !define APP_EXE "mlz_vpn.exe"
 !define APP_ENGINE "mlz-engine.exe"
@@ -50,9 +52,9 @@ OutFile "${OUTPUT_FILE}"
 Icon "${APP_ICON}"
 UninstallIcon "${APP_ICON}"
 BrandingText "${APP_NAME} ${APP_VERSION}"
-!define LEGACY_DIR_KEY "Software\${APP_NAME}"
-InstallDir "$PROGRAMFILES64\${APP_NAME}"
-InstallDirRegKey HKLM "Software\${APP_NAME}" "InstallDir"
+!define LEGACY_DIR_KEY "Software\${LEGACY_APP_NAME}"
+InstallDir "$PROGRAMFILES64\${LEGACY_APP_NAME}"
+InstallDirRegKey HKLM "Software\${LEGACY_APP_NAME}" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
@@ -127,22 +129,22 @@ Function RemoveLegacyPerUserInstall
   SetShellVarContext current
   ReadRegStr $0 HKCU "${LEGACY_DIR_KEY}" "InstallDir"
   ${If} $0 == ""
-    StrCpy $0 "$LOCALAPPDATA\Programs\${APP_NAME}"
+    StrCpy $0 "$LOCALAPPDATA\Programs\${LEGACY_APP_NAME}"
   ${EndIf}
   ${If} $0 == $INSTDIR
     SetShellVarContext all
     Return
   ${EndIf}
   ${GetFileName} "$0" $1
-  ${If} $1 == "${APP_NAME}"
+  ${If} $1 == "${LEGACY_APP_NAME}"
   ${AndIf} ${FileExists} "$0\Uninstall.exe"
     DetailPrint "Removing legacy per-user install: $0"
     RMDir /r "$0"
   ${EndIf}
-  Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
-  Delete "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk"
-  RMDir "$SMPROGRAMS\${APP_NAME}"
-  Delete "$DESKTOP\${APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\${LEGACY_APP_NAME}\${LEGACY_APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\${LEGACY_APP_NAME}\Uninstall ${LEGACY_APP_NAME}.lnk"
+  RMDir "$SMPROGRAMS\${LEGACY_APP_NAME}"
+  Delete "$DESKTOP\${LEGACY_APP_NAME}.lnk"
   DeleteRegKey HKCU "${UNINST_KEY}"
   DeleteRegKey HKCU "${LEGACY_DIR_KEY}"
   SetShellVarContext all
@@ -171,7 +173,7 @@ Section "برنامهٔ اصلی (الزامی)" SEC_MAIN
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0 SW_SHOWNORMAL "" "${APP_NAME}"
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk" "$INSTDIR\Uninstall.exe"
 
-  WriteRegStr HKLM "Software\${APP_NAME}" "InstallDir" "$INSTDIR"
+  WriteRegStr HKLM "Software\${LEGACY_APP_NAME}" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${APP_PUBLISHER}"
@@ -199,9 +201,13 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk"
   RMDir "$SMPROGRAMS\${APP_NAME}"
   Delete "$DESKTOP\${APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\${LEGACY_APP_NAME}\${LEGACY_APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\${LEGACY_APP_NAME}\Uninstall ${LEGACY_APP_NAME}.lnk"
+  RMDir "$SMPROGRAMS\${LEGACY_APP_NAME}"
+  Delete "$DESKTOP\${LEGACY_APP_NAME}.lnk"
 
   DeleteRegKey HKLM "${UNINST_KEY}"
-  DeleteRegKey HKLM "Software\${APP_NAME}"
+  DeleteRegKey HKLM "Software\${LEGACY_APP_NAME}"
 
   RMDir /r "$INSTDIR"
 SectionEnd

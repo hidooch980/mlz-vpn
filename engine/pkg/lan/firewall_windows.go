@@ -7,7 +7,7 @@ import (
 	"os/exec"
 )
 
-const firewallRuleName = "MLZ VPN LAN Sharing Proxy"
+const firewallRuleName = "SHAH LAN Sharing Proxy"
 
 // OpenFirewallPort opens TCP traffic on port for private/hotspot networks during an elevated TUN session.
 func OpenFirewallPort(port int) error {

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="mlz_widget_description">وضعیت اتصال MLZ VPN و اتصال یک‌لمسی</string>
-    <string name="mlz_tile_label">MLZ VPN</string>
+    <string name="mlz_widget_description">وضعیت اتصال SHAH و اتصال یک‌لمسی</string>
+    <string name="mlz_tile_label">SHAH</string>
 </resources>

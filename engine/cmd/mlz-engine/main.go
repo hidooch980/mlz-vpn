@@ -1,4 +1,4 @@
-// Command mlz-engine runs the MLZ VPN Go orchestrator on Windows (and Desktop)
+// Command mlz-engine runs the SHAH Go orchestrator on Windows (and Desktop)
 // in either unprivileged Proxy mode or on-demand UAC-elevated TUN mode.
 package main
 
@@ -25,8 +25,8 @@ import (
 
 // version and buildNumber are overridden at build time with -ldflags -X.
 var (
-	version     = "3.1.1"
-	buildNumber = "311"
+	version     = "3.2.0"
+	buildNumber = "320"
 
 	// The feed has its own Ed25519 identity. Update manifests are signed
 	// keylessly (Sigstore) by the GitHub Actions release workflow, so there

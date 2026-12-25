@@ -129,8 +129,8 @@ class HelpSupportCard extends ConsumerWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            'پشتیبانی MLZ VPN همین مسیرهای عمومی است؛ حساب کاربری یا '
-            'پشتیبانی پولی وجود ندارد و هیچ‌کس از طرف MLZ از شما رمز یا '
+            'پشتیبانی SHAH همین مسیرهای عمومی است؛ حساب کاربری یا '
+            'پشتیبانی پولی وجود ندارد و هیچ‌کس از طرف SHAH از شما رمز یا '
             'کانفیگ سرور شخصی نمی‌خواهد.',
             style: TextStyle(color: c.textMuted, fontSize: 11.5, height: 1.7),
           ),

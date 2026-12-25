@@ -2,7 +2,7 @@ package resilience
 
 // Wave 2.4.0 explicit shutdown plan.
 //
-// ShutdownPlan is the deterministic, testable order in which MLZ tries
+// ShutdownPlan is the deterministic, testable order in which SHAH tries
 // transports for each filtering regime, from the fast everyday paths down
 // to the DNS tunnel that can still work when only the national intranet
 // answers. It is a pure function of the detected mode: the supervisor and
@@ -93,7 +93,7 @@ func shutdownStep(id string) ShutdownStep {
 			ID: id, TitleFA: "تونل DNS (slipstream/dnstt)",
 			DetailFA:       "آخرین راه در قطعی بین‌الملل: داده داخل پرس‌وجوهای DNS از resolver داخلی عبور می‌کند؛ بسیار کند است.",
 			RequiresBinary: true, RequiresServer: true,
-			RequirementFA: "نیازمند باینری dnstt/slipstream در بسته و سرور تونل DNS (دامنه و کلید در تنظیمات کاربر یا فید) است؛ MLZ سرور پیش‌فرض ندارد و بدون سرور این گام اجرا نمی‌شود (adapter-ready).",
+			RequirementFA: "نیازمند باینری dnstt/slipstream در بسته و سرور تونل DNS (دامنه و کلید در تنظیمات کاربر یا فید) است؛ SHAH سرور پیش‌فرض ندارد و بدون سرور این گام اجرا نمی‌شود (adapter-ready).",
 		}
 	case StepPsiphonWARP:
 		return ShutdownStep{

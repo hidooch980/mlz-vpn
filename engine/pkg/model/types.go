@@ -1,4 +1,4 @@
-// Package model defines shared domain types across the MLZ VPN orchestrator,
+// Package model defines shared domain types across the SHAH orchestrator,
 // IPC server, mobile bindings, and Flutter UI.
 package model
 
@@ -139,7 +139,7 @@ type Node struct {
 	// Dedicated marks a wave 2.0.0 MLZ-operated server from the signed
 	// feed (adapter-ready: no such server exists yet, so no feed entry
 	// carries it today). Dedicated nodes get a bounded ranking priority
-	// and an honest «سرور اختصاصی MLZ» label; they still must pass the
+	// and an honest «سرور اختصاصی SHAH» label; they still must pass the
 	// same probe/health checks as public nodes.
 	Dedicated bool `json:"dedicated,omitempty"`
 	// Source/SourceTier record which upstream collector a feed candidate

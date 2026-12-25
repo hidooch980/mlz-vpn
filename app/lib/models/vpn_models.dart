@@ -146,7 +146,7 @@ class CountryChoice {
   final int serverCount;
   final int healthyCount;
 
-  /// Wave 2.0.0 MLZ dedicated servers in this country (0 until a real
+  /// Wave 2.0.0 SHAH dedicated servers in this country (0 until a real
   /// dedicated server joins the signed feed) and how many are healthy.
   final int dedicatedCount;
   final int dedicatedHealthyCount;
@@ -191,7 +191,7 @@ class CountryChoice {
     if (serverCount == 0) return 'هنوز سروری از فید دریافت نشده';
     final healthy = healthyCount > 0 ? ' • $healthyCount سالم' : '';
     final dedicated =
-        dedicatedCount > 0 ? ' • $dedicatedCount اختصاصی MLZ' : '';
+        dedicatedCount > 0 ? ' • $dedicatedCount اختصاصی SHAH' : '';
     return '$serverCount سرور$healthy$dedicated';
   }
 
@@ -213,7 +213,7 @@ class CountryChoice {
     if (serverCount == 0) return 'هنوز سروری از فید دریافت نشده';
     final parts = <String>['$healthyCount از $serverCount سالم'];
     if (dedicatedCount > 0) {
-      parts.add('اختصاصی MLZ: $dedicatedHealthyCount از $dedicatedCount سالم');
+      parts.add('اختصاصی SHAH: $dedicatedHealthyCount از $dedicatedCount سالم');
     }
     if (bestPingMs > 0) parts.add('بهترین پینگ $bestPingMs ms');
     if (bestThroughputMbps > 0) {
@@ -670,7 +670,7 @@ String buildShareableDiagnosticsReport({
   DiagnosticsReportModel? report,
 }) {
   final b = StringBuffer()
-    ..writeln('گزارش عیب‌یابی MLZ VPN')
+    ..writeln('گزارش عیب‌یابی SHAH')
     ..writeln('نسخه برنامه: $appVersion')
     ..writeln('وضعیت اتصال: $connectionState')
     ..writeln(

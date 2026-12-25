@@ -1,7 +1,7 @@
-// MLZ VPN browser extension (Manifest V3).
+// SHAH browser extension (Manifest V3).
 //
 // Routes ONLY this browser's traffic through the local mixed proxy the
-// MLZ VPN app exposes while connected (127.0.0.1:10809, the engine's
+// SHAH app exposes while connected (127.0.0.1:10809, the engine's
 // LocalMixedPort default; SOCKS5 so DNS resolves at the proxy side).
 // The extension cannot start the VPN and cannot prove the app is
 // connected: if the app is off, enabling this makes pages fail to load

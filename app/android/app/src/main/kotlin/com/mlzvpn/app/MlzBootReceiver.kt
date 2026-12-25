@@ -61,7 +61,7 @@ class MlzBootReceiver : BroadcastReceiver() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 mgr.createNotificationChannel(
                     NotificationChannel(
-                        CHANNEL_ID, "اتصال خودکار MLZ VPN",
+                        CHANNEL_ID, "اتصال خودکار SHAH",
                         NotificationManager.IMPORTANCE_DEFAULT
                     )
                 )
@@ -74,7 +74,7 @@ class MlzBootReceiver : BroadcastReceiver() {
             )
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_lock_lock)
-                .setContentTitle("MLZ VPN")
+                .setContentTitle("SHAH")
                 .setContentText("برای اتصال خودکار، برنامه را باز کنید و مجوز VPN را تأیید کنید.")
                 .setContentIntent(open)
                 .setAutoCancel(true)
