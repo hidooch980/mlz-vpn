@@ -34,3 +34,15 @@ func describe(r Result) (title, advice string) {
 			"هیچ مقصد داخلی یا خارجی پاسخ نداد؛ اتصال Wi-Fi یا داده همراه را بررسی کنید. MLZ با تغییر شبکه دوباره خودکار می‌سنجد."
 	}
 }
+
+// WithUDPBlocked returns the result reconciled with a measured UDP failure
+// (wave 3.1.1): an "open network" verdict must never contradict the UDP
+// check in the same diagnostics report.
+func (r Result) WithUDPBlocked() Result {
+	r.UDPBlocked = true
+	if r.Mode == ModeOpen || r.Mode == "" {
+		r.Mode = ModeUDPBlocked
+	}
+	r.TitleFA, r.AdviceFA = describe(r)
+	return r
+}

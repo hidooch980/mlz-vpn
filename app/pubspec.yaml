@@ -1,7 +1,7 @@
 name: mlz_vpn
 description: MLZ VPN — Multi-core zero-config anti-censorship VPN client (GPL-3.0).
 publish_to: none
-version: 3.1.0+310
+version: 3.1.1+311
 
 environment:
   sdk: ">=3.14.0 <4.0.0"
