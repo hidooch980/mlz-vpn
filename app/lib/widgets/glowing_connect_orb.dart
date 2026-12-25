@@ -5,12 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import '../models/vpn_models.dart';
 import '../theme/mlz_theme.dart';
 
-/// Wave 2.9.0 aurora-minimal connect orb (design 1): one simple 204px
-/// glass circle over a single soft halo. Title + live timer inside;
-/// colour follows the connection state (teal connected/ready, amber
-/// searching, rose error). While connecting a thin arc turns around
-/// the glass so progress stays visible; at rest nothing animates
-/// except a gentle halo breathing while connected.
+/// Wave 3.3.0 black-gold luxury connect orb (owner design 2): a large
+/// gold ring with the Shahin-Homa logo, title and live timer inside,
+/// over a matte-black home. Ring stays gold; ticks/arc follow the
+/// connection state (teal connected/ready, amber searching, rose
+/// error). [size] scales the whole orb so the home fits one screen
+/// with no scrolling on mobile and desktop.
 class GlowingConnectOrb extends StatefulWidget {
   final VpnConnectionState state;
   final int connectedSeconds;
@@ -24,6 +24,10 @@ class GlowingConnectOrb extends StatefulWidget {
   /// still turns so progress stays visible).
   final bool reducedMotion;
 
+  /// Overall orb height in logical pixels (default 252). Everything
+  /// inside scales from it.
+  final double size;
+
   const GlowingConnectOrb({
     super.key,
     required this.state,
@@ -31,6 +35,7 @@ class GlowingConnectOrb extends StatefulWidget {
     this.connectingSeconds = 0,
     required this.onTap,
     this.reducedMotion = false,
+    this.size = 252,
   });
 
   @override
@@ -139,6 +144,8 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
       subIsTimer = false;
     }
 
+    final scale = widget.size / 252;
+    const gold = Color(0xFFD4AF37);
     final orb = AnimatedBuilder(
       animation: Listenable.merge([_breath, _spin]),
       builder: (context, _) {
@@ -146,20 +153,20 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
             ? 0.26 + _breath.value * 0.10
             : (_busy ? 0.22 : 0.18);
         return SizedBox(
-          width: 300,
-          height: 252,
+          width: 300 * scale,
+          height: 252 * scale,
           child: Stack(
             alignment: Alignment.center,
             children: [
               // The one soft halo of design 1.
               Container(
-                width: 300,
-                height: 300,
+                width: 300 * scale,
+                height: 300 * scale,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      accent.withValues(alpha: haloAlpha),
+                      gold.withValues(alpha: haloAlpha),
                       c.brandSecondary.withValues(alpha: haloAlpha * 0.45),
                       accent.withValues(alpha: 0),
                     ],
@@ -170,7 +177,7 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
               // Wave 3.0.1: tick ring around the dark orb (owner
               // reference), lit ticks follow state colour.
               CustomPaint(
-                size: const Size.square(232),
+                size: Size.square(232 * scale),
                 painter: _TickRingPainter(
                   color: accent,
                   active: _connected || _busy,
@@ -181,11 +188,19 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
                 Transform.rotate(
                   angle: _spin.value * 2 * math.pi,
                   child: CustomPaint(
-                    size: const Size.square(218),
+                    size: Size.square(218 * scale),
                     painter: _ArcPainter(color: accent),
                   ),
                 ),
-              // Simple glass orb, 204px.
+              // Luxury gold ring around the orb.
+              CustomPaint(
+                size: Size.square(212 * scale),
+                painter: _GoldRingPainter(
+                  gold: gold,
+                  active: _connected || _busy,
+                ),
+              ),
+              // Matte black orb, 204px at full size.
               AnimatedScale(
                 scale: _pressed ? 0.97 : 1,
                 duration: const Duration(milliseconds: 160),
@@ -203,8 +218,8 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 550),
                       curve: Curves.easeOutCubic,
-                      width: 204,
-                      height: 204,
+                      width: 204 * scale,
+                      height: 204 * scale,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
@@ -212,9 +227,9 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
                           radius: 1.05,
                           colors: c.isDark
                               ? const [
-                                  Color(0x40FFFFFF),
-                                  Color(0x1FFFFFFF),
-                                  Color(0x0FFFFFFF),
+                                  Color(0xFF2A2417),
+                                  Color(0xFF141210),
+                                  Color(0xFF050505),
                                 ]
                               : [
                                   Colors.white.withValues(alpha: 0.95),
@@ -226,9 +241,7 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
                         border: Border.all(
                           color: _connected || _busy || isError
                               ? accent.withValues(alpha: 0.55)
-                              : (c.isDark
-                                    ? const Color(0x2EFFFFFF)
-                                    : c.borderHairline),
+                              : gold.withValues(alpha: 0.45),
                           width: 1,
                         ),
                         boxShadow: [
@@ -242,20 +255,29 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
+                          Image.asset(
+                            'assets/icon/shah_logo.png',
+                            width: 52 * scale,
+                            height: 52 * scale,
+                            semanticLabel: 'SHAH',
+                          ),
+                          SizedBox(height: 2 * scale),
                           AnimatedSwitcher(
                             duration: const Duration(milliseconds: 240),
                             child: Text(
                               title,
                               key: ValueKey(title),
                               style: TextStyle(
-                                color: c.textPrimary,
-                                fontSize: 22,
+                                color: c.isDark
+                                    ? const Color(0xFFF5E7C1)
+                                    : c.textPrimary,
+                                fontSize: 22 * scale,
                                 fontWeight: FontWeight.w900,
                                 height: 1.3,
                               ),
                             ),
                           ),
-                          const SizedBox(height: 5),
+                          SizedBox(height: 5 * scale),
                           Directionality(
                             textDirection: subIsTimer
                                 ? TextDirection.ltr
@@ -263,10 +285,8 @@ class _GlowingConnectOrbState extends State<GlowingConnectOrb>
                             child: Text(
                               sub,
                               style: TextStyle(
-                                color: c.isDark
-                                    ? const Color(0xFF8FD8CF)
-                                    : c.brandPrimary,
-                                fontSize: 13,
+                                color: c.isDark ? gold : c.brandPrimary,
+                                fontSize: 13 * scale,
                                 fontWeight: FontWeight.w700,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures(),
@@ -352,4 +372,38 @@ class _TickRingPainter extends CustomPainter {
   @override
   bool shouldRepaint(_TickRingPainter old) =>
       old.color != color || old.active != active;
+}
+
+/// Thin double gold ring: bright outer line, faint inner line.
+class _GoldRingPainter extends CustomPainter {
+  final Color gold;
+  final bool active;
+  const _GoldRingPainter({required this.gold, required this.active});
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final outer = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..shader = SweepGradient(
+        colors: [
+          gold.withValues(alpha: 0.25),
+          gold,
+          const Color(0xFFF5E7C1),
+          gold,
+          gold.withValues(alpha: 0.25),
+        ],
+        stops: const [0, 0.3, 0.5, 0.7, 1],
+      ).createShader(Offset.zero & size);
+    canvas.drawCircle(center, size.width / 2 - 2, outer);
+    final inner = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = gold.withValues(alpha: active ? 0.55 : 0.30);
+    canvas.drawCircle(center, size.width / 2 - 9, inner);
+  }
+
+  @override
+  bool shouldRepaint(_GoldRingPainter old) =>
+      old.gold != gold || old.active != active;
 }
