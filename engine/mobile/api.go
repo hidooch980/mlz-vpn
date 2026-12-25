@@ -58,7 +58,7 @@ func Init(cacheDir, ruleSetDir, nativeLibDir, networkJSON string, tunFD int32, p
 	runner := newAndroidRunner(cacheDir, nativeLibDir, tunFD, protector, networkJSON)
 	activeRunner = runner
 	orch = orchestrator.New(orchestrator.Config{
-		CurrentBuild:   311,
+		CurrentBuild:   320,
 		CurrentVersion: "3.2.0",
 		CacheDir:       cacheDir,
 		RuleSetDir:     ruleSetDir,

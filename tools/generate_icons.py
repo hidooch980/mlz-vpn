@@ -87,6 +87,10 @@ def main() -> None:
         ico_path, format="ICO",
         sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
     )
+    # Website + browser extension logos (also binary, also generated).
+    save(logo.resize((512, 512), Image.LANCZOS), "website/assets/shah-logo.png")
+    save(compose(logo, 128, 0.08), "browser-extension/icon128.png")
+
     print("SHAH icons generated from tools/shah_logo.png.b64")
 
 
