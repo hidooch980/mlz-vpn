@@ -1,7 +1,7 @@
 name: mlz_vpn
 description: SHAH — Multi-core zero-config anti-censorship VPN client (GPL-3.0).
 publish_to: none
-version: 3.2.0+320
+version: 3.3.0+330
 
 environment:
   sdk: ">=3.14.0 <4.0.0"

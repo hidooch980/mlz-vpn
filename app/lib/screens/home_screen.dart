@@ -10,14 +10,16 @@ import '../widgets/error_banner.dart';
 import '../widgets/glowing_connect_orb.dart';
 import 'diagnostics_screen.dart';
 
-/// Wave 2.9.0 aurora-minimal home (design 1): status headline, short
-/// subline, the big glass connect orb with live timer/stage, and
-/// exactly two cards — server + real ping, speed + exit IP. Every
-/// number comes from the live snapshot; missing data shows «—»,
-/// never an invented value. Selectors, profiles, telemetry, the full
-/// IP-test card and server banners moved to the Servers tab; nothing
-/// was removed. Only actionable banners stay here: a real error and
-/// an available update.
+/// Wave 3.3.0 black-gold luxury home (owner design 2), one screen
+/// with NO scrolling on mobile and desktop: matte-black canvas, thin
+/// gold accents, the large gold-ring connect orb with the
+/// Shahin-Homa logo, live stage line, download/upload/speed cards,
+/// the wide YOUR IP card and the server card. Sizes scale from the
+/// available height (LayoutBuilder); when an error/update banner is
+/// present the orb shrinks instead of pushing content off-screen.
+/// Every number comes from the live snapshot; missing data shows
+/// «—», never an invented value. Nothing was removed: selectors,
+/// profiles and telemetry stay on the Servers tab.
 class HomeScreen extends ConsumerWidget {
   /// Opens the Servers tab (server card tap).
   final VoidCallback? onOpenServers;
@@ -89,137 +91,204 @@ class HomeScreen extends ConsumerWidget {
     // Card 2: exit IP + real download rate from the snapshot.
     final ipValue = state.lastIpTest?.publicIp ?? '—';
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(26, 10, 26, 22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 14),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 300),
+    const gold = Color(0xFFD4AF37);
+    final hasBanner =
+        state.errorMessageFA != null || state.availableUpdate != null;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: const Alignment(0, -1.1),
+          radius: 1.3,
+          colors: c.isDark
+              ? const [Color(0xFF1C1810), Color(0xFF050505)]
+              : [c.canvasGlow, c.canvas],
+          stops: const [0, 0.65],
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final h = constraints.maxHeight;
+          final compact = h < 760;
+          // Orb takes the flexible space; banners shrink it, never
+          // scroll. Clamp keeps it large on tall phones/desktops and
+          // usable on short windows.
+          // Reserve the fixed cards/headline/banner height first;
+          // the orb gets what is left (FittedBox below is the final
+          // guard). This keeps one screen with no scrolling even
+          // with an error banner on a short window.
+          final fixedEstimate =
+              445.0 + (hasBanner ? 150.0 : 0.0) - (compact ? 35.0 : 0.0);
+          final orbSize = (h - fixedEstimate).clamp(110.0, 262.0).toDouble();
+          final gap = compact ? 6.0 : 12.0;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              22,
+              compact ? 6 : 12,
+              22,
+              compact ? 8 : 12,
+            ),
             child: Column(
-              key: ValueKey(headline),
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  headline,
-                  style: TextStyle(
-                    color: c.textPrimary,
-                    fontSize: 29,
-                    fontWeight: FontWeight.w900,
-                    height: 1.35,
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  child: Column(
+                    key: ValueKey(headline),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        headline,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: c.isDark
+                              ? const Color(0xFFF5E7C1)
+                              : c.textPrimary,
+                          fontSize: compact ? 23 : 27,
+                          fontWeight: FontWeight.w800,
+                          height: 1.3,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subline,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: c.textMuted,
+                          fontSize: 12.5,
+                          height: 1.6,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        height: 1,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              gold.withValues(alpha: 0.7),
+                              gold.withValues(alpha: 0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 8),
+                Expanded(
+                  child: Center(
+                    // Scale down to the space actually left after the
+                    // fixed cards/banners: never overflow, never scroll.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: GlowingConnectOrb(
+                        state: state.connState,
+                        connectedSeconds: state.connectedSeconds,
+                        connectingSeconds: state.connectingSeconds,
+                        onTap: ctrl.toggleConnection,
+                        reducedMotion: state.liteMode,
+                        size: orbSize,
+                      ),
+                    ),
+                  ),
+                ),
                 Text(
-                  subline,
-                  maxLines: 2,
+                  stage,
+                  textAlign: TextAlign.center,
+                  maxLines: hasBanner ? 1 : 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: c.textMuted,
-                    fontSize: 13.5,
-                    height: 1.9,
+                    color: c.isDark ? gold : c.brandPrimary,
+                    fontSize: 12.5,
+                    height: 1.6,
                   ),
+                ),
+                if (state.errorMessageFA != null) ...[
+                  SizedBox(height: gap),
+                  ErrorBanner(
+                    message: state.errorMessageFA!,
+                    onDismiss: ctrl.clearError,
+                    onRetry: state.connState == VpnConnectionState.error
+                        ? ctrl.toggleConnection
+                        : null,
+                    onDiagnose: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const DiagnosticsScreen(),
+                      ),
+                    ),
+                  ),
+                ],
+                if (state.availableUpdate != null) ...[
+                  SizedBox(height: gap),
+                  UpdateAnnouncementCard(
+                    info: state.availableUpdate!,
+                    downloading: state.updateDownloading,
+                    onInstall: ctrl.downloadAndInstallUpdate,
+                    onDismiss: ctrl.dismissUpdate,
+                  ),
+                ],
+                SizedBox(height: gap + 2),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _StatCard(
+                        label: 'دانلود',
+                        value: connected
+                            ? _formatDownload(state.downloadBps)
+                            : '—',
+                        icon: Icons.arrow_downward_rounded,
+                        compact: compact,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _StatCard(
+                        label: 'آپلود',
+                        value: connected
+                            ? _formatDownload(state.uploadBps)
+                            : '—',
+                        icon: Icons.arrow_upward_rounded,
+                        compact: compact,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _StatCard(
+                        label: 'سرعت',
+                        value: connected && state.realDelayMs > 0
+                            ? '${state.realDelayMs} ms'
+                            : '—',
+                        icon: Icons.speed_rounded,
+                        compact: compact,
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: gap),
+                _IpCard(
+                  ip: ipValue,
+                  flag: _flagFor(state.lastIpTest?.countryCode),
+                  country: state.lastIpTest == null
+                      ? 'در انتظار اتصال'
+                      : '${state.lastIpTest!.countryNameFA} • ${state.lastIpTest!.countryCode}',
+                  checking: state.ipTesting,
+                  onTap: ctrl.testIpRectangle,
+                  compact: compact,
+                ),
+                SizedBox(height: gap),
+                _HomeInfoCard(
+                  label: 'سرور',
+                  value: serverValue,
+                  metric: pingValue,
+                  metricLabel: 'پینگ واقعی',
+                  onTap: onOpenServers,
+                  compact: compact,
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 26),
-          Center(
-            child: GlowingConnectOrb(
-              state: state.connState,
-              connectedSeconds: state.connectedSeconds,
-              connectingSeconds: state.connectingSeconds,
-              onTap: ctrl.toggleConnection,
-              reducedMotion: state.liteMode,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            stage,
-            textAlign: TextAlign.center,
-            maxLines: 3,
-            style: TextStyle(
-              color: c.isDark ? const Color(0xFF8FD8CF) : c.brandPrimary,
-              fontSize: 13.5,
-              height: 1.7,
-            ),
-          ),
-          if (state.errorMessageFA != null) ...[
-            const SizedBox(height: 16),
-            ErrorBanner(
-              message: state.errorMessageFA!,
-              onDismiss: ctrl.clearError,
-              onRetry: state.connState == VpnConnectionState.error
-                  ? ctrl.toggleConnection
-                  : null,
-              onDiagnose: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const DiagnosticsScreen(),
-                ),
-              ),
-            ),
-          ],
-          if (state.availableUpdate != null) ...[
-            const SizedBox(height: 16),
-            UpdateAnnouncementCard(
-              info: state.availableUpdate!,
-              downloading: state.updateDownloading,
-              onInstall: ctrl.downloadAndInstallUpdate,
-              onDismiss: ctrl.dismissUpdate,
-            ),
-          ],
-          const SizedBox(height: 26),
-          // Wave 3.0.1 (owner reference): live download / upload /
-          // speed row. Real tunnel counters only; «—» without data.
-          Row(
-            children: [
-              Expanded(
-                child: _StatCard(
-                  label: 'دانلود',
-                  value: connected ? _formatDownload(state.downloadBps) : '—',
-                  icon: Icons.arrow_downward_rounded,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _StatCard(
-                  label: 'آپلود',
-                  value: connected ? _formatDownload(state.uploadBps) : '—',
-                  icon: Icons.arrow_upward_rounded,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _StatCard(
-                  label: 'سرعت',
-                  value: connected && state.realDelayMs > 0
-                      ? '${state.realDelayMs} ms'
-                      : '—',
-                  icon: Icons.speed_rounded,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _IpCard(
-            ip: ipValue,
-            flag: _flagFor(state.lastIpTest?.countryCode),
-            country: state.lastIpTest == null
-                ? 'در انتظار اتصال'
-                : '${state.lastIpTest!.countryNameFA} • ${state.lastIpTest!.countryCode}',
-            checking: state.ipTesting,
-            onTap: ctrl.testIpRectangle,
-          ),
-          const SizedBox(height: 12),
-          _HomeInfoCard(
-            label: 'سرور',
-            value: serverValue,
-            metric: pingValue,
-            metricLabel: 'پینگ واقعی',
-            onTap: onOpenServers,
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -242,20 +311,23 @@ class _StatCard extends StatelessWidget {
   final String label;
   final String value;
   final IconData icon;
+  final bool compact;
   const _StatCard({
     required this.label,
     required this.value,
     required this.icon,
+    this.compact = false,
   });
   @override
   Widget build(BuildContext context) {
     final c = context.mlz;
     return SpatialGlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+      accent: const Color(0xFFD4AF37),
+      padding: EdgeInsets.symmetric(horizontal: 10, vertical: compact ? 9 : 13),
       child: Column(
         children: [
-          Icon(icon, color: c.brandPrimary, size: 19),
-          const SizedBox(height: 6),
+          Icon(icon, color: const Color(0xFFD4AF37), size: 18),
+          const SizedBox(height: 5),
           Directionality(
             textDirection: TextDirection.ltr,
             child: Text(
@@ -284,25 +356,31 @@ class _IpCard extends StatelessWidget {
   final String country;
   final bool checking;
   final VoidCallback onTap;
+  final bool compact;
   const _IpCard({
     required this.ip,
     required this.flag,
     required this.country,
     required this.checking,
     required this.onTap,
+    this.compact = false,
   });
   @override
   Widget build(BuildContext context) {
     final c = context.mlz;
     return SpatialGlassCard(
       onTap: onTap,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+      accent: const Color(0xFFD4AF37),
+      padding: EdgeInsets.symmetric(
+        horizontal: 20,
+        vertical: compact ? 11 : 15,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Text(flag, style: const TextStyle(fontSize: 30)),
+              Text(flag, style: TextStyle(fontSize: compact ? 24 : 28)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -324,8 +402,10 @@ class _IpCard extends StatelessWidget {
                         ip,
                         maxLines: 1,
                         style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: 24,
+                          color: c.isDark
+                              ? const Color(0xFFF5E7C1)
+                              : c.textPrimary,
+                          fontSize: compact ? 20 : 23,
                           fontWeight: FontWeight.w900,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
@@ -338,13 +418,17 @@ class _IpCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.refresh_rounded, color: c.brandPrimary, size: 20),
+              const Icon(
+                Icons.refresh_rounded,
+                color: Color(0xFFD4AF37),
+                size: 20,
+              ),
             ],
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: compact ? 6 : 9),
           CustomPaint(
-            size: const Size(double.infinity, 14),
-            painter: _WavePainter(color: c.brandPrimary),
+            size: Size(double.infinity, compact ? 10 : 13),
+            painter: const _WavePainter(color: Color(0xFFD4AF37)),
           ),
         ],
       ),
@@ -383,6 +467,7 @@ class _HomeInfoCard extends StatelessWidget {
   final String metric;
   final String metricLabel;
   final VoidCallback? onTap;
+  final bool compact;
 
   const _HomeInfoCard({
     required this.label,
@@ -390,6 +475,7 @@ class _HomeInfoCard extends StatelessWidget {
     required this.metric,
     required this.metricLabel,
     this.onTap,
+    this.compact = false,
   });
 
   @override
@@ -397,7 +483,11 @@ class _HomeInfoCard extends StatelessWidget {
     final c = context.mlz;
     return SpatialGlassCard(
       onTap: onTap,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 17),
+      accent: const Color(0xFFD4AF37),
+      padding: EdgeInsets.symmetric(
+        horizontal: 20,
+        vertical: compact ? 11 : 14,
+      ),
       child: Row(
         children: [
           Expanded(
