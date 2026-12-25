@@ -25,8 +25,8 @@ import (
 
 // version and buildNumber are overridden at build time with -ldflags -X.
 var (
-	version     = "3.3.0"
-	buildNumber = "330"
+	version     = "3.3.1"
+	buildNumber = "331"
 
 	// The feed has its own Ed25519 identity. Update manifests are signed
 	// keylessly (Sigstore) by the GitHub Actions release workflow, so there
