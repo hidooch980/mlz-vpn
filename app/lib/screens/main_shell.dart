@@ -333,28 +333,35 @@ class _Wordmark extends StatelessWidget {
       alignment: AlignmentDirectional.centerStart,
       child: Directionality(
         textDirection: TextDirection.ltr,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Image.asset(
-              'assets/icon/shah_logo.png',
-              width: fontSize * 1.9,
-              height: fontSize * 1.9,
-              semanticLabel: 'SHAH',
-            ),
-            const SizedBox(width: 8),
-            Text(
-              'SHAH',
-              style: TextStyle(
-                fontFamily: 'Vazirmatn',
-                color: c.textPrimary,
-                fontSize: fontSize,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 2,
-                height: 1.2,
+        // Scale down instead of overflowing when the header row is
+        // narrow (mobile: wordmark + status pill + theme button).
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Image.asset(
+                'assets/icon/shah_logo.png',
+                width: fontSize * 1.9,
+                height: fontSize * 1.9,
+                semanticLabel: 'SHAH',
               ),
-            ),
-          ],
+              const SizedBox(width: 8),
+              Text(
+                'SHAH',
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: 'Vazirmatn',
+                  color: c.textPrimary,
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2,
+                  height: 1.2,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
