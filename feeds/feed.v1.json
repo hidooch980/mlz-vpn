@@ -1,7 +1,7 @@
 {
   "schema": "mlz.feed.v1",
-  "sequence": 1798312005,
-  "generated_at": "2026-12-26T19:06:45.80051582Z",
+  "sequence": 1798312184,
+  "generated_at": "2026-12-26T19:09:44.630570265Z",
   "ttl_seconds": 300,
   "mirrors": [
     "https://cdn.jsdelivr.net/gh/hidooch980/mlz-vpn@main/feeds/feed.v1.json",
@@ -17,7 +17,7 @@
         "verified",
         "reality"
       ],
-      "weight": 0.723,
+      "weight": 0.735,
       "config_uri": "vless://652c1a22-1b2a-42f0-8b01-16de5ca99da3@168.222.66.7:52014?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=chrome\u0026pbk=JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s\u0026security=reality\u0026sid=d4b7e8c1a9f2b3e5\u0026sni=cloudflare.com\u0026type=tcp#%F0%9F%87%B9%F0%9F%87%B7%20TR-01%20reality"
     },
     {
@@ -29,7 +29,7 @@
         "verified",
         "shadowsocks"
       ],
-      "weight": 0.609,
+      "weight": 0.611,
       "config_uri": "ss://YWVzLTI1Ni1nY206WlJwZ2FCZUd4dEVOSVhndmhwa1pCS3o5R25XUlMyZFljeDlPK2EyaXdOND0=@168.222.66.9:19999#%F0%9F%87%B9%F0%9F%87%B7%20TR-02%20shadowsocks"
     },
     {
@@ -53,7 +53,7 @@
         "verified",
         "tcp-tls"
       ],
-      "weight": 0.605,
+      "weight": 0.603,
       "config_uri": "trojan://UX82473651@45.135.228.80:443?sni=faithful-lemming.otter826.click#%F0%9F%87%B8%F0%9F%87%AC%20SG-01%20tcp-tls"
     },
     {
@@ -65,20 +65,20 @@
         "verified",
         "tuic"
       ],
-      "weight": 0.769,
+      "weight": 0.816,
       "config_uri": "tuic://4aa8b639-21ab-45df-acf3-1b9f9a605e35:alvin9999.com@quick2.634570.xyz:33556?alpn=h3\u0026congestion_control=cubic\u0026sni=quick2.634570.xyz\u0026sub_tag=M003-260806\u0026udp=true\u0026udp_relay_mode=native#%F0%9F%87%BA%F0%9F%87%B8%20US-01%20tuic"
     },
     {
       "id": "node-006",
       "engine": "sing-box",
       "protocol": "vmess",
-      "region": "KZ",
+      "region": "US",
       "tags": [
         "verified",
         "ws-tls"
       ],
-      "weight": 0.5,
-      "config_uri": "vmess://eyJhZGQiOiI4OS40NC4xOTMuNTIiLCJhaWQiOiIwIiwiYWxwbiI6IiIsImZwIjoiIiwiaG9zdCI6IiIsImlkIjoiMzQ0MTcyMTAtZmRkNy00MTY4LWY5OWYtOWI2OGU4ODc0YTdkIiwibmFtZSI6IktaIPCfh7Dwn4e/IHwiLCJuZXQiOiJ3cyIsInBhdGgiOiIvNzc4OC9zZWNyZXQiLCJwb3J0Ijo0NDMsInBzIjoi8J+HsPCfh78gS1otMDEgd3MtdGxzIiwic2N5IjoiYXV0byIsInNuaSI6Inpob25neWEuZ2xueWhsZ2MuY29tIiwidGxzIjoidGxzIiwidHlwZSI6Im5vbmUiLCJ2IjoiMiJ9"
+      "weight": 0.725,
+      "config_uri": "vmess://eyJhZGQiOiIxODguMTE0Ljk5LjEzNyIsImFpZCI6IjAiLCJhbHBuIjoiIiwiZnAiOiIiLCJob3N0IjoiZ3VhbndhbmcuYXdzbm8uY29tIiwiaWQiOiI2YTg5YTIxNS0yMmJmLTRiZDctOTY0Mi1iOTViMmUwOTU4M2EiLCJpbnNlY3VyZSI6IjAiLCJuZXQiOiJ3cyIsInBhdGgiOiIvaGxzL2NjdHY1cGhkLm0zdTgiLCJwY3MiOiIiLCJwb3J0IjoiNDQzIiwicHMiOiLwn4e68J+HuCBVUy0wMiB3cy10bHMiLCJzY3kiOiJhdXRvIiwic25pIjoiZ3VhbndhbmcuYXdzbm8uY29tIiwidGxzIjoidGxzIiwidHlwZSI6Im5vbmUiLCJ2IjoiMiIsInZjbiI6IiJ9"
     },
     {
       "id": "node-007",
@@ -89,7 +89,7 @@
         "verified",
         "reality"
       ],
-      "weight": 0.674,
+      "weight": 0.723,
       "config_uri": "vless://652c1a22-1b2a-42f0-8b01-16de5ca99da3@168.222.66.16:52014?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=chrome\u0026headerType=none\u0026host=cloudflare.com\u0026pbk=JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s\u0026security=reality\u0026sid=d4b7e8c1a9f2b3e5\u0026sni=cloudflare.com\u0026type=tcp#%F0%9F%87%B9%F0%9F%87%B7%20TR-03%20reality"
     },
     {
@@ -101,7 +101,7 @@
         "verified",
         "shadowsocks"
       ],
-      "weight": 0.605,
+      "weight": 0.601,
       "config_uri": "ss://YWVzLTI1Ni1nY206WlJwZ2FCZUd4dEVOSVhndmhwa1pCS3o5R25XUlMyZFljeDlPK2EyaXdOND0@168.222.66.18:19999#%F0%9F%87%B9%F0%9F%87%B7%20TR-04%20shadowsocks"
     },
     {
@@ -113,8 +113,8 @@
         "verified",
         "hysteria2"
       ],
-      "weight": 0.781,
-      "config_uri": "hy2://d4ca9415f0eac7897472e1e5b86d2e96@50.7.38.243:443?sni=promo.betust.net#%F0%9F%87%B3%F0%9F%87%B1%20NL-01%20hysteria2"
+      "weight": 0.785,
+      "config_uri": "hysteria2://04920673-035c-410d-94e4-5b1469d3fb6f@171.22.183.158:42848?insecure=0\u0026security=tls\u0026sni=171.22.183.158#%F0%9F%87%B3%F0%9F%87%B1%20NL-01%20hysteria2"
     },
     {
       "id": "node-010",
@@ -125,7 +125,7 @@
         "verified",
         "tcp-tls"
       ],
-      "weight": 0.597,
+      "weight": 0.579,
       "config_uri": "trojan://sshs8_6481354771@86.38.247.109:2087?sni=ul-singapore1.09vpn.com\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AC%20SG-02%20tcp-tls"
     },
     {
@@ -137,8 +137,8 @@
         "verified",
         "tuic"
       ],
-      "weight": 0.707,
-      "config_uri": "tuic://4aa8b639-21ab-45df-acf3-1b9f9a605e35:alvin9999.com@198.247.124.153:33556?alpn=h3\u0026congestion_control=cubic\u0026servername=quick2.634570.xyz\u0026sni=quick2.634570.xyz\u0026udp=true\u0026udp_relay_mode=native#%F0%9F%87%BA%F0%9F%87%B8%20US-02%20tuic"
+      "weight": 0.815,
+      "config_uri": "tuic://4aa8b639-21ab-45df-acf3-1b9f9a605e35:alvin9999.com@198.247.124.153:33556?alpn=h3\u0026congestion_control=cubic\u0026servername=quick2.634570.xyz\u0026sni=quick2.634570.xyz\u0026udp=true\u0026udp_relay_mode=native#%F0%9F%87%BA%F0%9F%87%B8%20US-03%20tuic"
     },
     {
       "id": "node-012",
@@ -149,7 +149,7 @@
         "verified",
         "tcp-tls"
       ],
-      "weight": 0.626,
+      "weight": 0.625,
       "config_uri": "vmess://eyJhZGQiOiIxNTguMjQ3LjIyNS4yMDYiLCJhaWQiOiIwIiwiaWQiOiI1YzA0MGYxZC00NWRiLTQzYmQtOGQ0Ni1lNDk1MGU0MzM3MzUiLCJuZXQiOiJ0Y3AiLCJwb3J0IjoiMTI3MCIsInBzIjoi8J+HsPCfh7cgS1ItMDEgdGNwLXRscyIsInNjeSI6ImF1dG8iLCJzbmkiOiJ4bWZobHB5LmNvbSIsInRscyI6InRscyIsInR5cGUiOiIiLCJ2IjoiMiJ9"
     },
     {
@@ -173,32 +173,32 @@
         "verified",
         "shadowsocks"
       ],
-      "weight": 0.639,
+      "weight": 0.646,
       "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTo4WHY4ZVQ1VEhTN2NpUFVWUHJyVDZUYmhRa0pQcDFWak4yQm0ycW5DUUZicHdKQUEySHJCa1dESzlrNW9hQVlpcHpEVDNFcHZYV1FCMmh6UExoVzI4WTFFc3ExYmtZMnY=@174.140.226.228:45341#%F0%9F%87%B3%F0%9F%87%B1%20NL-02%20shadowsocks"
     },
     {
       "id": "node-015",
       "engine": "sing-box",
       "protocol": "hysteria2",
-      "region": "SE",
+      "region": "NL",
       "tags": [
         "verified",
         "hysteria2"
       ],
-      "weight": 0.645,
-      "config_uri": "hy2://aa1277571258a76e3274aa6bb30e38aa@48.102.166.185:443?obfs=salamander\u0026obfs-password=da46afcd70aee39439c6bfdafa387235#%F0%9F%87%B8%F0%9F%87%AA%20SE-01%20hysteria2"
+      "weight": 0.783,
+      "config_uri": "hy2://d4ca9415f0eac7897472e1e5b86d2e96@50.7.38.243:443?sni=promo.betust.net#%F0%9F%87%B3%F0%9F%87%B1%20NL-03%20hysteria2"
     },
     {
       "id": "node-016",
       "engine": "sing-box",
       "protocol": "trojan",
-      "region": "DE",
+      "region": "US",
       "tags": [
         "verified",
         "tcp-tls"
       ],
-      "weight": 0.653,
-      "config_uri": "trojan://ca71cf46-cebd-42f1-8c1f-42f60dac6246@217.217.222.230:20003?security=tls\u0026sni=hk.catxstar.com#%F0%9F%87%A9%F0%9F%87%AA%20DE-02%20tcp-tls"
+      "weight": 0.823,
+      "config_uri": "trojan://dHv013vydkcElOjBP24jhj@107.174.218.92:8443?sni=107.174.218.92\u0026type=tcp#%F0%9F%87%BA%F0%9F%87%B8%20US-04%20tcp-tls"
     },
     {
       "id": "node-017",
@@ -209,7 +209,7 @@
         "verified",
         "tcp-tls"
       ],
-      "weight": 0.62,
+      "weight": 0.618,
       "config_uri": "vmess://eyJhZGQiOiIyMTcuNzkuMTE5LjY3IiwiYWlkIjoiMCIsImFscG4iOiIiLCJmcCI6IiIsImhvc3QiOiIiLCJpZCI6IjVjMDQwZjFkLTQ1ZGItNDNiZC04ZDQ2LWU0OTUwZTQzMzczNSIsImluc2VjdXJlIjoiMCIsIm5hbWUiOiJTSyDwn4e48J+HsCB8IiwibmV0IjoidGNwIiwicGF0aCI6IiIsInBjcyI6IiIsInBvcnQiOjEyNzAsInBzIjoi8J+HuPCfh7AgU0stMDEgdGNwLXRscyIsInNjeSI6ImF1dG8iLCJzbmkiOiJ4bWZobHB5LmNvbSIsInRscyI6InRscyIsInR5cGUiOiJub25lIiwidiI6IjIiLCJ2Y24iOiIifQ=="
     },
     {
@@ -240,13 +240,13 @@
       "id": "node-020",
       "engine": "sing-box",
       "protocol": "hysteria2",
-      "region": "SG",
+      "region": "SE",
       "tags": [
         "verified",
         "hysteria2"
       ],
-      "weight": 0.657,
-      "config_uri": "hysteria2://ff7af332-575f-4078-b4cc-0c6945a90fa6@66.90.116.144:443?security=tls\u0026sni=app.streamru30.net#%F0%9F%87%B8%F0%9F%87%AC%20SG-03%20hysteria2"
+      "weight": 0.645,
+      "config_uri": "hy2://aa1277571258a76e3274aa6bb30e38aa@48.102.166.185:443?obfs=salamander\u0026obfs-password=da46afcd70aee39439c6bfdafa387235#%F0%9F%87%B8%F0%9F%87%AA%20SE-01%20hysteria2"
     },
     {
       "id": "node-021",
@@ -257,8 +257,8 @@
         "verified",
         "tcp-tls"
       ],
-      "weight": 0.617,
-      "config_uri": "trojan://ca71cf46-cebd-42f1-8c1f-42f60dac6246@sclass-c2.catcat321.com:20003?sni=hk.catxstar.com\u0026type=tcp#%F0%9F%87%A9%F0%9F%87%AA%20DE-03%20tcp-tls"
+      "weight": 0.656,
+      "config_uri": "trojan://ca71cf46-cebd-42f1-8c1f-42f60dac6246@217.217.222.230:20003?security=tls\u0026sni=hk.catxstar.com#%F0%9F%87%A9%F0%9F%87%AA%20DE-02%20tcp-tls"
     },
     {
       "id": "node-022",
@@ -269,20 +269,20 @@
         "verified",
         "ws-tls"
       ],
-      "weight": 0.727,
-      "config_uri": "vmess://eyJhZGQiOiIxODguMTE0Ljk5LjEzNyIsImFpZCI6IjAiLCJhbHBuIjoiIiwiZnAiOiIiLCJob3N0IjoiZ3VhbndhbmcuYXdzbm8uY29tIiwiaWQiOiI2YTg5YTIxNS0yMmJmLTRiZDctOTY0Mi1iOTViMmUwOTU4M2EiLCJpbnNlY3VyZSI6IjAiLCJuZXQiOiJ3cyIsInBhdGgiOiIvaGxzL2NjdHY1cGhkLm0zdTgiLCJwY3MiOiIiLCJwb3J0IjoiNDQzIiwicHMiOiLwn4e68J+HuCBVUy0wMyB3cy10bHMiLCJzY3kiOiJhdXRvIiwic25pIjoiZ3VhbndhbmcuYXdzbm8uY29tIiwidGxzIjoidGxzIiwidHlwZSI6Im5vbmUiLCJ2IjoiMiIsInZjbiI6IiJ9"
+      "weight": 0.672,
+      "config_uri": "vmess://eyJhZGQiOiIxNzIuNjcuMTkwLjE2NCIsImFpZCI6IjAiLCJhbHBuIjoiIiwiZnAiOiIiLCJob3N0IjoiIiwiaWQiOiI2YTg5YTIxNS0yMmJmLTRiZDctOTY0Mi1iOTViMmUwOTU4M2EiLCJpbnNlY3VyZSI6IjAiLCJuZXQiOiJ3cyIsInBhdGgiOiIvaGxzL2NjdHY1cGhkLm0zdTgiLCJwY3MiOiIiLCJwb3J0IjoiNDQzIiwicHMiOiLwn4e68J+HuCBVUy0wNSB3cy10bHMiLCJzY3kiOiJhdXRvIiwic25pIjoiZ3VhbndhbmcuYXdzbm8uY29tIiwidGxzIjoidGxzIiwidHlwZSI6IiIsInYiOiIyIiwidmNuIjoiIn0="
     },
     {
       "id": "node-023",
-      "engine": "sing-box",
+      "engine": "xray",
       "protocol": "vless",
       "region": "DE",
       "tags": [
         "verified",
-        "reality"
+        "xhttp-reality"
       ],
-      "weight": 0.87,
-      "config_uri": "vless://c3b671ab-3673-4ec9-9a98-e027401c8e08@89.169.52.15:8444?fp=firefox\u0026pbk=00OTJZ6FoqHVoluWjZHLDrD_BOcV-RVJd_KWfW98lmo\u0026security=reality\u0026serviceName=grpcsvc\u0026sid=d49c146bda2b5eb1\u0026sni=ger.crovani.com\u0026type=grpc#%F0%9F%87%A9%F0%9F%87%AA%20DE-04%20reality"
+      "weight": 0.89,
+      "config_uri": "vless://9acefc01-f649-42f8-a09e-9d62414f140b@87.120.92.186:2087?extra=%7B%22xmux%22%3A%7B%22cMaxReuseTimes%22%3A0%2C%22hKeepAlivePeriod%22%3A0%2C%22hMaxRequestTimes%22%3A%221800-3000%22%2C%22hMaxReusableSecs%22%3A%2210800-14400%22%2C%22maxConcurrency%22%3A%2216-32%22%7D%7D\u0026fp=edge\u0026mode=auto\u0026path=%2Fv2%2Fsync%2F6e9367\u0026pbk=mbi4BZAuiq_L6pfhG2xxWmtosq0Z1Pzf18fvNSWKMxY\u0026security=reality\u0026sid=3258252d44113e23\u0026sni=maps.blog-forme.ru\u0026type=xhttp#%F0%9F%87%A9%F0%9F%87%AA%20DE-03%20xhttp-reality"
     },
     {
       "id": "node-024",
@@ -293,95 +293,35 @@
         "verified",
         "shadowsocks"
       ],
-      "weight": 0.525,
+      "weight": 0.5,
       "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTp5U0drR2hyMnNLSFY=@23.162.152.245:443#%F0%9F%87%AB%F0%9F%87%B7%20FR-02%20shadowsocks"
     },
     {
       "id": "node-025",
       "engine": "sing-box",
       "protocol": "hysteria2",
-      "region": "JP",
+      "region": "SG",
       "tags": [
         "verified",
         "hysteria2"
       ],
-      "weight": 0.783,
-      "config_uri": "hysteria2://vn6ur865fuguzrhm@156.231.116.252:10646?obfs=salamander\u0026obfs-password=bstvav34c52yyiry\u0026sni=156.231.116.252#%F0%9F%87%AF%F0%9F%87%B5%20JP-01%20hysteria2"
+      "weight": 0.652,
+      "config_uri": "hysteria2://ff7af332-575f-4078-b4cc-0c6945a90fa6@66.90.116.144:443?security=tls\u0026sni=app.streamru30.net#%F0%9F%87%B8%F0%9F%87%AC%20SG-03%20hysteria2"
     },
     {
       "id": "node-026",
       "engine": "sing-box",
       "protocol": "trojan",
-      "region": "US",
-      "tags": [
-        "verified",
-        "tcp-tls"
-      ],
-      "weight": 0.733,
-      "config_uri": "trojan://qpbw_r_Ykr5EZTGKX3mNZSVTj9liEAL3@186.241.106.5:443?security=tls\u0026sni=186.241.106.5#%F0%9F%87%BA%F0%9F%87%B8%20US-04%20tcp-tls"
-    },
-    {
-      "id": "node-027",
-      "engine": "sing-box",
-      "protocol": "vmess",
-      "region": "US",
-      "tags": [
-        "verified",
-        "ws-tls"
-      ],
-      "weight": 0.695,
-      "config_uri": "vmess://eyJhZGQiOiIxNzIuNjcuMTkwLjE2NCIsImFpZCI6IjAiLCJhbHBuIjoiIiwiZnAiOiIiLCJob3N0IjoiIiwiaWQiOiI2YTg5YTIxNS0yMmJmLTRiZDctOTY0Mi1iOTViMmUwOTU4M2EiLCJpbnNlY3VyZSI6IjAiLCJuZXQiOiJ3cyIsInBhdGgiOiIvaGxzL2NjdHY1cGhkLm0zdTgiLCJwY3MiOiIiLCJwb3J0IjoiNDQzIiwicHMiOiLwn4e68J+HuCBVUy0wNSB3cy10bHMiLCJzY3kiOiJhdXRvIiwic25pIjoiZ3VhbndhbmcuYXdzbm8uY29tIiwidGxzIjoidGxzIiwidHlwZSI6IiIsInYiOiIyIiwidmNuIjoiIn0="
-    },
-    {
-      "id": "node-028",
-      "engine": "xray",
-      "protocol": "vless",
       "region": "DE",
       "tags": [
         "verified",
-        "xhttp-reality"
-      ],
-      "weight": 0.837,
-      "config_uri": "vless://9acefc01-f649-42f8-a09e-9d62414f140b@87.120.92.186:2087?extra=%7B%22xmux%22%3A%7B%22cMaxReuseTimes%22%3A0%2C%22hKeepAlivePeriod%22%3A0%2C%22hMaxRequestTimes%22%3A%221800-3000%22%2C%22hMaxReusableSecs%22%3A%2210800-14400%22%2C%22maxConcurrency%22%3A%2216-32%22%7D%7D\u0026fp=edge\u0026mode=auto\u0026path=%2Fv2%2Fsync%2F6e9367\u0026pbk=mbi4BZAuiq_L6pfhG2xxWmtosq0Z1Pzf18fvNSWKMxY\u0026security=reality\u0026sid=3258252d44113e23\u0026sni=maps.blog-forme.ru\u0026type=xhttp#%F0%9F%87%A9%F0%9F%87%AA%20DE-05%20xhttp-reality"
-    },
-    {
-      "id": "node-029",
-      "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "GB",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.629,
-      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpuODdjTTBMdjdZM1Q=@66.163.117.245:443#%F0%9F%87%AC%F0%9F%87%A7%20GB-01%20shadowsocks"
-    },
-    {
-      "id": "node-030",
-      "engine": "sing-box",
-      "protocol": "hysteria2",
-      "region": "BG",
-      "tags": [
-        "verified",
-        "hysteria2"
-      ],
-      "weight": 0.76,
-      "config_uri": "hy2://8045f409-8bee-4719-9ca0-724d851628a3@187.54.4.240:443?sni=bg-hy2.static-s3.org#%F0%9F%87%A7%F0%9F%87%AC%20BG-01%20hysteria2"
-    },
-    {
-      "id": "node-031",
-      "engine": "sing-box",
-      "protocol": "trojan",
-      "region": "US",
-      "tags": [
-        "verified",
         "tcp-tls"
       ],
-      "weight": 0.705,
-      "config_uri": "trojan://dHv013vydkcElOjBP24jhj@107.174.218.92:8443?sni=107.174.218.92\u0026type=tcp#%F0%9F%87%BA%F0%9F%87%B8%20US-06%20tcp-tls"
+      "weight": 0.612,
+      "config_uri": "trojan://ca71cf46-cebd-42f1-8c1f-42f60dac6246@sclass-c2.catcat321.com:20003?sni=hk.catxstar.com\u0026type=tcp#%F0%9F%87%A9%F0%9F%87%AA%20DE-04%20tcp-tls"
     },
     {
-      "id": "node-032",
+      "id": "node-027",
       "engine": "sing-box",
       "protocol": "vless",
       "region": "DE",
@@ -389,11 +329,11 @@
         "verified",
         "reality"
       ],
-      "weight": 0.796,
-      "config_uri": "vless://3eebb901-0397-4880-9214-da45609212fe@93.114.56.79:60201?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=chrome\u0026pbk=U7t4RFE9MSMtC-o1DoJ8pYzKMfgVpTg6ZhTTknBrVkU\u0026security=reality\u0026sid=1f2519bb96e5589c\u0026sni=www.cloudflare.com\u0026type=tcp#%F0%9F%87%A9%F0%9F%87%AA%20DE-06%20reality"
+      "weight": 0.866,
+      "config_uri": "vless://c3b671ab-3673-4ec9-9a98-e027401c8e08@89.169.52.15:8444?fp=firefox\u0026pbk=00OTJZ6FoqHVoluWjZHLDrD_BOcV-RVJd_KWfW98lmo\u0026security=reality\u0026serviceName=grpcsvc\u0026sid=d49c146bda2b5eb1\u0026sni=ger.crovani.com\u0026type=grpc#%F0%9F%87%A9%F0%9F%87%AA%20DE-05%20reality"
     },
     {
-      "id": "node-033",
+      "id": "node-028",
       "engine": "sing-box",
       "protocol": "shadowsocks",
       "region": "GB",
@@ -401,23 +341,23 @@
         "verified",
         "shadowsocks"
       ],
-      "weight": 0.605,
-      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTp-NEhULH1iQ0BoZWlSYWk@67.159.56.5:8388#%F0%9F%87%AC%F0%9F%87%A7%20GB-02%20shadowsocks"
+      "weight": 0.602,
+      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTp-NEhULH1iQ0BoZWlSYWk@67.159.56.5:8388#%F0%9F%87%AC%F0%9F%87%A7%20GB-01%20shadowsocks"
     },
     {
-      "id": "node-034",
+      "id": "node-029",
       "engine": "sing-box",
       "protocol": "hysteria2",
-      "region": "KR",
+      "region": "JP",
       "tags": [
         "verified",
         "hysteria2"
       ],
-      "weight": 0.764,
-      "config_uri": "hysteria2://C0DD7bgChaltqnh%2FT2az6ijM@193.122.106.29:20000?obfs=salamander\u0026obfs-password=C0DD7bgChaltqnh%2FT2az6ijM\u0026sni=hy2-kr.whuiy.xyz#%F0%9F%87%B0%F0%9F%87%B7%20KR-02%20hysteria2"
+      "weight": 0.809,
+      "config_uri": "hysteria2://vn6ur865fuguzrhm@156.231.116.252:10646?obfs=salamander\u0026obfs-password=bstvav34c52yyiry\u0026sni=156.231.116.252#%F0%9F%87%AF%F0%9F%87%B5%20JP-01%20hysteria2"
     },
     {
-      "id": "node-035",
+      "id": "node-030",
       "engine": "xray",
       "protocol": "vless",
       "region": "DE",
@@ -425,35 +365,35 @@
         "verified",
         "xhttp-reality"
       ],
-      "weight": 0.793,
-      "config_uri": "vless://9acefc01-f649-42f8-a09e-9d62414f140b@217.60.27.246:443?encryption=none\u0026fp=chrome\u0026host=217.60.27.246\u0026path=%2Fv2%2Fnotes%2F85cf046cfe9c\u0026pbk=2VsrxDroL0paeyBtGkQ5zfhMOXqwti5kDZPkvh1xJgs\u0026security=reality\u0026sid=8424ce89ccd55f65\u0026sni=tgde.blog-forme.ru\u0026type=xhttp#%F0%9F%87%A9%F0%9F%87%AA%20DE-07%20xhttp-reality"
+      "weight": 0.796,
+      "config_uri": "vless://9acefc01-f649-42f8-a09e-9d62414f140b@217.60.27.246:443?encryption=none\u0026fp=chrome\u0026host=217.60.27.246\u0026path=%2Fv2%2Fnotes%2F85cf046cfe9c\u0026pbk=2VsrxDroL0paeyBtGkQ5zfhMOXqwti5kDZPkvh1xJgs\u0026security=reality\u0026sid=8424ce89ccd55f65\u0026sni=tgde.blog-forme.ru\u0026type=xhttp#%F0%9F%87%A9%F0%9F%87%AA%20DE-06%20xhttp-reality"
     },
     {
-      "id": "node-036",
+      "id": "node-031",
       "engine": "sing-box",
       "protocol": "shadowsocks",
-      "region": "SE",
+      "region": "GB",
       "tags": [
         "verified",
         "shadowsocks"
       ],
-      "weight": 0.556,
-      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpDMTh4WnpMTGlkSU5jQTAyRFlWTWdI@46.246.98.155:44013#%F0%9F%87%B8%F0%9F%87%AA%20SE-02%20shadowsocks"
+      "weight": 0.567,
+      "config_uri": "ss://YWVzLTEyOC1nY206c2hhZG93c29ja3M@141.98.101.179:443#%F0%9F%87%AC%F0%9F%87%A7%20GB-02%20shadowsocks"
     },
     {
-      "id": "node-037",
+      "id": "node-032",
       "engine": "sing-box",
       "protocol": "hysteria2",
-      "region": "TW",
+      "region": "BR",
       "tags": [
         "verified",
         "hysteria2"
       ],
-      "weight": 0.782,
-      "config_uri": "hysteria2://b652305a-0c63-4527-8cb3-0ea582076124@151.242.189.247:2443?sni=tw2.freeguard.org#%F0%9F%87%B9%F0%9F%87%BC%20TW-01%20hysteria2"
+      "weight": 0.744,
+      "config_uri": "hysteria2://21a94b87-449a-4542-8537-af5f97599d5b@134.65.224.86:33000?sni=hy1.kipfel.dev#%F0%9F%87%A7%F0%9F%87%B7%20BR-01%20hysteria2"
     },
     {
-      "id": "node-038",
+      "id": "node-033",
       "engine": "sing-box",
       "protocol": "vless",
       "region": "DE",
@@ -462,10 +402,46 @@
         "reality"
       ],
       "weight": 0.791,
-      "config_uri": "vless://9015f0bc-2053-4ca1-9b9b-a018b97b32d2@144.31.125.60:443?encryption=none\u0026flow=xtls-rprx-vision\u0026headerType=none\u0026pbk=SVgtyuD9khylgHuB0treGekxVSHPOS-wPZTNHUf6zj8\u0026security=reality\u0026sid=85c86a9863\u0026sni=www.intel.com\u0026type=tcp#%F0%9F%87%A9%F0%9F%87%AA%20DE-08%20reality"
+      "config_uri": "vless://9015f0bc-2053-4ca1-9b9b-a018b97b32d2@144.31.125.60:443?encryption=none\u0026flow=xtls-rprx-vision\u0026headerType=none\u0026pbk=SVgtyuD9khylgHuB0treGekxVSHPOS-wPZTNHUf6zj8\u0026security=reality\u0026sid=85c86a9863\u0026sni=www.intel.com\u0026type=tcp#%F0%9F%87%A9%F0%9F%87%AA%20DE-07%20reality"
     },
     {
-      "id": "node-039",
+      "id": "node-034",
+      "engine": "sing-box",
+      "protocol": "shadowsocks",
+      "region": "SE",
+      "tags": [
+        "verified",
+        "shadowsocks"
+      ],
+      "weight": 0.631,
+      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpDMTh4WnpMTGlkSU5jQTAyRFlWTWdI@46.246.98.155:44013#%F0%9F%87%B8%F0%9F%87%AA%20SE-02%20shadowsocks"
+    },
+    {
+      "id": "node-035",
+      "engine": "sing-box",
+      "protocol": "hysteria2",
+      "region": "BR",
+      "tags": [
+        "verified",
+        "hysteria2"
+      ],
+      "weight": 0.709,
+      "config_uri": "hysteria2://21a94b87-449a-4542-8537-af5f97599d5b@hy1.kipfel.dev:33000#%F0%9F%87%A7%F0%9F%87%B7%20BR-02%20hysteria2"
+    },
+    {
+      "id": "node-036",
+      "engine": "sing-box",
+      "protocol": "vless",
+      "region": "DE",
+      "tags": [
+        "verified",
+        "reality"
+      ],
+      "weight": 0.707,
+      "config_uri": "vless://3eebb901-0397-4880-9214-da45609212fe@93.114.56.79:60201?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=chrome\u0026pbk=U7t4RFE9MSMtC-o1DoJ8pYzKMfgVpTg6ZhTTknBrVkU\u0026security=reality\u0026sid=1f2519bb96e5589c\u0026sni=www.cloudflare.com\u0026type=tcp#%F0%9F%87%A9%F0%9F%87%AA%20DE-08%20reality"
+    },
+    {
+      "id": "node-037",
       "engine": "sing-box",
       "protocol": "shadowsocks",
       "region": "SG",
@@ -473,23 +449,23 @@
         "verified",
         "shadowsocks"
       ],
-      "weight": 0.618,
+      "weight": 0.619,
       "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTp0SDIyT3owNXFZOUVCcmV6ZXpBQklB@sg.sth-outline.giize.com:1081#%F0%9F%87%B8%F0%9F%87%AC%20SG-04%20shadowsocks"
     },
     {
-      "id": "node-040",
+      "id": "node-038",
       "engine": "sing-box",
       "protocol": "hysteria2",
-      "region": "AU",
+      "region": "KR",
       "tags": [
         "verified",
         "hysteria2"
       ],
-      "weight": 0.743,
-      "config_uri": "hysteria2://b42d90fa667942aebc734d60@159.13.55.48:20000?insecure=0\u0026obfs=salamander\u0026obfs-password=b42d90fa667942aebc734d60\u0026sni=hy2-au2.whuiy.xyz#%F0%9F%87%A6%F0%9F%87%BA%20AU-01%20hysteria2"
+      "weight": 0.767,
+      "config_uri": "hysteria2://C0DD7bgChaltqnh%2FT2az6ijM@193.122.106.29:20000?obfs=salamander\u0026obfs-password=C0DD7bgChaltqnh%2FT2az6ijM\u0026sni=hy2-kr.whuiy.xyz#%F0%9F%87%B0%F0%9F%87%B7%20KR-02%20hysteria2"
     },
     {
-      "id": "node-041",
+      "id": "node-039",
       "engine": "sing-box",
       "protocol": "vless",
       "region": "DE",
@@ -497,11 +473,11 @@
         "verified",
         "ws-tls"
       ],
-      "weight": 0.694,
+      "weight": 0.692,
       "config_uri": "vless://7044c50d-2ff7-4f42-9351-1f7f99aaa886@63.184.201.29:443?allowInsecure=0\u0026alpn=http%2F1.1\u0026encryption=none\u0026fp=chrome\u0026path=%2FCpanel%2FApi%2FLogs%2Fkey%3D93bwal29a9dj081wvyj2xozv67e61f35l7cnelgx38veetbizrlzowwy069i4xbg\u0026security=tls\u0026sni=aws37-7f78.ir-learn.com\u0026type=ws#%F0%9F%87%A9%F0%9F%87%AA%20DE-09%20ws-tls"
     },
     {
-      "id": "node-042",
+      "id": "node-040",
       "engine": "sing-box",
       "protocol": "shadowsocks",
       "region": "JP",
@@ -509,23 +485,23 @@
         "verified",
         "shadowsocks"
       ],
-      "weight": 0.689,
+      "weight": 0.687,
       "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpyVEFYVUUxVHhqMlREVUFWNk9Dd1d3@jp.sth-outline.giize.com:1081#%F0%9F%87%AF%F0%9F%87%B5%20JP-02%20shadowsocks"
     },
     {
-      "id": "node-043",
+      "id": "node-041",
       "engine": "sing-box",
       "protocol": "hysteria2",
-      "region": "BR",
+      "region": "AU",
       "tags": [
         "verified",
         "hysteria2"
       ],
-      "weight": 0.742,
-      "config_uri": "hysteria2://21a94b87-449a-4542-8537-af5f97599d5b@134.65.224.86:33000?sni=hy1.kipfel.dev#%F0%9F%87%A7%F0%9F%87%B7%20BR-01%20hysteria2"
+      "weight": 0.738,
+      "config_uri": "hysteria2://b42d90fa667942aebc734d60@159.13.55.48:20000?insecure=0\u0026obfs=salamander\u0026obfs-password=b42d90fa667942aebc734d60\u0026sni=hy2-au2.whuiy.xyz#%F0%9F%87%A6%F0%9F%87%BA%20AU-01%20hysteria2"
     },
     {
-      "id": "node-044",
+      "id": "node-042",
       "engine": "sing-box",
       "protocol": "vless",
       "region": "DE",
@@ -533,227 +509,83 @@
         "verified",
         "tcp-tls"
       ],
-      "weight": 0.661,
+      "weight": 0.658,
       "config_uri": "vless://716db5ae-b8f1-431f-bf13-c850bce91f82@92.5.72.100:443?alpn=http%2F1.1\u0026encryption=none\u0026fp=chrome\u0026security=tls\u0026type=tcp#%F0%9F%87%A9%F0%9F%87%AA%20DE-10%20tcp-tls"
+    },
+    {
+      "id": "node-043",
+      "engine": "sing-box",
+      "protocol": "shadowsocks",
+      "region": "CA",
+      "tags": [
+        "verified",
+        "shadowsocks"
+      ],
+      "weight": 0.703,
+      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpQbUNxSzk4V3FoU0M@134.195.198.163:443#%F0%9F%87%A8%F0%9F%87%A6%20CA-01%20shadowsocks"
+    },
+    {
+      "id": "node-044",
+      "engine": "sing-box",
+      "protocol": "hysteria2",
+      "region": "BG",
+      "tags": [
+        "verified",
+        "hysteria2"
+      ],
+      "weight": 0.742,
+      "config_uri": "hy2://8045f409-8bee-4719-9ca0-724d851628a3@187.54.4.240:443?sni=bg-hy2.static-s3.org#%F0%9F%87%A7%F0%9F%87%AC%20BG-01%20hysteria2"
     },
     {
       "id": "node-045",
       "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "US",
+      "protocol": "vless",
+      "region": "NL",
       "tags": [
         "verified",
-        "shadowsocks"
+        "reality"
       ],
-      "weight": 0.82,
-      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpHNXA2d3c0bzY3SEI=@108.181.9.202:443#%F0%9F%87%BA%F0%9F%87%B8%20US-07%20shadowsocks"
+      "weight": 0.879,
+      "config_uri": "vless://1e8ba274-ed2a-4374-bab9-e0f4372af9a7@85.31.150.89:25812?encryption=none\u0026fp=firefox\u0026mode=gun\u0026pbk=-ypRPm3XEGWcCzmwwHPQw6t12r7G5XrbVEXEfuvfmlI\u0026security=reality\u0026serviceName=ef908d70dd07\u0026sid=68bad1b7b2144e9d\u0026sni=nl.jetstoreapp.ru\u0026type=grpc#%F0%9F%87%B3%F0%9F%87%B1%20NL-04%20reality"
     },
     {
       "id": "node-046",
       "engine": "sing-box",
-      "protocol": "hysteria2",
-      "region": "BR",
+      "protocol": "shadowsocks",
+      "region": "CA",
       "tags": [
         "verified",
-        "hysteria2"
+        "shadowsocks"
       ],
-      "weight": 0.727,
-      "config_uri": "hysteria2://21a94b87-449a-4542-8537-af5f97599d5b@hy1.kipfel.dev:33000#%F0%9F%87%A7%F0%9F%87%B7%20BR-02%20hysteria2"
+      "weight": 0.698,
+      "config_uri": "ss://YWVzLTI1Ni1nY206a0RXdlhZWm9UQmNHa0M0@51.79.49.116:8882#%F0%9F%87%A8%F0%9F%87%A6%20CA-02%20shadowsocks"
     },
     {
       "id": "node-047",
       "engine": "sing-box",
-      "protocol": "vless",
-      "region": "NL",
+      "protocol": "hysteria2",
+      "region": "TW",
       "tags": [
         "verified",
-        "reality"
+        "hysteria2"
       ],
-      "weight": 0.877,
-      "config_uri": "vless://1e8ba274-ed2a-4374-bab9-e0f4372af9a7@85.31.150.89:25812?encryption=none\u0026fp=firefox\u0026mode=gun\u0026pbk=-ypRPm3XEGWcCzmwwHPQw6t12r7G5XrbVEXEfuvfmlI\u0026security=reality\u0026serviceName=ef908d70dd07\u0026sid=68bad1b7b2144e9d\u0026sni=nl.jetstoreapp.ru\u0026type=grpc#%F0%9F%87%B3%F0%9F%87%B1%20NL-03%20reality"
+      "weight": 0.793,
+      "config_uri": "hysteria2://b652305a-0c63-4527-8cb3-0ea582076124@151.242.189.247:2443?sni=tw2.freeguard.org#%F0%9F%87%B9%F0%9F%87%BC%20TW-01%20hysteria2"
     },
     {
       "id": "node-048",
       "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "CA",
+      "protocol": "vless",
+      "region": "NL",
       "tags": [
         "verified",
-        "shadowsocks"
+        "reality"
       ],
-      "weight": 0.709,
-      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpQbUNxSzk4V3FoU0M@134.195.198.163:443#%F0%9F%87%A8%F0%9F%87%A6%20CA-01%20shadowsocks"
+      "weight": 0.838,
+      "config_uri": "vless://cda0862a-0f87-4be9-8ed8-1d0c9e382839@77.221.157.45:443?encryption=none\u0026pbk=xn7KVKS5MOnsFrYrEeRS04JssBCOxh12rxegaDFyGkA\u0026security=reality\u0026serviceName=7d5abcd7d8a1\u0026sid=6d289ff0f47c0aac\u0026sni=961ec0g.nl13.h1clayd.click\u0026type=grpc#%F0%9F%87%B3%F0%9F%87%B1%20NL-05%20reality"
     },
     {
       "id": "node-049",
-      "engine": "sing-box",
-      "protocol": "hysteria2",
-      "region": "DE",
-      "tags": [
-        "verified",
-        "hysteria2"
-      ],
-      "weight": 0.684,
-      "config_uri": "hysteria2://M2NbFywBXjS9Ova8SgqRrQkp@de-tg.fastlanehosting.ru:443?sni=de-tg.fastlanehosting.ru#%F0%9F%87%A9%F0%9F%87%AA%20DE-11%20hysteria2"
-    },
-    {
-      "id": "node-050",
-      "engine": "sing-box",
-      "protocol": "vless",
-      "region": "NL",
-      "tags": [
-        "verified",
-        "reality"
-      ],
-      "weight": 0.87,
-      "config_uri": "vless://1e8ba274-ed2a-4374-bab9-e0f4372af9a7@103.118.210.62:25812?encryption=none\u0026fp=chrome\u0026pbk=YgSLUN90ily6rmi8gSpA1OsjBbLQwr37ENxuQEtvlk4\u0026security=reality\u0026serviceName=ef908d70dd07\u0026sid=c14e067061c051e4\u0026sni=nl.jetstoreapp.ru\u0026type=grpc#%F0%9F%87%B3%F0%9F%87%B1%20NL-04%20reality"
-    },
-    {
-      "id": "node-051",
-      "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "CA",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.705,
-      "config_uri": "ss://YWVzLTI1Ni1nY206a0RXdlhZWm9UQmNHa0M0@51.79.49.116:8882#%F0%9F%87%A8%F0%9F%87%A6%20CA-02%20shadowsocks"
-    },
-    {
-      "id": "node-052",
-      "engine": "sing-box",
-      "protocol": "hysteria2",
-      "region": "NL",
-      "tags": [
-        "verified",
-        "hysteria2"
-      ],
-      "weight": 0.768,
-      "config_uri": "hysteria2://NL2026hy@147.45.149.88:8443?obfs=salamander\u0026obfs-password=SalamanderNL2026\u0026sni=nl.nobelchat.ru#%F0%9F%87%B3%F0%9F%87%B1%20NL-05%20hysteria2"
-    },
-    {
-      "id": "node-053",
-      "engine": "sing-box",
-      "protocol": "vless",
-      "region": "NL",
-      "tags": [
-        "verified",
-        "reality"
-      ],
-      "weight": 0.863,
-      "config_uri": "vless://cda0862a-0f87-4be9-8ed8-1d0c9e382839@13.141.37.212:443?fp=firefox\u0026mode=gun\u0026pbk=zbz--PMjcIC4Ggr3j-ibDf0fzXRTj0lM_HzjPJyMkVE\u0026security=reality\u0026serviceName=5b79e8a94241\u0026sid=50a749f0eccb628c\u0026sni=15b171g.nl7.h1clayd.click\u0026type=grpc#%F0%9F%87%B3%F0%9F%87%B1%20NL-06%20reality"
-    },
-    {
-      "id": "node-054",
-      "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "ES",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.571,
-      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpXU3lMNFhUd05zZHY=@108.181.121.178:443#%F0%9F%87%AA%F0%9F%87%B8%20ES-01%20shadowsocks"
-    },
-    {
-      "id": "node-055",
-      "engine": "sing-box",
-      "protocol": "hysteria2",
-      "region": "NL",
-      "tags": [
-        "verified",
-        "hysteria2"
-      ],
-      "weight": 0.766,
-      "config_uri": "hysteria2://04920673-035c-410d-94e4-5b1469d3fb6f@171.22.183.158:42848?insecure=0\u0026security=tls\u0026sni=171.22.183.158#%F0%9F%87%B3%F0%9F%87%B1%20NL-07%20hysteria2"
-    },
-    {
-      "id": "node-056",
-      "engine": "xray",
-      "protocol": "vless",
-      "region": "NL",
-      "tags": [
-        "verified",
-        "xhttp-reality"
-      ],
-      "weight": 0.824,
-      "config_uri": "vless://cda0862a-0f87-4be9-8ed8-1d0c9e382839@79.182.39.16:443?fp=firefox\u0026mode=auto\u0026path=%2Fd20896a4ce30\u0026pbk=jIRVNEf9SpuWP2nJrAbHGGIUnfzOmwZZlrNGw-Y-O2Q\u0026security=reality\u0026sid=2d2598d60447a967\u0026sni=e60833x.nl7.h1clayd.click\u0026type=xhttp#%F0%9F%87%B3%F0%9F%87%B1%20NL-08%20xhttp-reality"
-    },
-    {
-      "id": "node-057",
-      "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "AT",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.5,
-      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpBZGF3ZmZGTUh5bWxhc1JiMFZPUDNIRmY3c1RHNXNKeA==@152.53.1.57:8388#%F0%9F%87%A6%F0%9F%87%B9%20AT-01%20shadowsocks"
-    },
-    {
-      "id": "node-058",
-      "engine": "sing-box",
-      "protocol": "hysteria2",
-      "region": "NL",
-      "tags": [
-        "verified",
-        "hysteria2"
-      ],
-      "weight": 0.765,
-      "config_uri": "hy2://d4ca9415f0eac7897472e1e5b86d2e96@promo.betust.net:443?sni=promo.betust.net#%F0%9F%87%B3%F0%9F%87%B1%20NL-09%20hysteria2"
-    },
-    {
-      "id": "node-059",
-      "engine": "sing-box",
-      "protocol": "vless",
-      "region": "NL",
-      "tags": [
-        "verified",
-        "reality"
-      ],
-      "weight": 0.823,
-      "config_uri": "vless://cda0862a-0f87-4be9-8ed8-1d0c9e382839@77.221.157.45:443?encryption=none\u0026pbk=xn7KVKS5MOnsFrYrEeRS04JssBCOxh12rxegaDFyGkA\u0026security=reality\u0026serviceName=7d5abcd7d8a1\u0026sid=6d289ff0f47c0aac\u0026sni=961ec0g.nl13.h1clayd.click\u0026type=grpc#%F0%9F%87%B3%F0%9F%87%B1%20NL-10%20reality"
-    },
-    {
-      "id": "node-060",
-      "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "CH",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.571,
-      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpuY0lrdWJtb0RHc2xBQQ@208.69.78.133:443#%F0%9F%87%A8%F0%9F%87%AD%20CH-01%20shadowsocks"
-    },
-    {
-      "id": "node-061",
-      "engine": "sing-box",
-      "protocol": "hysteria2",
-      "region": "NL",
-      "tags": [
-        "verified",
-        "hysteria2"
-      ],
-      "weight": 0.735,
-      "config_uri": "hysteria2://9acefc01-f649-42f8-a09e-9d62414f140b@146.103.102.187:443?sni=docs.blog-forme.ru#%F0%9F%87%B3%F0%9F%87%B1%20NL-11%20hysteria2"
-    },
-    {
-      "id": "node-062",
-      "engine": "sing-box",
-      "protocol": "vless",
-      "region": "NL",
-      "tags": [
-        "verified",
-        "grpc-tls"
-      ],
-      "weight": 0.805,
-      "config_uri": "vless://e7884460-64ad-42d0-895d-119464e309b5@179.236.128.18:8443?alpn=h2\u0026fp=firefox\u0026security=tls\u0026serviceName=grpc\u0026sni=cli3495.de2-vk6.wcloud.su\u0026type=grpc#%F0%9F%87%B3%F0%9F%87%B1%20NL-12%20grpc-tls"
-    },
-    {
-      "id": "node-063",
       "engine": "sing-box",
       "protocol": "shadowsocks",
       "region": "AL",
@@ -761,11 +593,47 @@
         "verified",
         "shadowsocks"
       ],
-      "weight": 0.5,
+      "weight": 0.508,
       "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpQTDRhaFNvTE5xcko4bVFaMXVLRkxHOG84VzRUY1lEVUlXMGdsZHA5R3JzPQ@130.49.189.158:43558#%F0%9F%87%A6%F0%9F%87%B1%20AL-01%20shadowsocks"
     },
     {
-      "id": "node-064",
+      "id": "node-050",
+      "engine": "sing-box",
+      "protocol": "hysteria2",
+      "region": "DE",
+      "tags": [
+        "verified",
+        "hysteria2"
+      ],
+      "weight": 0.687,
+      "config_uri": "hysteria2://M2NbFywBXjS9Ova8SgqRrQkp@de-tg.fastlanehosting.ru:443?sni=de-tg.fastlanehosting.ru#%F0%9F%87%A9%F0%9F%87%AA%20DE-11%20hysteria2"
+    },
+    {
+      "id": "node-051",
+      "engine": "sing-box",
+      "protocol": "vless",
+      "region": "NL",
+      "tags": [
+        "verified",
+        "grpc-tls"
+      ],
+      "weight": 0.797,
+      "config_uri": "vless://e7884460-64ad-42d0-895d-119464e309b5@179.236.128.18:8443?alpn=h2\u0026fp=firefox\u0026security=tls\u0026serviceName=grpc\u0026sni=cli3495.de2-vk6.wcloud.su\u0026type=grpc#%F0%9F%87%B3%F0%9F%87%B1%20NL-06%20grpc-tls"
+    },
+    {
+      "id": "node-052",
+      "engine": "sing-box",
+      "protocol": "shadowsocks",
+      "region": "CH",
+      "tags": [
+        "verified",
+        "shadowsocks"
+      ],
+      "weight": 0.597,
+      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpuY0lrdWJtb0RHc2xBQQ@208.69.78.133:443#%F0%9F%87%A8%F0%9F%87%AD%20CH-01%20shadowsocks"
+    },
+    {
+      "id": "node-053",
       "engine": "sing-box",
       "protocol": "hysteria2",
       "region": "NL",
@@ -773,23 +641,59 @@
         "verified",
         "hysteria2"
       ],
-      "weight": 0.65,
-      "config_uri": "hysteria2://04920673-035c-410d-94e4-5b1469d3fb6f@91.211.27.231:42848?insecure=0\u0026security=tls#%F0%9F%87%B3%F0%9F%87%B1%20NL-13%20hysteria2"
+      "weight": 0.779,
+      "config_uri": "hysteria2://NL2026hy@147.45.149.88:8443?obfs=salamander\u0026obfs-password=SalamanderNL2026\u0026sni=nl.nobelchat.ru#%F0%9F%87%B3%F0%9F%87%B1%20NL-07%20hysteria2"
     },
     {
-      "id": "node-065",
+      "id": "node-054",
       "engine": "sing-box",
       "protocol": "vless",
-      "region": "FI",
+      "region": "NL",
       "tags": [
         "verified",
         "reality"
       ],
-      "weight": 0.758,
-      "config_uri": "vless://fc27b8cf-e2d4-4e72-a6bb-b87c73476257@65.109.219.49:443?encryption=none\u0026flow=xtls-rprx-vision\u0026pbk=5jZHFhjZlqvsukF_WDvL5JRukrPOyqQb144NbPJdjV4\u0026security=reality\u0026sid=e0a9a29791b649a4\u0026sni=www.ubuntu.com\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%AE%20FI-01%20reality"
+      "weight": 0.784,
+      "config_uri": "vless://cda0862a-0f87-4be9-8ed8-1d0c9e382839@13.141.37.212:443?fp=firefox\u0026mode=gun\u0026pbk=zbz--PMjcIC4Ggr3j-ibDf0fzXRTj0lM_HzjPJyMkVE\u0026security=reality\u0026serviceName=5b79e8a94241\u0026sid=50a749f0eccb628c\u0026sni=15b171g.nl7.h1clayd.click\u0026type=grpc#%F0%9F%87%B3%F0%9F%87%B1%20NL-08%20reality"
     },
     {
-      "id": "node-066",
+      "id": "node-055",
+      "engine": "sing-box",
+      "protocol": "shadowsocks",
+      "region": "ES",
+      "tags": [
+        "verified",
+        "shadowsocks"
+      ],
+      "weight": 0.592,
+      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpXU3lMNFhUd05zZHY=@108.181.121.178:443#%F0%9F%87%AA%F0%9F%87%B8%20ES-01%20shadowsocks"
+    },
+    {
+      "id": "node-056",
+      "engine": "sing-box",
+      "protocol": "hysteria2",
+      "region": "NL",
+      "tags": [
+        "verified",
+        "hysteria2"
+      ],
+      "weight": 0.77,
+      "config_uri": "hy2://d4ca9415f0eac7897472e1e5b86d2e96@promo.betust.net:443?sni=promo.betust.net#%F0%9F%87%B3%F0%9F%87%B1%20NL-09%20hysteria2"
+    },
+    {
+      "id": "node-057",
+      "engine": "xray",
+      "protocol": "vless",
+      "region": "NL",
+      "tags": [
+        "verified",
+        "xhttp-reality"
+      ],
+      "weight": 0.729,
+      "config_uri": "vless://cda0862a-0f87-4be9-8ed8-1d0c9e382839@79.182.39.16:443?fp=firefox\u0026mode=auto\u0026path=%2Fd20896a4ce30\u0026pbk=jIRVNEf9SpuWP2nJrAbHGGIUnfzOmwZZlrNGw-Y-O2Q\u0026security=reality\u0026sid=2d2598d60447a967\u0026sni=e60833x.nl7.h1clayd.click\u0026type=xhttp#%F0%9F%87%B3%F0%9F%87%B1%20NL-10%20xhttp-reality"
+    },
+    {
+      "id": "node-058",
       "engine": "sing-box",
       "protocol": "shadowsocks",
       "region": "IT",
@@ -797,11 +701,11 @@
         "verified",
         "shadowsocks"
       ],
-      "weight": 0.567,
+      "weight": 0.5,
       "config_uri": "ss://YWVzLTI1Ni1nY206aXR6dnBuQDMyMQ==@57.131.27.21:8388#%F0%9F%87%AE%F0%9F%87%B9%20IT-01%20shadowsocks"
     },
     {
-      "id": "node-067",
+      "id": "node-059",
       "engine": "sing-box",
       "protocol": "hysteria2",
       "region": "NL",
@@ -809,23 +713,23 @@
         "verified",
         "hysteria2"
       ],
-      "weight": 0.508,
-      "config_uri": "hysteria2://1798670539%3A4d35323b-a292-4fc3-b61d-2d9dc5b51cfe%3AlZjQyqw25Ig4OsD1SaoOdeXfquAw56wka3ru_vqFayY@84.38.185.57:36109?alpn=h3\u0026obfs=salamander\u0026obfs-password=9bb2b3afa0f45b0a269b715272dfddf83fada486866b1d2f\u0026sni=nl3.lumacache.com#%F0%9F%87%B3%F0%9F%87%B1%20NL-14%20hysteria2"
+      "weight": 0.743,
+      "config_uri": "hysteria2://9acefc01-f649-42f8-a09e-9d62414f140b@146.103.102.187:443?sni=docs.blog-forme.ru#%F0%9F%87%B3%F0%9F%87%B1%20NL-11%20hysteria2"
     },
     {
-      "id": "node-068",
-      "engine": "sing-box",
+      "id": "node-060",
+      "engine": "xray",
       "protocol": "vless",
       "region": "FI",
       "tags": [
         "verified",
-        "reality"
+        "xhttp-reality"
       ],
-      "weight": 0.742,
-      "config_uri": "vless://22ddd10f-c3c9-5f31-a315-1b8928b4a38c@77.83.247.149:443?encryption=none\u0026flow=xtls-rprx-vision\u0026pbk=RBmcBDC4gj5zS6ow-9FruHxjNWY1oGDymnROUusT_AA\u0026security=reality\u0026sid=1b430b2d\u0026sni=www.cloudflare.com\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%AE%20FI-02%20reality"
+      "weight": 0.78,
+      "config_uri": "vless://a1e766a0-bc27-4d08-a462-98ac9e26db31@78.40.209.238:443?fp=firefox\u0026host=sempre.moscow\u0026mode=auto\u0026pbk=pCeD1QRrKZk3GFSJ1HPYi7nsDiOaViF5LeJUosmgQx0\u0026security=reality\u0026sid=6789f9d3\u0026sni=mennetwork.com\u0026type=xhttp#%F0%9F%87%AB%F0%9F%87%AE%20FI-01%20xhttp-reality"
     },
     {
-      "id": "node-069",
+      "id": "node-061",
       "engine": "sing-box",
       "protocol": "shadowsocks",
       "region": "ZA",
@@ -837,67 +741,31 @@
       "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTphZHVCOUhHeFFIakEyU0JNUmprSFg2@102.37.156.224:443#%F0%9F%87%BF%F0%9F%87%A6%20ZA-01%20shadowsocks"
     },
     {
-      "id": "node-070",
+      "id": "node-062",
       "engine": "sing-box",
       "protocol": "hysteria2",
-      "region": "SG",
+      "region": "NL",
       "tags": [
         "verified",
         "hysteria2"
       ],
-      "weight": 0.568,
-      "config_uri": "hysteria2://4e6e5846-ba8a-4282-8ba4-83f7512ea07a@31.56.184.37:37447?sni=sin.wolfrzb.com#%F0%9F%87%B8%F0%9F%87%AC%20SG-05%20hysteria2"
+      "weight": 0.725,
+      "config_uri": "hysteria2://04920673-035c-410d-94e4-5b1469d3fb6f@91.211.27.231:42848?insecure=0\u0026security=tls#%F0%9F%87%B3%F0%9F%87%B1%20NL-12%20hysteria2"
     },
     {
-      "id": "node-071",
-      "engine": "xray",
-      "protocol": "vless",
-      "region": "FI",
-      "tags": [
-        "verified",
-        "xhttp-reality"
-      ],
-      "weight": 0.739,
-      "config_uri": "vless://a1e766a0-bc27-4d08-a462-98ac9e26db31@78.40.209.238:443?fp=firefox\u0026host=sempre.moscow\u0026mode=auto\u0026pbk=pCeD1QRrKZk3GFSJ1HPYi7nsDiOaViF5LeJUosmgQx0\u0026security=reality\u0026sid=6789f9d3\u0026sni=mennetwork.com\u0026type=xhttp#%F0%9F%87%AB%F0%9F%87%AE%20FI-03%20xhttp-reality"
-    },
-    {
-      "id": "node-072",
+      "id": "node-063",
       "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "DE",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.581,
-      "config_uri": "ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6VGEyZHZWekcxR09VNzJFLy9ESmlUNzBQNmRDVzkxVmZzSUpyV3pnVEVXaz0=@54.75.71.197:443#%F0%9F%87%A9%F0%9F%87%AA%20DE-12%20shadowsocks"
-    },
-    {
-      "id": "node-073",
-      "engine": "sing-box",
-      "protocol": "hysteria2",
-      "region": "US",
-      "tags": [
-        "verified",
-        "hysteria2"
-      ],
-      "weight": 0.763,
-      "config_uri": "hysteria2://b652305a-0c63-4527-8cb3-0ea582076124@23.106.44.13:2443?sni=sj5.freeguard.org#%F0%9F%87%BA%F0%9F%87%B8%20US-08%20hysteria2"
-    },
-    {
-      "id": "node-074",
-      "engine": "xray",
       "protocol": "vless",
       "region": "FI",
       "tags": [
         "verified",
         "reality"
       ],
-      "weight": 0.692,
-      "config_uri": "vless://2fdf0aa3-2133-471b-a20e-c1abcf3fee74@5da348t.fi21.h1clayd.shop:443?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=firefox\u0026packetEncoding=xudp\u0026pbk=YTIQithMLctGvyJ_jWKFwogPPLql_i0Sp9eD5-wlRnA\u0026security=reality\u0026sid=25df9556b53873fd\u0026sni=5da348t.fi21.h1clayd.shop\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%AE%20FI-04%20reality"
+      "weight": 0.756,
+      "config_uri": "vless://fc27b8cf-e2d4-4e72-a6bb-b87c73476257@65.109.219.49:443?encryption=none\u0026flow=xtls-rprx-vision\u0026pbk=5jZHFhjZlqvsukF_WDvL5JRukrPOyqQb144NbPJdjV4\u0026security=reality\u0026sid=e0a9a29791b649a4\u0026sni=www.ubuntu.com\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%AE%20FI-02%20reality"
     },
     {
-      "id": "node-075",
+      "id": "node-064",
       "engine": "sing-box",
       "protocol": "shadowsocks",
       "region": "DE",
@@ -906,46 +774,22 @@
         "shadowsocks"
       ],
       "weight": 0.564,
-      "config_uri": "ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6WDIxdTQwa0JENG1nTjJSeENuV2lMcjFpTkdwSFJDK3BYWXRFdkdzSlpnZz0@52.213.84.75:443#%F0%9F%87%A9%F0%9F%87%AA%20DE-13%20shadowsocks"
+      "config_uri": "ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6WDIxdTQwa0JENG1nTjJSeENuV2lMcjFpTkdwSFJDK3BYWXRFdkdzSlpnZz0@52.213.84.75:443#%F0%9F%87%A9%F0%9F%87%AA%20DE-12%20shadowsocks"
     },
     {
-      "id": "node-076",
+      "id": "node-065",
       "engine": "sing-box",
       "protocol": "hysteria2",
-      "region": "US",
+      "region": "NL",
       "tags": [
         "verified",
         "hysteria2"
       ],
-      "weight": 0.75,
-      "config_uri": "hysteria2://f02a875a-844b-44ed-9052-fb122ad88473@74.0.60.46:443/?sni=nld3.pink-service.ru#%F0%9F%87%BA%F0%9F%87%B8%20US-09%20hysteria2"
+      "weight": 0.6,
+      "config_uri": "hysteria2://1798670539%3A4d35323b-a292-4fc3-b61d-2d9dc5b51cfe%3AlZjQyqw25Ig4OsD1SaoOdeXfquAw56wka3ru_vqFayY@84.38.185.57:36109?alpn=h3\u0026obfs=salamander\u0026obfs-password=9bb2b3afa0f45b0a269b715272dfddf83fada486866b1d2f\u0026sni=nl3.lumacache.com#%F0%9F%87%B3%F0%9F%87%B1%20NL-13%20hysteria2"
     },
     {
-      "id": "node-077",
-      "engine": "xray",
-      "protocol": "vless",
-      "region": "FI",
-      "tags": [
-        "verified",
-        "xhttp-reality"
-      ],
-      "weight": 0.683,
-      "config_uri": "vless://f8d52ece-fad4-478d-875d-df6eed3befa7@45.88.182.244:8443?extra=%7B%22xPaddingBytes%22%3A%22100-500%22%2C%22xmux%22%3A%7B%22maxConnections%22%3A%223%22%7D%7D\u0026fp=firefox\u0026mode=packet-up\u0026path=%2F\u0026pbk=QrNs0ew7snHqLfpVXS9RAhlRzgAzzGZK9fXmDcx9xHI\u0026security=reality\u0026sni=stream.study.golangwikito.cfd\u0026type=xhttp#%F0%9F%87%AB%F0%9F%87%AE%20FI-05%20xhttp-reality"
-    },
-    {
-      "id": "node-078",
-      "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "DE",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.562,
-      "config_uri": "ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6NDVUZmFLaCtxa3pIWDhuTjVaMFZMZjlBUUhVMmxJUlVOYVZhdHpJR20wbz0@54.217.41.216:443#%F0%9F%87%A9%F0%9F%87%AA%20DE-14%20shadowsocks"
-    },
-    {
-      "id": "node-079",
+      "id": "node-066",
       "engine": "sing-box",
       "protocol": "vless",
       "region": "FI",
@@ -953,11 +797,11 @@
         "verified",
         "reality"
       ],
-      "weight": 0.54,
-      "config_uri": "vless://1e8ba274-ed2a-4374-bab9-e0f4372af9a7@31.56.189.111:56813?fp=firefox\u0026mode=gun\u0026pbk=D1yUOFX3NqwRZUwpH9zQuOQa36xJ-wJGLTXYjuD83nA\u0026security=reality\u0026serviceName=a77d1f0dc312\u0026sid=8d55e7b36527a52c\u0026sni=fi.jetstoreapp.ru\u0026type=grpc#%F0%9F%87%AB%F0%9F%87%AE%20FI-06%20reality"
+      "weight": 0.751,
+      "config_uri": "vless://22ddd10f-c3c9-5f31-a315-1b8928b4a38c@77.83.247.149:443?encryption=none\u0026flow=xtls-rprx-vision\u0026pbk=RBmcBDC4gj5zS6ow-9FruHxjNWY1oGDymnROUusT_AA\u0026security=reality\u0026sid=1b430b2d\u0026sni=www.cloudflare.com\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%AE%20FI-03%20reality"
     },
     {
-      "id": "node-080",
+      "id": "node-067",
       "engine": "sing-box",
       "protocol": "shadowsocks",
       "region": "DE",
@@ -965,11 +809,119 @@
         "verified",
         "shadowsocks"
       ],
-      "weight": 0.551,
-      "config_uri": "ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6K1N3dXdzN212UjRwYkE2alhRTUQyak5QZzBBOXhYL096dSthSFlUTWR2Zz0@13.38.12.96:443#%F0%9F%87%A9%F0%9F%87%AA%20DE-15%20shadowsocks"
+      "weight": 0.56,
+      "config_uri": "ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6VGEyZHZWekcxR09VNzJFLy9ESmlUNzBQNmRDVzkxVmZzSUpyV3pnVEVXaz0=@54.75.71.197:443#%F0%9F%87%A9%F0%9F%87%AA%20DE-13%20shadowsocks"
     },
     {
-      "id": "node-081",
+      "id": "node-068",
+      "engine": "sing-box",
+      "protocol": "hysteria2",
+      "region": "SG",
+      "tags": [
+        "verified",
+        "hysteria2"
+      ],
+      "weight": 0.532,
+      "config_uri": "hysteria2://4e6e5846-ba8a-4282-8ba4-83f7512ea07a@31.56.184.37:37447?sni=sin.wolfrzb.com#%F0%9F%87%B8%F0%9F%87%AC%20SG-05%20hysteria2"
+    },
+    {
+      "id": "node-069",
+      "engine": "xray",
+      "protocol": "vless",
+      "region": "FI",
+      "tags": [
+        "verified",
+        "reality"
+      ],
+      "weight": 0.741,
+      "config_uri": "vless://2fdf0aa3-2133-471b-a20e-c1abcf3fee74@5da348t.fi21.h1clayd.shop:443?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=firefox\u0026packetEncoding=xudp\u0026pbk=YTIQithMLctGvyJ_jWKFwogPPLql_i0Sp9eD5-wlRnA\u0026security=reality\u0026sid=25df9556b53873fd\u0026sni=5da348t.fi21.h1clayd.shop\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%AE%20FI-04%20reality"
+    },
+    {
+      "id": "node-070",
+      "engine": "sing-box",
+      "protocol": "shadowsocks",
+      "region": "DE",
+      "tags": [
+        "verified",
+        "shadowsocks"
+      ],
+      "weight": 0.552,
+      "config_uri": "ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6K1N3dXdzN212UjRwYkE2alhRTUQyak5QZzBBOXhYL096dSthSFlUTWR2Zz0@13.38.12.96:443#%F0%9F%87%A9%F0%9F%87%AA%20DE-14%20shadowsocks"
+    },
+    {
+      "id": "node-071",
+      "engine": "sing-box",
+      "protocol": "hysteria2",
+      "region": "US",
+      "tags": [
+        "verified",
+        "hysteria2"
+      ],
+      "weight": 0.786,
+      "config_uri": "hysteria2://f02a875a-844b-44ed-9052-fb122ad88473@74.0.60.46:443/?sni=nld3.pink-service.ru#%F0%9F%87%BA%F0%9F%87%B8%20US-06%20hysteria2"
+    },
+    {
+      "id": "node-072",
+      "engine": "xray",
+      "protocol": "vless",
+      "region": "FI",
+      "tags": [
+        "verified",
+        "xhttp-reality"
+      ],
+      "weight": 0.712,
+      "config_uri": "vless://f8d52ece-fad4-478d-875d-df6eed3befa7@45.88.182.244:8443?extra=%7B%22xPaddingBytes%22%3A%22100-500%22%2C%22xmux%22%3A%7B%22maxConnections%22%3A%223%22%7D%7D\u0026fp=firefox\u0026mode=packet-up\u0026path=%2F\u0026pbk=QrNs0ew7snHqLfpVXS9RAhlRzgAzzGZK9fXmDcx9xHI\u0026security=reality\u0026sni=stream.study.golangwikito.cfd\u0026type=xhttp#%F0%9F%87%AB%F0%9F%87%AE%20FI-05%20xhttp-reality"
+    },
+    {
+      "id": "node-073",
+      "engine": "sing-box",
+      "protocol": "shadowsocks",
+      "region": "DE",
+      "tags": [
+        "verified",
+        "shadowsocks"
+      ],
+      "weight": 0.544,
+      "config_uri": "ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6NDVUZmFLaCtxa3pIWDhuTjVaMFZMZjlBUUhVMmxJUlVOYVZhdHpJR20wbz0@54.217.41.216:443#%F0%9F%87%A9%F0%9F%87%AA%20DE-15%20shadowsocks"
+    },
+    {
+      "id": "node-074",
+      "engine": "sing-box",
+      "protocol": "hysteria2",
+      "region": "US",
+      "tags": [
+        "verified",
+        "hysteria2"
+      ],
+      "weight": 0.736,
+      "config_uri": "hysteria2://b652305a-0c63-4527-8cb3-0ea582076124@23.106.44.13:2443?sni=sj5.freeguard.org#%F0%9F%87%BA%F0%9F%87%B8%20US-07%20hysteria2"
+    },
+    {
+      "id": "node-075",
+      "engine": "sing-box",
+      "protocol": "vless",
+      "region": "FI",
+      "tags": [
+        "verified",
+        "reality"
+      ],
+      "weight": 0.653,
+      "config_uri": "vless://1e8ba274-ed2a-4374-bab9-e0f4372af9a7@31.56.189.111:56813?fp=firefox\u0026mode=gun\u0026pbk=D1yUOFX3NqwRZUwpH9zQuOQa36xJ-wJGLTXYjuD83nA\u0026security=reality\u0026serviceName=a77d1f0dc312\u0026sid=8d55e7b36527a52c\u0026sni=fi.jetstoreapp.ru\u0026type=grpc#%F0%9F%87%AB%F0%9F%87%AE%20FI-06%20reality"
+    },
+    {
+      "id": "node-076",
+      "engine": "sing-box",
+      "protocol": "shadowsocks",
+      "region": "DE",
+      "tags": [
+        "verified",
+        "shadowsocks"
+      ],
+      "weight": 0.5,
+      "config_uri": "ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6QXpwU1pXMkNLRVdDb1VvUG1UMUcxbWMzWWhtQU5USm9lU2s5VFlqaUh4Zz0=@108.129.135.31:443#%F0%9F%87%A9%F0%9F%87%AA%20DE-16%20shadowsocks"
+    },
+    {
+      "id": "node-077",
       "engine": "xray",
       "protocol": "vless",
       "region": "FR",
@@ -977,20 +929,68 @@
         "verified",
         "xhttp-reality"
       ],
-      "weight": 0.801,
+      "weight": 0.826,
       "config_uri": "vless://28148be2-61a7-4f36-8adb-030cc9f82bd0@62.210.24.143:32202?encryption=none\u0026host=www.amazon.com\u0026mode=auto\u0026path=%2FG3EEoH63\u0026pbk=bGe_-nAtOq6_w_2mv6pcmD8RzJP65Tti-vyMP2hAwDc\u0026security=reality\u0026sid=f57d8f26\u0026sni=www.amazon.com\u0026type=xhttp#%F0%9F%87%AB%F0%9F%87%B7%20FR-03%20xhttp-reality"
+    },
+    {
+      "id": "node-078",
+      "engine": "sing-box",
+      "protocol": "shadowsocks",
+      "region": "NL",
+      "tags": [
+        "verified",
+        "shadowsocks"
+      ],
+      "weight": 0.643,
+      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTo4WHY4ZVQ1VEhTN2NpUFVWUHJyVDZUYmhRa0pQcDFWak4yQm0ycW5DUUZicHdKQUEySHJCa1dESzlrNW9hQVlpcHpEVDNFcHZYV1FCMmh6UExoVzI4WTFFc3ExYmtZMnY=@wiki.funnyzauber.monster:45341#%F0%9F%87%B3%F0%9F%87%B1%20NL-14%20shadowsocks"
+    },
+    {
+      "id": "node-079",
+      "engine": "sing-box",
+      "protocol": "vless",
+      "region": "FR",
+      "tags": [
+        "verified",
+        "reality"
+      ],
+      "weight": 0.804,
+      "config_uri": "vless://48ff2b70-e180-582f-8866-d9a2edeed5f5@62.210.91.10:23576?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=chrome\u0026headerType=none\u0026host=%2F\u0026pbk=1y5h2FGWKXTJ9xLPCqPo6Mw7RxoZzh6fGkEQKNxpZ3s\u0026security=reality\u0026sid=01\u0026sni=fuck.rkn\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%B7%20FR-04%20reality"
+    },
+    {
+      "id": "node-080",
+      "engine": "sing-box",
+      "protocol": "shadowsocks",
+      "region": "NL",
+      "tags": [
+        "verified",
+        "shadowsocks"
+      ],
+      "weight": 0.638,
+      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpYZDRHOXhuN0FnVDg4bXNDWUM5TVpmYXZNVXFkM2RXRk5BdnN3aTZLZmFEOVljZXhwdE1iUG40Y1NFQ0VNekRndkFNb21BV0pIeXdlcUplcjk5c3NNVllHSDZUSzhrNGM@216.172.144.199:40643#%F0%9F%87%B3%F0%9F%87%B1%20NL-15%20shadowsocks"
+    },
+    {
+      "id": "node-081",
+      "engine": "sing-box",
+      "protocol": "vless",
+      "region": "FR",
+      "tags": [
+        "verified",
+        "reality"
+      ],
+      "weight": 0.786,
+      "config_uri": "vless://cd78f948-69a7-43e6-b1b3-fa09eba50d5d@83.243.86.189:443?encryption=none\u0026pbk=jfPQXsfvAIZNCDFvW_W3n3Akt6HJv1GD6XaWSApmPGk\u0026security=reality\u0026sid=3d6eb45b18abfd6a\u0026sni=www.tradingview.com\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%B7%20FR-05%20reality"
     },
     {
       "id": "node-082",
       "engine": "sing-box",
       "protocol": "shadowsocks",
-      "region": "DE",
+      "region": "GB",
       "tags": [
         "verified",
         "shadowsocks"
       ],
-      "weight": 0.55,
-      "config_uri": "ss://MjAyMi1ibGFrZTMtY2hhY2hhMjAtcG9seTEzMDU6QXpwU1pXMkNLRVdDb1VvUG1UMUcxbWMzWWhtQU5USm9lU2s5VFlqaUh4Zz0=@108.129.135.31:443#%F0%9F%87%A9%F0%9F%87%AA%20DE-16%20shadowsocks"
+      "weight": 0.564,
+      "config_uri": "ss://YWVzLTEyOC1nY206c2hhZG93c29ja3M@141.98.101.178:443?#%F0%9F%87%AC%F0%9F%87%A7%20GB-03%20shadowsocks"
     },
     {
       "id": "node-083",
@@ -1001,20 +1001,20 @@
         "verified",
         "reality"
       ],
-      "weight": 0.783,
-      "config_uri": "vless://cd78f948-69a7-43e6-b1b3-fa09eba50d5d@83.243.86.189:443?encryption=none\u0026pbk=jfPQXsfvAIZNCDFvW_W3n3Akt6HJv1GD6XaWSApmPGk\u0026security=reality\u0026sid=3d6eb45b18abfd6a\u0026sni=www.tradingview.com\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%B7%20FR-04%20reality"
+      "weight": 0.78,
+      "config_uri": "vless://b9bfa54d-bc44-4592-a6d6-89a9665d286f@104.164.82.74:443?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=chrome\u0026pbk=SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc\u0026security=reality\u0026sni=mother-earth.fyi\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%B7%20FR-06%20reality"
     },
     {
       "id": "node-084",
       "engine": "sing-box",
-      "protocol": "vless",
-      "region": "FR",
+      "protocol": "shadowsocks",
+      "region": "GB",
       "tags": [
         "verified",
-        "reality"
+        "shadowsocks"
       ],
-      "weight": 0.781,
-      "config_uri": "vless://b9bfa54d-bc44-4592-a6d6-89a9665d286f@104.164.82.74:443?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=chrome\u0026pbk=SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc\u0026security=reality\u0026sni=mother-earth.fyi\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%B7%20FR-05%20reality"
+      "weight": 0.537,
+      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpuODdjTTBMdjdZM1Q=@66.163.117.245:443#%F0%9F%87%AC%F0%9F%87%A7%20GB-04%20shadowsocks"
     },
     {
       "id": "node-085",
@@ -1025,35 +1025,23 @@
         "verified",
         "reality"
       ],
-      "weight": 0.781,
-      "config_uri": "vless://48ff2b70-e180-582f-8866-d9a2edeed5f5@62.210.91.10:23576?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=chrome\u0026headerType=none\u0026host=%2F\u0026pbk=1y5h2FGWKXTJ9xLPCqPo6Mw7RxoZzh6fGkEQKNxpZ3s\u0026security=reality\u0026sid=01\u0026sni=fuck.rkn\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%B7%20FR-06%20reality"
+      "weight": 0.599,
+      "config_uri": "vless://0f82d566-1273-43c5-a73c-229997b3b4b0@213.199.57.127:2087?encryption=none\u0026flow=xtls-rprx-vision\u0026pbk=Y8U3PhV0K8jT4PBHq-rhCA4eUtOXa1CNB9waCvZbZSc\u0026security=reality\u0026sid=42\u0026sni=blog.api.www.cloudflare.com\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%B7%20FR-07%20reality"
     },
     {
       "id": "node-086",
-      "engine": "xray",
-      "protocol": "vless",
-      "region": "FR",
+      "engine": "sing-box",
+      "protocol": "shadowsocks",
+      "region": "SG",
       "tags": [
         "verified",
-        "xhttp-reality"
+        "shadowsocks"
       ],
-      "weight": 0.765,
-      "config_uri": "vless://c3b671ab-3673-4ec9-9a98-e027401c8e08@138.124.78.116:443?fp=firefox\u0026mode=auto\u0026path=%2Fa664e4bc59299ff73a51\u0026pbk=OhQq-WITYawGEDsNMCJRKyEtJSydJQwu17_uicW5D0c\u0026security=reality\u0026sid=789c12ff18bc7991\u0026sni=138.124.78.116\u0026type=xhttp#%F0%9F%87%AB%F0%9F%87%B7%20FR-07%20xhttp-reality"
+      "weight": 0.5,
+      "config_uri": "ss://2022-blake3-aes-256-gcm:sUR6Ny8Y6PSvHhl%2FDUxconwxg6VZyFdsdfaVCvEatJo=%3A7bTEhHgpErKiRjE1ega+H6pcpJsNLFB0CjQseujAHrA=@129.150.59.74:14384#%F0%9F%87%B8%F0%9F%87%AC%20SG-06%20shadowsocks"
     },
     {
       "id": "node-087",
-      "engine": "sing-box",
-      "protocol": "vless",
-      "region": "FR",
-      "tags": [
-        "verified",
-        "reality"
-      ],
-      "weight": 0.761,
-      "config_uri": "vless://0f82d566-1273-43c5-a73c-229997b3b4b0@213.199.57.127:2087?encryption=none\u0026flow=xtls-rprx-vision\u0026pbk=Y8U3PhV0K8jT4PBHq-rhCA4eUtOXa1CNB9waCvZbZSc\u0026security=reality\u0026sid=42\u0026sni=blog.api.www.cloudflare.com\u0026type=tcp#%F0%9F%87%AB%F0%9F%87%B7%20FR-08%20reality"
-    },
-    {
-      "id": "node-088",
       "engine": "sing-box",
       "protocol": "vless",
       "region": "GB",
@@ -1061,8 +1049,20 @@
         "verified",
         "reality"
       ],
-      "weight": 0.72,
-      "config_uri": "vless://3835ddf1-0858-47f9-9bf4-38e6b9db5aa2@177.202.94.2:443?fp=firefox\u0026pbk=fNfokzklCF4l_c8k8PciOCjm5ecNoF_sNLjEtaO-xzI\u0026security=reality\u0026sid=db04ce8bdb8900f1\u0026sni=1.1.1.1#%F0%9F%87%AC%F0%9F%87%A7%20GB-03%20reality"
+      "weight": 0.81,
+      "config_uri": "vless://3835ddf1-0858-47f9-9bf4-38e6b9db5aa2@177.202.94.2:443?fp=firefox\u0026pbk=fNfokzklCF4l_c8k8PciOCjm5ecNoF_sNLjEtaO-xzI\u0026security=reality\u0026sid=db04ce8bdb8900f1\u0026sni=1.1.1.1#%F0%9F%87%AC%F0%9F%87%A7%20GB-05%20reality"
+    },
+    {
+      "id": "node-088",
+      "engine": "sing-box",
+      "protocol": "shadowsocks",
+      "region": "US",
+      "tags": [
+        "verified",
+        "shadowsocks"
+      ],
+      "weight": 0.813,
+      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpHNXA2d3c0bzY3SEI=@108.181.9.202:443#%F0%9F%87%BA%F0%9F%87%B8%20US-08%20shadowsocks"
     },
     {
       "id": "node-089",
@@ -1073,20 +1073,20 @@
         "verified",
         "ws-tls"
       ],
-      "weight": 0.711,
-      "config_uri": "vless://1d00151e-a3c7-479a-877a-0aac4011c6cb@51.24.252.205:443?allowInsecure=0\u0026alpn=http%2F1.1\u0026encryption=none\u0026fp=chrome\u0026insecure=0\u0026path=%2FCpanel%2FApi%2FLogs%2Fkey%3Dsizj2d94osy1kus5vapiph9bfy63clwxsri3zj23dsowmruep9scpmv2qeuofikw\u0026security=tls\u0026sni=aws94-bffb.ir-learn.com\u0026type=ws#%F0%9F%87%AC%F0%9F%87%A7%20GB-04%20ws-tls"
+      "weight": 0.701,
+      "config_uri": "vless://50dbb011-4bed-4354-b657-eb464aea0a05@18.169.111.171:443?alpn=http%2F1.1\u0026encryption=none\u0026fp=chrome\u0026path=%2FCpanel%2FApi%2FLogs%2Fkey%3Dqsjvsuzh7tr36o8vl73a4fd8s5el137j6j78n5e04ii7rkfuzq68npefs7w12gzx\u0026security=tls\u0026sni=aws4873-91dd.ir-learn.com\u0026type=ws#%F0%9F%87%AC%F0%9F%87%A7%20GB-06%20ws-tls"
     },
     {
       "id": "node-090",
       "engine": "sing-box",
-      "protocol": "vless",
-      "region": "GB",
+      "protocol": "shadowsocks",
+      "region": "US",
       "tags": [
         "verified",
-        "ws-tls"
+        "shadowsocks"
       ],
-      "weight": 0.707,
-      "config_uri": "vless://50dbb011-4bed-4354-b657-eb464aea0a05@aws4873-91dd.ir-learn.com:443?alpn=http%2F1.1\u0026encryption=none\u0026fp=chrome\u0026path=%2FCpanel%2FApi%2FLogs%2Fkey%3Dqsjvsuzh7tr36o8vl73a4fd8s5el137j6j78n5e04ii7rkfuzq68npefs7w12gzx\u0026security=tls\u0026sni=aws4873-91dd.ir-learn.com\u0026type=ws#%F0%9F%87%AC%F0%9F%87%A7%20GB-05%20ws-tls"
+      "weight": 0.738,
+      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpIMTJwQUFKWUw@108.181.133.138:443#%F0%9F%87%BA%F0%9F%87%B8%20US-09%20shadowsocks"
     },
     {
       "id": "node-091",
@@ -1095,22 +1095,22 @@
       "region": "GB",
       "tags": [
         "verified",
-        "ws-tls"
+        "reality"
       ],
-      "weight": 0.702,
-      "config_uri": "vless://50dbb011-4bed-4354-b657-eb464aea0a05@18.169.111.171:443?alpn=http%2F1.1\u0026encryption=none\u0026fp=chrome\u0026path=%2FCpanel%2FApi%2FLogs%2Fkey%3Dqsjvsuzh7tr36o8vl73a4fd8s5el137j6j78n5e04ii7rkfuzq68npefs7w12gzx\u0026security=tls\u0026sni=aws4873-91dd.ir-learn.com\u0026type=ws#%F0%9F%87%AC%F0%9F%87%A7%20GB-06%20ws-tls"
+      "weight": 0.696,
+      "config_uri": "vless://9bcd93df-1076-4c4e-93da-b9cd6692883a@158.220.84.72:443?flow=xtls-rprx-vision\u0026fp=firefox\u0026pbk=JXS-oitxdu898PMH3VT1UZAyxyIBk4esnynFM2o-cyk\u0026security=reality\u0026sid=afbd2910579c9849\u0026sni=www.ubuntu.com#%F0%9F%87%AC%F0%9F%87%A7%20GB-07%20reality"
     },
     {
       "id": "node-092",
       "engine": "sing-box",
-      "protocol": "vless",
-      "region": "GB",
+      "protocol": "shadowsocks",
+      "region": "US",
       "tags": [
         "verified",
-        "ws-tls"
+        "shadowsocks"
       ],
-      "weight": 0.695,
-      "config_uri": "vless://576e7234-470e-4fef-b094-6d1ddad49d35@aws49-1d3e.ir-learn.com:443?allowInsecure=0\u0026alpn=http%2F1.1\u0026encryption=none\u0026fp=chrome\u0026insecure=0\u0026path=%2FCpanel%2FApi%2FLogs%2Fkey%3Da6v18wfw23q4e7e60juzjt2nhfqre1mh0ak05aw5egfkeezk1p598t4orqyylbyo\u0026security=tls\u0026sni=aws49-1d3e.ir-learn.com\u0026type=ws#%F0%9F%87%AC%F0%9F%87%A7%20GB-07%20ws-tls"
+      "weight": 0.721,
+      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpUeVdJeTZwYWlGVVg@38.99.82.34:443#%F0%9F%87%BA%F0%9F%87%B8%20US-10%20shadowsocks"
     },
     {
       "id": "node-093",
@@ -1119,46 +1119,46 @@
       "region": "GB",
       "tags": [
         "verified",
-        "reality"
+        "ws-tls"
       ],
-      "weight": 0.692,
-      "config_uri": "vless://9bcd93df-1076-4c4e-93da-b9cd6692883a@158.220.84.72:443?flow=xtls-rprx-vision\u0026fp=firefox\u0026pbk=JXS-oitxdu898PMH3VT1UZAyxyIBk4esnynFM2o-cyk\u0026security=reality\u0026sid=afbd2910579c9849\u0026sni=www.ubuntu.com#%F0%9F%87%AC%F0%9F%87%A7%20GB-08%20reality"
+      "weight": 0.696,
+      "config_uri": "vless://50dbb011-4bed-4354-b657-eb464aea0a05@aws4873-91dd.ir-learn.com:443?alpn=http%2F1.1\u0026encryption=none\u0026fp=chrome\u0026path=%2FCpanel%2FApi%2FLogs%2Fkey%3Dqsjvsuzh7tr36o8vl73a4fd8s5el137j6j78n5e04ii7rkfuzq68npefs7w12gzx\u0026security=tls\u0026sni=aws4873-91dd.ir-learn.com\u0026type=ws#%F0%9F%87%AC%F0%9F%87%A7%20GB-08%20ws-tls"
     },
     {
       "id": "node-094",
       "engine": "sing-box",
-      "protocol": "vless",
-      "region": "SE",
+      "protocol": "shadowsocks",
+      "region": "US",
       "tags": [
         "verified",
-        "grpc-tls"
+        "shadowsocks"
       ],
-      "weight": 0.789,
-      "config_uri": "vless://b2fe1fa4-6a79-4938-a3f4-63b54ae7f16b@138.124.86.230:48115?fp=chrome\u0026security=tls\u0026serviceName=138-124-86-230-sslip-io\u0026sni=138-124-86-230.sslip.io\u0026type=grpc#%F0%9F%87%B8%F0%9F%87%AA%20SE-03%20grpc-tls"
+      "weight": 0.714,
+      "config_uri": "ss://YWVzLTI1Ni1nY206aXR6dnBuQDMyMQ==@40.160.86.43:8388#%F0%9F%87%BA%F0%9F%87%B8%20US-11%20shadowsocks"
     },
     {
       "id": "node-095",
       "engine": "sing-box",
       "protocol": "vless",
-      "region": "SE",
+      "region": "GB",
       "tags": [
         "verified",
-        "reality"
+        "ws-tls"
       ],
-      "weight": 0.774,
-      "config_uri": "vless://64f59576-d568-4ef5-a041-83aad7f48f99@136.148.172.228:443?flow=xtls-rprx-vision\u0026fp=firefox\u0026pbk=9sETnOcz2p5pbH57mEmUWYbW6iKx9efc9ScWZjhBLgM\u0026security=reality\u0026sid=72970fffa25bc747\u0026sni=ad3b88t.se5.h1clayd.shop#%F0%9F%87%B8%F0%9F%87%AA%20SE-04%20reality"
+      "weight": 0.626,
+      "config_uri": "vless://576e7234-470e-4fef-b094-6d1ddad49d35@aws49-1d3e.ir-learn.com:443?allowInsecure=0\u0026alpn=http%2F1.1\u0026encryption=none\u0026fp=chrome\u0026insecure=0\u0026path=%2FCpanel%2FApi%2FLogs%2Fkey%3Da6v18wfw23q4e7e60juzjt2nhfqre1mh0ak05aw5egfkeezk1p598t4orqyylbyo\u0026security=tls\u0026sni=aws49-1d3e.ir-learn.com\u0026type=ws#%F0%9F%87%AC%F0%9F%87%A7%20GB-09%20ws-tls"
     },
     {
       "id": "node-096",
       "engine": "sing-box",
       "protocol": "vless",
-      "region": "SE",
+      "region": "GB",
       "tags": [
         "verified",
-        "reality"
+        "ws-tls"
       ],
-      "weight": 0.771,
-      "config_uri": "vless://04fa7947-c1e9-4739-898b-1c5236851277@13.62.186.185:52784?encryption=none\u0026fp=chrome\u0026headerType=none\u0026pbk=TXRffrRQbk-exwQVs4VfI686Hj9-ILd8m5japIazLn8\u0026security=reality\u0026sid=972f\u0026sni=wwwqa.microsoft.com\u0026spx=%2F77d2e1a54494893\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AA%20SE-05%20reality"
+      "weight": 0.625,
+      "config_uri": "vless://1d00151e-a3c7-479a-877a-0aac4011c6cb@51.24.252.205:443?allowInsecure=0\u0026alpn=http%2F1.1\u0026encryption=none\u0026fp=chrome\u0026insecure=0\u0026path=%2FCpanel%2FApi%2FLogs%2Fkey%3Dsizj2d94osy1kus5vapiph9bfy63clwxsri3zj23dsowmruep9scpmv2qeuofikw\u0026security=tls\u0026sni=aws94-bffb.ir-learn.com\u0026type=ws#%F0%9F%87%AC%F0%9F%87%A7%20GB-10%20ws-tls"
     },
     {
       "id": "node-097",
@@ -1167,10 +1167,10 @@
       "region": "SE",
       "tags": [
         "verified",
-        "reality"
+        "grpc-tls"
       ],
-      "weight": 0.765,
-      "config_uri": "vless://04fa7947-c1e9-4739-898b-1c5236851277@13.53.67.34:52784?encryption=none\u0026fp=chrome\u0026headerType=none\u0026pbk=TXRffrRQbk-exwQVs4VfI686Hj9-ILd8m5japIazLn8\u0026security=reality\u0026sid=972f\u0026sni=wwwqa.microsoft.com\u0026spx=%2F77d2e1a54494893\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AA%20SE-06%20reality"
+      "weight": 0.804,
+      "config_uri": "vless://b2fe1fa4-6a79-4938-a3f4-63b54ae7f16b@138.124.86.230:48115?fp=chrome\u0026security=tls\u0026serviceName=138-124-86-230-sslip-io\u0026sni=138-124-86-230.sslip.io\u0026type=grpc#%F0%9F%87%B8%F0%9F%87%AA%20SE-03%20grpc-tls"
     },
     {
       "id": "node-098",
@@ -1181,8 +1181,8 @@
         "verified",
         "reality"
       ],
-      "weight": 0.76,
-      "config_uri": "vless://12f2c5df-affe-48f1-bd49-614288282dd1@79.108.164.182:443?flow=xtls-rprx-vision\u0026fp=firefox\u0026pbk=T-qDypPpfavzWteKpx1KjpW1USCjkBvNc6mzpRglw00\u0026security=reality\u0026sid=e496f788cd4b7402\u0026sni=swe.srv.hiddenmedia.pw#%F0%9F%87%B8%F0%9F%87%AA%20SE-07%20reality"
+      "weight": 0.777,
+      "config_uri": "vless://04fa7947-c1e9-4739-898b-1c5236851277@13.53.67.34:52784?encryption=none\u0026fp=chrome\u0026headerType=none\u0026pbk=TXRffrRQbk-exwQVs4VfI686Hj9-ILd8m5japIazLn8\u0026security=reality\u0026sid=972f\u0026sni=wwwqa.microsoft.com\u0026spx=%2F77d2e1a54494893\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AA%20SE-04%20reality"
     },
     {
       "id": "node-099",
@@ -1191,46 +1191,46 @@
       "region": "SE",
       "tags": [
         "verified",
-        "ws-tls"
+        "reality"
       ],
-      "weight": 0.667,
-      "config_uri": "vless://59e7dd31-ef37-4f8c-a7cc-9467d83bbb11@13.63.18.7:443?alpn=http%2F1.1\u0026encryption=none\u0026fp=chrome\u0026packetEncoding=xudp\u0026path=%2FCpanel%2FApi%2FLogs%2Fkey%3Dfis8zcra0fnu0urb8glrwyc3iy497t988kmwb88priskyc78jdoenk6vym2duk1e\u0026security=tls\u0026sni=aws11-9f19.ir-learn.com\u0026type=ws#%F0%9F%87%B8%F0%9F%87%AA%20SE-08%20ws-tls"
+      "weight": 0.775,
+      "config_uri": "vless://64f59576-d568-4ef5-a041-83aad7f48f99@136.148.172.228:443?flow=xtls-rprx-vision\u0026fp=firefox\u0026pbk=9sETnOcz2p5pbH57mEmUWYbW6iKx9efc9ScWZjhBLgM\u0026security=reality\u0026sid=72970fffa25bc747\u0026sni=ad3b88t.se5.h1clayd.shop#%F0%9F%87%B8%F0%9F%87%AA%20SE-05%20reality"
     },
     {
       "id": "node-100",
       "engine": "sing-box",
       "protocol": "vless",
-      "region": "SG",
+      "region": "SE",
       "tags": [
         "verified",
         "reality"
       ],
-      "weight": 0.748,
-      "config_uri": "vless://e75a9a41-8a5b-4856-b374-cba1b4e31c38@203.27.106.51:443?encryption=none\u0026fp=chrome\u0026headerType=none\u0026pbk=ea6ODQW7vOyKr7Xz9fp1hkHIQr-IiR1Id97kocOE4js\u0026security=reality\u0026sid=61c7ad85793e9bb4\u0026sni=www.cloudflare.com\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AC%20SG-06%20reality"
+      "weight": 0.774,
+      "config_uri": "vless://04fa7947-c1e9-4739-898b-1c5236851277@13.62.186.185:52784?encryption=none\u0026fp=chrome\u0026headerType=none\u0026pbk=TXRffrRQbk-exwQVs4VfI686Hj9-ILd8m5japIazLn8\u0026security=reality\u0026sid=972f\u0026sni=wwwqa.microsoft.com\u0026spx=%2F77d2e1a54494893\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AA%20SE-06%20reality"
     },
     {
       "id": "node-101",
       "engine": "sing-box",
       "protocol": "vless",
-      "region": "SG",
+      "region": "SE",
       "tags": [
         "verified",
         "reality"
       ],
-      "weight": 0.739,
-      "config_uri": "vless://89900e62-0bb3-410e-991f-73001837294c@38.127.216.82:443?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=chrome\u0026packetEncoding=xudp\u0026pbk=1lHyOfeMQnJ6e6tq75lwxCeLH6TGvjWoMP4R8zlCcBI\u0026security=reality\u0026sid=13f0524036c12fc7\u0026sni=www.ubuntu.com\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AC%20SG-07%20reality"
+      "weight": 0.752,
+      "config_uri": "vless://12f2c5df-affe-48f1-bd49-614288282dd1@79.108.164.182:443?flow=xtls-rprx-vision\u0026fp=firefox\u0026pbk=T-qDypPpfavzWteKpx1KjpW1USCjkBvNc6mzpRglw00\u0026security=reality\u0026sid=e496f788cd4b7402\u0026sni=swe.srv.hiddenmedia.pw#%F0%9F%87%B8%F0%9F%87%AA%20SE-07%20reality"
     },
     {
       "id": "node-102",
       "engine": "sing-box",
       "protocol": "vless",
-      "region": "SG",
+      "region": "SE",
       "tags": [
         "verified",
-        "reality"
+        "ws-tls"
       ],
-      "weight": 0.738,
-      "config_uri": "vless://29fa207c-e157-4aac-b0fb-1eda28031788@66.90.116.78:443?flow=xtls-rprx-vision\u0026pbk=2dvgcrQcd_fUuwvazFFZDi-MfTApR90cxoWlNooJl3I\u0026security=reality\u0026sid=e148f71a25c7f167\u0026sni=www.apple.com\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AC%20SG-08%20reality"
+      "weight": 0.66,
+      "config_uri": "vless://59e7dd31-ef37-4f8c-a7cc-9467d83bbb11@13.63.18.7:443?alpn=http%2F1.1\u0026encryption=none\u0026fp=chrome\u0026packetEncoding=xudp\u0026path=%2FCpanel%2FApi%2FLogs%2Fkey%3Dfis8zcra0fnu0urb8glrwyc3iy497t988kmwb88priskyc78jdoenk6vym2duk1e\u0026security=tls\u0026sni=aws11-9f19.ir-learn.com\u0026type=ws#%F0%9F%87%B8%F0%9F%87%AA%20SE-08%20ws-tls"
     },
     {
       "id": "node-103",
@@ -1241,23 +1241,47 @@
         "verified",
         "reality"
       ],
-      "weight": 0.737,
-      "config_uri": "vless://ea4aec36-df85-4369-b8f1-1d8da83ab1c7@163.128.98.104:443?alpn=networld_vpn-channel\u0026flow=xtls-rprx-vision\u0026pbk=fWP9KP0Wscz-lyLv3xq36KCSM6vdVtvG2zWu66wHZVs\u0026security=reality\u0026sid=147ee475565ba91c\u0026sni=www.apple.com\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AC%20SG-09%20reality"
+      "weight": 0.746,
+      "config_uri": "vless://e75a9a41-8a5b-4856-b374-cba1b4e31c38@203.27.106.51:443?encryption=none\u0026fp=chrome\u0026headerType=none\u0026pbk=ea6ODQW7vOyKr7Xz9fp1hkHIQr-IiR1Id97kocOE4js\u0026security=reality\u0026sid=61c7ad85793e9bb4\u0026sni=www.cloudflare.com\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AC%20SG-07%20reality"
     },
     {
       "id": "node-104",
       "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "NL",
+      "protocol": "vless",
+      "region": "SG",
       "tags": [
         "verified",
-        "shadowsocks"
+        "reality"
       ],
-      "weight": 0.637,
-      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpYZDRHOXhuN0FnVDg4bXNDWUM5TVpmYXZNVXFkM2RXRk5BdnN3aTZLZmFEOVljZXhwdE1iUG40Y1NFQ0VNekRndkFNb21BV0pIeXdlcUplcjk5c3NNVllHSDZUSzhrNGM@216.172.144.199:40643#%F0%9F%87%B3%F0%9F%87%B1%20NL-15%20shadowsocks"
+      "weight": 0.74,
+      "config_uri": "vless://29fa207c-e157-4aac-b0fb-1eda28031788@66.90.116.78:443?flow=xtls-rprx-vision\u0026pbk=2dvgcrQcd_fUuwvazFFZDi-MfTApR90cxoWlNooJl3I\u0026security=reality\u0026sid=e148f71a25c7f167\u0026sni=www.apple.com\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AC%20SG-08%20reality"
     },
     {
       "id": "node-105",
+      "engine": "sing-box",
+      "protocol": "vless",
+      "region": "SG",
+      "tags": [
+        "verified",
+        "reality"
+      ],
+      "weight": 0.738,
+      "config_uri": "vless://ea4aec36-df85-4369-b8f1-1d8da83ab1c7@163.128.98.104:443?alpn=networld_vpn-channel\u0026flow=xtls-rprx-vision\u0026pbk=fWP9KP0Wscz-lyLv3xq36KCSM6vdVtvG2zWu66wHZVs\u0026security=reality\u0026sid=147ee475565ba91c\u0026sni=www.apple.com\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AC%20SG-09%20reality"
+    },
+    {
+      "id": "node-106",
+      "engine": "sing-box",
+      "protocol": "vless",
+      "region": "SG",
+      "tags": [
+        "verified",
+        "reality"
+      ],
+      "weight": 0.724,
+      "config_uri": "vless://89900e62-0bb3-410e-991f-73001837294c@38.127.216.82:443?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=chrome\u0026packetEncoding=xudp\u0026pbk=1lHyOfeMQnJ6e6tq75lwxCeLH6TGvjWoMP4R8zlCcBI\u0026security=reality\u0026sid=13f0524036c12fc7\u0026sni=www.ubuntu.com\u0026type=tcp#%F0%9F%87%B8%F0%9F%87%AC%20SG-10%20reality"
+    },
+    {
+      "id": "node-107",
       "engine": "sing-box",
       "protocol": "vless",
       "region": "JP",
@@ -1265,23 +1289,11 @@
         "verified",
         "reality"
       ],
-      "weight": 0.83,
+      "weight": 0.826,
       "config_uri": "vless://c597ad5d-e376-4681-9d5e-8210cdd0f59e@82.41.50.104:20057?encryption=none\u0026headerType=none\u0026pbk=iirhrR9kcHOJ8sr0G51Aqk7xgVYJwl2aQMOnxqJI2F4\u0026security=reality\u0026sid=46e3b75cd192562a\u0026sni=aws.amazon.com\u0026type=tcp#%F0%9F%87%AF%F0%9F%87%B5%20JP-03%20reality"
     },
     {
-      "id": "node-106",
-      "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "NL",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.624,
-      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTo4WHY4ZVQ1VEhTN2NpUFVWUHJyVDZUYmhRa0pQcDFWak4yQm0ycW5DUUZicHdKQUEySHJCa1dESzlrNW9hQVlpcHpEVDNFcHZYV1FCMmh6UExoVzI4WTFFc3ExYmtZMnY=@wiki.funnyzauber.monster:45341#%F0%9F%87%B3%F0%9F%87%B1%20NL-16%20shadowsocks"
-    },
-    {
-      "id": "node-107",
+      "id": "node-108",
       "engine": "sing-box",
       "protocol": "vless",
       "region": "JP",
@@ -1293,7 +1305,7 @@
       "config_uri": "vless://7072eeba-94fd-4fb3-92f2-a4506dd84cd8@31.76.91.98:443?flow=xtls-rprx-vision\u0026fp=chrome\u0026path=%2F\u0026pbk=ejx56dFtS4LK_Th6HSLFFdm7v7zqRpv8KfjrWAw4Sjg\u0026security=reality\u0026sid=bd6f67b6b2152b45\u0026sni=fuji.etherhub.cc\u0026type=tcp#%F0%9F%87%AF%F0%9F%87%B5%20JP-04%20reality"
     },
     {
-      "id": "node-108",
+      "id": "node-109",
       "engine": "sing-box",
       "protocol": "vless",
       "region": "JP",
@@ -1305,7 +1317,7 @@
       "config_uri": "vless://a5d47cbf-5cc7-4054-a4af-9db90eb080f1@88.216.193.204:443?flow=xtls-rprx-vision\u0026fp=firefox\u0026pbk=aEkMbPshVpwIhQRtCkUsfkvEOcL0dm0Lyuf9MOIWVgc\u0026security=reality\u0026sid=cb8f5700dbc2f15f\u0026sni=jp.bvps.cloud\u0026type=tcp#%F0%9F%87%AF%F0%9F%87%B5%20JP-05%20reality"
     },
     {
-      "id": "node-109",
+      "id": "node-110",
       "engine": "sing-box",
       "protocol": "vless",
       "region": "JP",
@@ -1317,18 +1329,6 @@
       "config_uri": "vless://7072eeba-94fd-4fb3-92f2-a4506dd84cd8@fuji.etherhub.cc:443?encryption=none\u0026flow=xtls-rprx-vision\u0026fp=firefox\u0026packetEncoding=xudp\u0026pbk=ejx56dFtS4LK_Th6HSLFFdm7v7zqRpv8KfjrWAw4Sjg\u0026security=reality\u0026sid=bd6f67b6b2152b45\u0026sni=fuji.etherhub.cc\u0026type=tcp#%F0%9F%87%AF%F0%9F%87%B5%20JP-06%20reality"
     },
     {
-      "id": "node-110",
-      "engine": "sing-box",
-      "protocol": "vless",
-      "region": "US",
-      "tags": [
-        "verified",
-        "reality"
-      ],
-      "weight": 0.998,
-      "config_uri": "vless://0c537c79-8bf2-450b-a713-6cbe938df91c@108.181.14.35:443?fp=chrome\u0026pbk=grv-cXqC1lkiff7RHIdylDZXBFowubLzG7i9CndZjgg\u0026security=reality\u0026sid=f31e089fd01a4285\u0026sni=www.cloudflare.com\u0026type=tcp#%F0%9F%87%BA%F0%9F%87%B8%20US-10%20reality"
-    },
-    {
       "id": "node-111",
       "engine": "sing-box",
       "protocol": "vless",
@@ -1338,7 +1338,7 @@
         "reality"
       ],
       "weight": 0.998,
-      "config_uri": "vless://052ff513-0ecd-42cd-b724-190fb42c67b4@23.238.110.6:443?flow=xtls-rprx-vision\u0026fp=chrome\u0026pbk=1_CSS7nA3U8kSSv58ByLZ00QiWviEabgHdH6KpjwBTs\u0026security=reality\u0026sid=b53f8b8c\u0026sni=apple.com\u0026type=tcp#%F0%9F%87%BA%F0%9F%87%B8%20US-11%20reality"
+      "config_uri": "vless://0c537c79-8bf2-450b-a713-6cbe938df91c@108.181.14.35:443?fp=chrome\u0026pbk=grv-cXqC1lkiff7RHIdylDZXBFowubLzG7i9CndZjgg\u0026security=reality\u0026sid=f31e089fd01a4285\u0026sni=www.cloudflare.com\u0026type=tcp#%F0%9F%87%BA%F0%9F%87%B8%20US-12%20reality"
     },
     {
       "id": "node-112",
@@ -1349,8 +1349,8 @@
         "verified",
         "reality"
       ],
-      "weight": 0.993,
-      "config_uri": "vless://40a4b915-5e6f-4316-9bb1-e899f30608e3@172.233.129.172:443?fp=chrome\u0026path=%2Fws\u0026pbk=LWfC_chpo4uDtzJ9VVnuTcf6zTzWKx-LCJAE2Ltl7h4\u0026security=reality\u0026sid=5818adc3\u0026sni=itunes.apple.com\u0026type=ws#%F0%9F%87%BA%F0%9F%87%B8%20US-12%20reality"
+      "weight": 0.996,
+      "config_uri": "vless://3c17ead6-201a-4fba-8246-6327b911a1be@172.235.51.71:443?fp=chrome\u0026host=itunes.apple.com\u0026path=%2Fws\u0026pbk=rzeXNEmuocvPVMnmettRsJbHQGjQGaZoH7jNw_3GUD8\u0026security=reality\u0026sid=4bf84b30\u0026sni=itunes.apple.com\u0026type=ws#%F0%9F%87%BA%F0%9F%87%B8%20US-13%20reality"
     },
     {
       "id": "node-113",
@@ -1361,81 +1361,21 @@
         "verified",
         "reality"
       ],
-      "weight": 0.973,
-      "config_uri": "vless://3c17ead6-201a-4fba-8246-6327b911a1be@172.235.51.71:443?fp=chrome\u0026host=itunes.apple.com\u0026path=%2Fws\u0026pbk=rzeXNEmuocvPVMnmettRsJbHQGjQGaZoH7jNw_3GUD8\u0026security=reality\u0026sid=4bf84b30\u0026sni=itunes.apple.com\u0026type=ws#%F0%9F%87%BA%F0%9F%87%B8%20US-13%20reality"
+      "weight": 0.995,
+      "config_uri": "vless://40a4b915-5e6f-4316-9bb1-e899f30608e3@172.233.129.172:443?fp=chrome\u0026path=%2Fws\u0026pbk=LWfC_chpo4uDtzJ9VVnuTcf6zTzWKx-LCJAE2Ltl7h4\u0026security=reality\u0026sid=5818adc3\u0026sni=itunes.apple.com\u0026type=ws#%F0%9F%87%BA%F0%9F%87%B8%20US-14%20reality"
     },
     {
       "id": "node-114",
       "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "GB",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.547,
-      "config_uri": "ss://YWVzLTEyOC1nY206c2hhZG93c29ja3M@141.98.101.179:443#%F0%9F%87%AC%F0%9F%87%A7%20GB-09%20shadowsocks"
-    },
-    {
-      "id": "node-115",
-      "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "GB",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.508,
-      "config_uri": "ss://YWVzLTEyOC1nY206c2hhZG93c29ja3M@141.98.101.178:443?#%F0%9F%87%AC%F0%9F%87%A7%20GB-10%20shadowsocks"
-    },
-    {
-      "id": "node-116",
-      "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "SG",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.525,
-      "config_uri": "ss://2022-blake3-aes-256-gcm:sUR6Ny8Y6PSvHhl%2FDUxconwxg6VZyFdsdfaVCvEatJo=%3A7bTEhHgpErKiRjE1ega+H6pcpJsNLFB0CjQseujAHrA=@129.150.59.74:14384#%F0%9F%87%B8%F0%9F%87%AC%20SG-10%20shadowsocks"
-    },
-    {
-      "id": "node-117",
-      "engine": "sing-box",
-      "protocol": "shadowsocks",
+      "protocol": "vless",
       "region": "US",
       "tags": [
         "verified",
-        "shadowsocks"
+        "reality"
       ],
-      "weight": 0.736,
-      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpIMTJwQUFKWUw@108.181.133.138:443#%F0%9F%87%BA%F0%9F%87%B8%20US-14%20shadowsocks"
-    },
-    {
-      "id": "node-118",
-      "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "US",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.713,
-      "config_uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpUeVdJeTZwYWlGVVg@38.99.82.34:443#%F0%9F%87%BA%F0%9F%87%B8%20US-15%20shadowsocks"
-    },
-    {
-      "id": "node-119",
-      "engine": "sing-box",
-      "protocol": "shadowsocks",
-      "region": "US",
-      "tags": [
-        "verified",
-        "shadowsocks"
-      ],
-      "weight": 0.691,
-      "config_uri": "ss://YWVzLTI1Ni1nY206aXR6dnBuQDMyMQ==@40.160.86.43:8388#%F0%9F%87%BA%F0%9F%87%B8%20US-16%20shadowsocks"
+      "weight": 0.904,
+      "config_uri": "vless://052ff513-0ecd-42cd-b724-190fb42c67b4@23.238.110.6:443?flow=xtls-rprx-vision\u0026fp=chrome\u0026pbk=1_CSS7nA3U8kSSv58ByLZ00QiWviEabgHdH6KpjwBTs\u0026security=reality\u0026sid=b53f8b8c\u0026sni=apple.com\u0026type=tcp#%F0%9F%87%BA%F0%9F%87%B8%20US-15%20reality"
     }
   ],
-  "signature": "CsQmYcuxNryXxsT74GuwBNmcgflT3JJc6lkzwQxNQy7xxKALq1LDMmI6iYI/H3yW8rWY7DZkYUvCGrk2/1E8CA=="
+  "signature": "hr7WFk/mVsk0diPevxLrBYRHPJ7qG0i9LVWGl5mjbrptgYkvsMZ24KfXuCOTpszMRmZTdpPUGrjeoJEB+f0yBw=="
 }
