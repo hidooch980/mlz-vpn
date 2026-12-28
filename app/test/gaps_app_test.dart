@@ -3,6 +3,7 @@
 /// honest partial labelling and Persian fallback, help/support card,
 /// and the personal-server QR rules (hidden by default, explicit
 /// reveal only, guide QR instead of a fake credential QR).
+library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';

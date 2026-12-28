@@ -785,9 +785,10 @@ func buildTLS(protocol string, p map[string]string, server string) (map[string]a
 	if sni != "" {
 		tls["server_name"] = sni
 	}
-	if truthy(p["insecure"]) || truthy(p["allowinsecure"]) || truthy(p["skip-cert-verify"]) {
-		tls["insecure"] = true
-	}
+	// OWASP/MASVS audit (3.4.0): certificate verification is never
+	// disabled, even if an imported personal config asks for
+	// insecure/allowInsecure/skip-cert-verify. The public feed already
+	// rejects such nodes; personal configs now get the same guarantee.
 	if alpn := firstNonEmpty(p["alpn"]); alpn != "" {
 		tls["alpn"] = splitList(alpn)
 	}
