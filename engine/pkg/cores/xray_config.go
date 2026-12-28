@@ -216,9 +216,7 @@ func buildXrayStreamSettings(p map[string]string, protocol string) (map[string]a
 		if sni := firstNonEmpty(p["sni"], p["host"]); sni != "" {
 			tlsSettings["serverName"] = sni
 		}
-		if truthy(p["insecure"]) || truthy(p["allowinsecure"]) {
-			tlsSettings["allowInsecure"] = true
-		}
+		// OWASP/MASVS audit (3.4.0): allowInsecure never honored.
 		if fp := firstNonEmpty(p["fp"], p["fingerprint"]); fp != "" {
 			tlsSettings["fingerprint"] = fp
 		}

@@ -647,9 +647,8 @@ class VpnController extends StateNotifier<MlzAppState> {
   VpnController(
     this._bridge, {
     Future<List<Announcement>?> Function()? announcementFetcher,
-    Duration connectWatchdogDuration = defaultConnectWatchdog,
+    this._connectWatchdogDuration = defaultConnectWatchdog,
   }) : _announcementFetcher = announcementFetcher ?? fetchRemoteAnnouncements,
-       _connectWatchdogDuration = connectWatchdogDuration,
        super(const MlzAppState()) {
     _ready = _loadPrefs();
   }

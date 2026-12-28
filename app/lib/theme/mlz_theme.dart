@@ -570,7 +570,7 @@ class _PulseDotState extends State<_PulseDot>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _ctrl,
-      builder: (_, __) => Container(
+      builder: (_, _) => Container(
         width: 7,
         height: 7,
         decoration: BoxDecoration(
@@ -646,7 +646,7 @@ class SectionHeader extends StatelessWidget {
             ],
           ),
         ),
-        if (trailing != null) trailing!,
+        ?trailing,
       ],
     );
   }
@@ -733,7 +733,7 @@ class AuroraSheet extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (trailing != null) trailing!,
+                    ?trailing,
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -834,7 +834,7 @@ class AuroraRing extends StatelessWidget {
       tween: Tween(begin: 0, end: value.clamp(0, 1)),
       duration: const Duration(milliseconds: 950),
       curve: Curves.easeOutCubic,
-      builder: (_, v, __) => SizedBox(
+      builder: (_, v, _) => SizedBox(
         width: size,
         height: size,
         child: Stack(

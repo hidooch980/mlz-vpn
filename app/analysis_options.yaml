@@ -1,0 +1,16 @@
+# Flutter Pro audit (3.4.0): flutter_lints was a dev dependency but
+# never included, so `flutter analyze` enforced almost nothing.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    # Treat common correctness smells as errors in CI.
+    avoid_print: error
+    unawaited_futures: error
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - windows/**
+    - macos/**
+    - linux/**

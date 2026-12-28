@@ -1,6 +1,7 @@
 /// Pure logic for wave 1.1.0 auto-connect, kept platform-free so it is unit
 /// tested on any host. The platform effects (Windows Run registry key,
 /// Android BootReceiver) live in the bridges / Kotlin.
+library;
 
 /// Command-line flag the Windows startup entry launches the app with, so a
 /// manual launch never auto-connects by surprise.
